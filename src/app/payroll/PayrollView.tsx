@@ -1,0 +1,239 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Printer, UserPlus } from 'lucide-react';
+import { addStaff, markSalaryPaid, savePayroll } from '@/actions/payroll';
+import { TotalRow } from '@/components/DocItemsTable';
+import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
+import { GARAGE } from '@/lib/config';
+import { formatDateTime, formatLKR, monthLabel } from '@/lib/format';
+import { calcNetSalary } from '@/lib/payroll';
+import { STAFF_DESIGNATIONS, type PayrollRow } from '@/lib/types';
+
+export function PayrollView({ month, rows }: { month: string; rows: PayrollRow[] }) {
+  const router = useRouter();
+  const [addOpen, setAddOpen] = useState(false);
+  const [slipId, setSlipId] = useState<number | null>(null);
+  const { pending, run } = useAction();
+  const slip = rows.find((r) => r.staffId === slipId) ?? null;
+
+  const total = rows.reduce((s, r) => s + calcNetSalary(r).net, 0);
+  const unpaid = rows.filter((r) => !r.isPaid).reduce((s, r) => s + calcNetSalary(r).net, 0);
+
+  return (
+    <>
+      <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center`}>
+        <div className="flex flex-wrap items-center gap-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Mechanic & Workshop Staff Payroll ({monthLabel(month)})</h2>
+            <p className="text-xs text-slate-500">
+              Total net payroll: <strong className="text-slate-900">{formatLKR(total)}</strong> • Still to pay:{' '}
+              <strong className="text-amber-700">{formatLKR(unpaid)}</strong>
+            </p>
+          </div>
+          <input
+            type="month"
+            value={month}
+            onChange={(e) => e.target.value && router.push(`/payroll?month=${e.target.value}`)}
+            className={`${inputCls} w-auto py-1.5 text-xs`}
+          />
+        </div>
+        <button onClick={() => setAddOpen(true)} className={`${btn('primary')} self-start sm:self-auto`}>
+          <UserPlus className="h-4 w-4" /> Add Mechanic / Staff
+        </button>
+      </div>
+
+      <div className={`${cardCls} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className={theadRowCls}>
+                <th className="px-4 py-3">Staff Member</th>
+                <th className="px-4 py-3">Base Salary</th>
+                <th className="px-4 py-3">OT Pay</th>
+                <th className="px-4 py-3">Job Bonus</th>
+                <th className="px-4 py-3">Advances</th>
+                <th className="px-4 py-3">Net Payable</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-sm">
+              {rows.length === 0 && <EmptyRow colSpan={8}>No staff members yet.</EmptyRow>}
+              {rows.map((s) => {
+                const { otPay, net } = calcNetSalary(s);
+                return (
+                  <tr key={s.staffId} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3.5">
+                      <div className="font-semibold text-slate-900">{s.name}</div>
+                      <div className="text-xs text-slate-500">
+                        {s.role} • {s.workingDays} days
+                      </div>
+                    </td>
+                    <td className="px-4 py-3.5 whitespace-nowrap text-slate-700">{formatLKR(s.baseSalary)}</td>
+                    <td className="px-4 py-3.5 text-xs whitespace-nowrap text-slate-600">
+                      {formatLKR(otPay)} <span className="text-slate-400">({s.overtimeHours}h)</span>
+                    </td>
+                    <td className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700">+ {formatLKR(s.commissionBonus)}</td>
+                    <td className="px-4 py-3.5 whitespace-nowrap text-rose-600">- {formatLKR(s.advances)}</td>
+                    <td className="px-4 py-3.5 font-bold whitespace-nowrap text-slate-900">{formatLKR(net)}</td>
+                    <td className="px-4 py-3.5">
+                      <Badge cls={s.isPaid ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}>
+                        {s.isPaid ? 'Salary Paid' : 'Pending'}
+                      </Badge>
+                    </td>
+                    <td className="space-x-1.5 px-4 py-3.5 text-right whitespace-nowrap">
+                      <button onClick={() => setSlipId(s.staffId)} className={btn('secondary', 'sm')}>
+                        {s.isPaid ? 'Payslip' : 'Adjust / Payslip'}
+                      </button>
+                      {!s.isPaid && (
+                        <button disabled={pending} onClick={() => run(() => markSalaryPaid(s.staffId, month))} className={btn('success', 'sm')}>
+                          Pay Now
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add New Workshop Staff / Mechanic">
+        <AddStaffForm onClose={() => setAddOpen(false)} />
+      </Modal>
+      <Modal
+        open={!!slip}
+        onClose={() => setSlipId(null)}
+        title={`Payroll Adjustment & Payslip — ${slip?.name ?? ''}`}
+        actions={
+          <button onClick={() => window.print()} className={btn('dark', 'sm')}>
+            <Printer className="h-3.5 w-3.5" /> Print Payslip
+          </button>
+        }
+      >
+        {slip && <Payslip row={slip} month={month} onClose={() => setSlipId(null)} />}
+      </Modal>
+    </>
+  );
+}
+
+function Payslip({ row, month, onClose }: { row: PayrollRow; month: string; onClose: () => void }) {
+  const { pending, run } = useAction();
+  const { otPay, gross, net } = calcNetSalary(row);
+  return (
+    <div className="space-y-4 p-6">
+      {!row.isPaid && (
+        <form
+          key={`${row.staffId}-${month}`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = formToObject(e.currentTarget);
+            run(() => savePayroll(row.staffId, month, { workingDays: f.workingDays, overtimeHours: f.overtimeHours, commissionBonus: f.commissionBonus, advances: f.advances }));
+          }}
+          className="no-print space-y-3 rounded-lg border border-slate-200 p-4"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>Working Days</label>
+              <input type="number" min={0} max={31} name="workingDays" defaultValue={row.workingDays} className={inputCls} />
+            </div>
+            <div>
+              <label className={labelCls}>Overtime Hours</label>
+              <input type="number" min={0} step="0.5" name="overtimeHours" defaultValue={row.overtimeHours} className={inputCls} />
+            </div>
+            <div>
+              <label className={labelCls}>Job Commission / Bonus (LKR)</label>
+              <input type="number" min={0} name="commissionBonus" defaultValue={row.commissionBonus} className={inputCls} />
+            </div>
+            <div>
+              <label className={labelCls}>Salary Advances Deducted (LKR)</label>
+              <input type="number" min={0} name="advances" defaultValue={row.advances} className={inputCls} />
+            </div>
+          </div>
+          <ModalFooter onCancel={onClose} submitLabel="Update Calculations" pending={pending} />
+        </form>
+      )}
+
+      <div id="printable-area" className="space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+          <div>
+            <h4 className="font-bold text-slate-900">{GARAGE.shortName} — Employee Payslip</h4>
+            <p className="text-xs text-slate-500">
+              {row.name} • {row.role} • Period: {monthLabel(month)}
+            </p>
+            {row.isPaid && <p className="text-xs text-emerald-700">Paid on {formatDateTime(row.paidAt)}</p>}
+          </div>
+          <span className="text-sm font-bold text-emerald-700">Net Pay: {formatLKR(net)}</span>
+        </div>
+        <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs">
+          <TotalRow label={`Basic Monthly Salary (${row.workingDays} working days):`} value={formatLKR(row.baseSalary)} className="" />
+          <TotalRow label={`Overtime (${row.overtimeHours} hrs @ ${formatLKR(row.overtimeRate)}/hr):`} value={formatLKR(otPay)} className="" />
+          <TotalRow label="Job Commissions & Bonus:" value={`+ ${formatLKR(row.commissionBonus)}`} className="text-emerald-700" />
+          <TotalRow label="Gross Earnings:" value={formatLKR(gross)} className="border-t border-slate-200 pt-1.5 font-medium" />
+          <TotalRow label="Less: Salary Advances:" value={`- ${formatLKR(row.advances)}`} className="text-rose-600" />
+          <TotalRow label="Net Take-Home Salary:" value={formatLKR(net)} className="border-t border-slate-200 pt-2 text-sm font-bold text-slate-900" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const OTHER = '__other__';
+
+function AddStaffForm({ onClose }: { onClose: () => void }) {
+  const { pending, run } = useAction();
+  const [designation, setDesignation] = useState<string>('Mechanic');
+  const isOther = designation === OTHER;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const f = formToObject(e.currentTarget);
+        const role = isOther ? f.customRole : designation;
+        run(() => addStaff({ name: f.name, role, phone: f.phone, baseSalary: f.baseSalary, overtimeRate: f.overtimeRate }), onClose);
+      }}
+      className="space-y-4 p-6"
+    >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label className={labelCls}>Full Name *</label>
+          <input required name="name" placeholder="e.g. Nimal Shantha" className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Designation *</label>
+          <select required value={designation} onChange={(e) => setDesignation(e.target.value)} className={inputCls}>
+            {STAFF_DESIGNATIONS.map((group) => (
+              <optgroup key={group.group} label={group.group}>
+                {group.options.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            <option value={OTHER}>Other (type below)…</option>
+          </select>
+          {isOther && (
+            <input required autoFocus name="customRole" maxLength={60} placeholder="Enter designation" className={`${inputCls} mt-2`} />
+          )}
+        </div>
+        <div>
+          <label className={labelCls}>Phone</label>
+          <input name="phone" placeholder="e.g. 077 000 0000" className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Base Monthly Salary (LKR) *</label>
+          <input required type="number" min={0} name="baseSalary" defaultValue={50000} className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Overtime Hourly Rate (LKR)</label>
+          <input type="number" min={0} name="overtimeRate" defaultValue={350} className={inputCls} />
+        </div>
+      </div>
+      <ModalFooter onCancel={onClose} submitLabel="Save Staff Member" pending={pending} />
+    </form>
+  );
+}

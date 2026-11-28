@@ -1,0 +1,106 @@
+// Applies schema changes to an existing database WITHOUT touching data.
+// Safe to run repeatedly:  npm run db:migrate
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import mysql from 'mysql2/promise';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// --env=.env.cloud loads another settings file (e.g. the cloud database) instead of .env.local
+const envArg = process.argv.find((a) => a.startsWith('--env='))?.slice(6);
+for (const file of envArg ? [envArg] : ['.env.local', '.env']) {
+  const p = path.join(root, file);
+  if (fs.existsSync(p)) {
+    process.loadEnvFile(p);
+    console.log(`Using settings from ${file}`);
+    break;
+  } else if (envArg) {
+    console.error(`Settings file not found: ${file}`);
+    process.exit(1);
+  }
+}
+
+const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD = '', DB_NAME = 'tvs' } = process.env;
+
+/**
+ * Each migration runs when `needed(columnInfo)` is true.
+ * columnInfo is the information_schema row for table.column, or undefined if the column is missing.
+ */
+const MIGRATIONS = [
+  ...['job_card_items', 'quotation_items', 'invoice_items'].map((table) => ({
+    name: `${table}.discount`,
+    table,
+    column: 'discount',
+    needed: (col) => !col,
+    sql: `ALTER TABLE ${table} ADD COLUMN discount DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER unit_price`,
+  })),
+  {
+    name: 'inventory_parts.warranty',
+    table: 'inventory_parts',
+    column: 'warranty',
+    needed: (col) => !col,
+    sql: `ALTER TABLE inventory_parts ADD COLUMN warranty VARCHAR(50) NULL AFTER min_stock_alert`,
+  },
+  {
+    name: 'invoice_items.warranty',
+    table: 'invoice_items',
+    column: 'warranty',
+    needed: (col) => !col,
+    sql: `ALTER TABLE invoice_items ADD COLUMN warranty VARCHAR(50) NULL AFTER discount`,
+  },
+  {
+    name: "invoices.payment_method += 'Split'",
+    table: 'invoices',
+    column: 'payment_method',
+    needed: (col) => col && !col.type.includes("'Split'"),
+    sql: `ALTER TABLE invoices MODIFY payment_method ENUM('Cash','Card','Bank Transfer','Credit','Split') NOT NULL`,
+  },
+];
+
+/** Tables added after the first release (CREATE TABLE IF NOT EXISTS — safe to repeat). */
+const NEW_TABLES = {
+  users: `CREATE TABLE IF NOT EXISTS users (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    full_name     VARCHAR(120) NOT NULL,
+    username      VARCHAR(50)  NOT NULL UNIQUE,
+    email         VARCHAR(120) NULL,
+    phone         VARCHAR(20)  NULL,
+    role          ENUM('Admin','Manager','Cashier','Mechanic') NOT NULL DEFAULT 'Cashier',
+    password_hash VARCHAR(255) NOT NULL,
+    is_active     TINYINT(1) NOT NULL DEFAULT 1,
+    last_login_at DATETIME NULL,
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
+};
+
+const conn = await mysql.createConnection({ host: DB_HOST, port: Number(DB_PORT), user: DB_USER, password: DB_PASSWORD,
+  ...(process.env.DB_SSL === 'true' ? { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true } } : {}), database: DB_NAME });
+try {
+  for (const [table, sql] of Object.entries(NEW_TABLES)) {
+    const [rows] = await conn.query('SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = ?', [DB_NAME, table]);
+    if (rows.length) {
+      console.log(`• table ${table} — already exists`);
+    } else {
+      await conn.query(sql);
+      console.log(`✔ Created table ${table}`);
+    }
+  }
+  for (const m of MIGRATIONS) {
+    const [rows] = await conn.query(
+      'SELECT column_type AS type FROM information_schema.columns WHERE table_schema = ? AND table_name = ? AND column_name = ?',
+      [DB_NAME, m.table, m.column],
+    );
+    if (m.needed(rows[0])) {
+      await conn.query(m.sql);
+      console.log(`✔ Applied ${m.name}`);
+    } else {
+      console.log(`• ${m.name} — already applied`);
+    }
+  }
+} catch (err) {
+  console.error('✖ Migration failed:', err.message);
+  process.exitCode = 1;
+} finally {
+  await conn.end();
+}

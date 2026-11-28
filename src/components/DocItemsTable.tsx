@@ -1,0 +1,46 @@
+import { formatLKR, lineTotal } from '@/lib/format';
+import type { LineItem } from '@/lib/types';
+
+/** Item table used on printable quotations and invoices. */
+export function DocItemsTable({ items }: { items: LineItem[] }) {
+  return (
+    <table className="w-full border-collapse text-left text-xs">
+      <thead>
+        <tr className="border-b-2 border-slate-200 text-slate-500 uppercase">
+          <th className="py-2">#</th>
+          <th className="py-2">Description</th>
+          <th className="py-2 text-center">Qty</th>
+          <th className="py-2 text-right">Unit Price</th>
+          <th className="py-2 text-right">Discount</th>
+          <th className="py-2 text-right">Total</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {items.map((item, idx) => (
+          <tr key={idx}>
+            <td className="py-2.5 pr-1 text-slate-400">{idx + 1}</td>
+            <td className="py-2.5 pr-2 font-medium text-slate-900">
+              {item.name}
+              {item.warranty && item.warranty.toLowerCase() !== 'no warranty' && (
+                <span className="block text-[10px] font-normal text-slate-500">Warranty: {item.warranty}</span>
+              )}
+            </td>
+            <td className="py-2.5 text-center">{item.qty}</td>
+            <td className="py-2.5 pl-2 text-right whitespace-nowrap">{formatLKR(item.unitPrice)}</td>
+            <td className="py-2.5 pl-2 text-right whitespace-nowrap text-rose-600">{item.discount ? `- ${formatLKR(item.discount)}` : '-'}</td>
+            <td className="py-2.5 pl-2 text-right font-semibold whitespace-nowrap">{formatLKR(lineTotal(item))}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function TotalRow({ label, value, className = 'text-slate-600' }: { label: string; value: string; className?: string }) {
+  return (
+    <div className={`flex justify-between ${className}`}>
+      <span>{label}</span>
+      <span>{value}</span>
+    </div>
+  );
+}

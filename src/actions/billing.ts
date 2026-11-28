@@ -1,0 +1,192 @@
+'use server';
+
+import { execute, logActivity, nextDocNumber, query, withTransaction } from '@/lib/db';
+import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
+import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
+import { insertItems, sanitizeItems } from '@/lib/line-items';
+import { SETTLEMENT_METHODS, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Validates payment lines; merges lines with the same method; total may not exceed `max`. */
+function cleanPayments(raw: unknown, max: number, { required = false } = {}): PaymentLine[] {
+  if (!Array.isArray(raw)) throw new UserError('Invalid payment details.');
+  if (raw.length > 10) throw new UserError('Too many payment lines.');
+  const merged = new Map<PaymentLine['method'], number>();
+  for (const r of raw) {
+    const amount = num(r?.amount || 0, 'Payment amount', { min: 0 });
+    if (amount === 0) continue;
+    const method = oneOf(r?.method, SETTLEMENT_METHODS, 'payment method');
+    merged.set(method, round2((merged.get(method) ?? 0) + amount));
+  }
+  const lines = [...merged].map(([method, amount]) => ({ method, amount }));
+  const total = round2(lines.reduce((s, l) => s + l.amount, 0));
+  if (required && total <= 0) throw new UserError('Enter at least one payment amount.');
+  if (total > round2(max)) throw new UserError(`Payments (${formatLKR(total)}) exceed the amount due (${formatLKR(max)}).`);
+  return lines;
+}
+
+const describe = (lines: PaymentLine[]) => lines.map((l) => `${l.method} ${formatLKR(l.amount)}`).join(' + ');
+
+export interface InvoiceInput {
+  jobCardId?: number | null;
+  customerId: number;
+  bikeId: number;
+  items?: LineItem[]; // for a job card: if given, replaces the job's items before billing
+  discount: number | string;
+  /** Money received now, possibly split across methods. Empty = full credit. */
+  payments: PaymentLine[];
+  dueDate?: string;
+}
+
+export async function createInvoice(input: InvoiceInput) {
+  return runAction(async () => {
+    const discount = num(input.discount || 0, 'Discount', { min: 0 });
+    let customerId = id(input.customerId, 'Customer');
+    let bikeId = id(input.bikeId, 'Motorcycle');
+
+    return withTransaction(async (conn) => {
+      let items: LineItem[];
+      let jobNumber: string | null = null;
+      const jobCardId = input.jobCardId ? id(input.jobCardId, 'Job card') : null;
+
+      if (jobCardId) {
+        const [job] = await query<{ num: string; customerId: number; bikeId: number; invoiced: number | null }>(
+          `SELECT j.job_number AS num, j.customer_id AS customerId, j.bike_id AS bikeId, i.id AS invoiced
+           FROM job_cards j LEFT JOIN invoices i ON i.job_card_id = j.id WHERE j.id = ? FOR UPDATE`,
+          [jobCardId],
+          conn,
+        );
+        if (!job) throw new UserError('Job card not found.');
+        if (job.invoiced) throw new UserError(`${job.num} has already been invoiced.`);
+        jobNumber = job.num;
+        customerId = job.customerId;
+        bikeId = job.bikeId;
+        if (input.items !== undefined) {
+          // Items edited on the invoice form: save them to the job card too, so both stay identical.
+          items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
+          const current = await query<LineItem>(
+            `SELECT item_type AS type, part_id AS partId, description AS name, quantity AS qty, unit_price AS unitPrice, discount
+             FROM job_card_items WHERE job_card_id = ? ORDER BY id`,
+            [jobCardId],
+            conn,
+          );
+          const key = (list: LineItem[]) => JSON.stringify(list.map((i) => [i.type, i.partId, i.name, i.qty, Number(i.unitPrice), Number(i.discount) || 0]));
+          if (key(current) !== key(items)) {
+            await execute('DELETE FROM job_card_items WHERE job_card_id = ?', [jobCardId], conn);
+            await insertItems(conn, 'job_card_items', 'job_card_id', jobCardId, items);
+            await logActivity(conn, 'Job Cards', `Updated parts & labor on ${job.num} while invoicing (${items.length} items, ${formatLKR(calcItemsSubtotal(items))})`);
+          }
+        } else {
+          items = await query<LineItem>(
+            `SELECT item_type AS type, part_id AS partId, description AS name, quantity AS qty, unit_price AS unitPrice, discount
+             FROM job_card_items WHERE job_card_id = ? ORDER BY id`,
+            [jobCardId],
+            conn,
+          );
+        }
+        if (items.length === 0) throw new UserError(`${job.num} has no parts or labor to bill.`);
+      } else {
+        const [ok] = await query<{ n: number }>('SELECT 1 AS n FROM bikes WHERE id = ? AND customer_id = ?', [bikeId, customerId], conn);
+        if (!ok) throw new UserError('Selected motorcycle does not belong to this customer.');
+        items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
+      }
+
+      // Snapshot each part's current warranty onto the invoice line.
+      const partIds = items.filter((i) => i.type === 'part' && i.partId).map((i) => i.partId);
+      if (partIds.length) {
+        const w = await query<{ id: number; warranty: string | null }>('SELECT id, warranty FROM inventory_parts WHERE id IN (?)', [partIds], conn);
+        const byId = new Map(w.map((r) => [r.id, r.warranty]));
+        items = items.map((i) => (i.type === 'part' && i.partId ? { ...i, warranty: byId.get(i.partId) ?? null } : i));
+      }
+
+      const subtotal = calcItemsSubtotal(items);
+      if (discount > subtotal) throw new UserError('Discount cannot exceed the subtotal.');
+      const total = round2(subtotal - discount);
+      const payments = cleanPayments(input.payments ?? [], total);
+      const paid = round2(payments.reduce((s, p) => s + p.amount, 0));
+      const balance = round2(total - paid);
+      const method: PaymentMethod = balance > 0 ? 'Credit' : payments.length === 1 ? payments[0].method : 'Split';
+      const status = balance <= 0 ? 'Paid' : paid > 0 ? 'Partial Credit' : 'Unpaid Credit';
+      const dueDate = balance > 0 ? dateStr(input.dueDate || isoDate(14), 'Credit due date') : isoDate();
+
+      const invoiceNumber = await nextDocNumber(conn, 'invoices', 'invoice_number', `INV-${isoDate().slice(0, 4)}-`);
+      const res = await execute(
+        `INSERT INTO invoices (invoice_number, job_card_id, customer_id, bike_id, invoice_date, due_date,
+                               subtotal, discount, total_amount, paid_amount, payment_method, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [invoiceNumber, jobCardId, customerId, bikeId, isoDate(), dueDate, subtotal, discount, total, paid, method, status],
+        conn,
+      );
+      await insertItems(conn, 'invoice_items', 'invoice_id', res.insertId, items);
+
+      if (payments.length) {
+        const note = balance > 0 ? 'Advance on credit bill' : 'Payment at invoicing';
+        await execute(
+          'INSERT INTO invoice_payments (invoice_id, payment_date, amount, payment_method, note) VALUES ?',
+          [payments.map((p) => [res.insertId, isoDate(), p.amount, p.method, note])],
+          conn,
+        );
+      }
+
+      // Deduct stock for every billed part, then warn about anything that dropped to its reorder level.
+      const partItems = items.filter((i) => i.type === 'part' && i.partId);
+      for (const item of partItems) {
+        await execute('UPDATE inventory_parts SET stock_qty = GREATEST(stock_qty - ?, 0) WHERE id = ?', [item.qty, item.partId], conn);
+      }
+      if (partItems.length) {
+        const low = await query<{ name: string; stock: number }>(
+          'SELECT part_name AS name, stock_qty AS stock FROM inventory_parts WHERE id IN (?) AND stock_qty <= min_stock_alert',
+          [partItems.map((i) => i.partId)],
+          conn,
+        );
+        for (const p of low) {
+          await logActivity(conn, 'Inventory', `Low stock warning triggered for ${p.name} (${p.stock} left)`, 'System');
+        }
+      }
+
+      if (jobCardId) {
+        await execute(`UPDATE job_cards SET status = 'Completed' WHERE id = ?`, [jobCardId], conn);
+      }
+
+      const [cust] = await query<{ name: string }>('SELECT full_name AS name FROM customers WHERE id = ?', [customerId], conn);
+      await logActivity(
+        conn,
+        'Billing & Credit',
+        `Issued ${invoiceNumber}${jobNumber ? ` for ${jobNumber}` : ''} to ${cust?.name ?? 'customer'} (${formatLKR(total)} • ${status}${payments.length ? ` • Paid ${describe(payments)}` : ''}${balance > 0 ? ` • Balance ${formatLKR(balance)}` : ''})`,
+      );
+      return `Invoice ${invoiceNumber} issued`;
+    });
+  });
+}
+
+export async function recordCreditPayment(invoiceId: number, input: { payments: PaymentLine[]; note?: string }) {
+  return runAction(async () => {
+    const note = text(input.note, 'Note', { max: 255 }) || 'Credit installment';
+
+    return withTransaction(async (conn) => {
+      const [inv] = await query<{ id: number; num: string; total: number; paid: number; customer: string }>(
+        `SELECT i.id, i.invoice_number AS num, i.total_amount AS total, i.paid_amount AS paid, c.full_name AS customer
+         FROM invoices i JOIN customers c ON c.id = i.customer_id WHERE i.id = ? FOR UPDATE`,
+        [id(invoiceId, 'Invoice')],
+        conn,
+      );
+      if (!inv) throw new UserError('Invoice not found.');
+      const balance = round2(inv.total - inv.paid);
+      if (balance <= 0) throw new UserError(`${inv.num} is already fully paid.`);
+      const payments = cleanPayments(input.payments, balance, { required: true });
+      const amount = round2(payments.reduce((s, p) => s + p.amount, 0));
+
+      const newPaid = round2(inv.paid + amount);
+      const status = newPaid >= inv.total ? 'Paid' : 'Partial Credit';
+      await execute('UPDATE invoices SET paid_amount = ?, status = ? WHERE id = ?', [newPaid, status, inv.id], conn);
+      await execute(
+        'INSERT INTO invoice_payments (invoice_id, payment_date, amount, payment_method, note) VALUES ?',
+        [payments.map((p) => [inv.id, isoDate(), p.amount, p.method, note])],
+        conn,
+      );
+      await logActivity(conn, 'Billing & Credit', `Received ${describe(payments)} on ${inv.num} (${inv.customer})`);
+      return `Recorded ${formatLKR(amount)} on ${inv.num}`;
+    });
+  });
+}

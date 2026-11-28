@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background-color: #f8fafc;
+  color: #0f172a;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #f1f5f9; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+/* Print only the document inside the open modal (quotation, invoice, payslip). */
+@media print {
+  body * { visibility: hidden; }
+  #printable-area, #printable-area * { visibility: visible; }
+  #printable-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 20px;
+    background: white !important;
+  }
+  #modal-overlay {
+    position: absolute !important;
+    inset: 0 0 auto 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    backdrop-filter: none !important;
+    background: none !important;
+  }
+  #modal-box, #modal-box > * { max-height: none !important; overflow: visible !important; box-shadow: none !important; border: none !important; }
+  /* A5 invoice: fill the page width, tighter spacing. */
+  #printable-area.invoice-a5 { max-width: none !important; padding: 0 !important; font-size: 11px; }
+  #printable-area.invoice-a5 > * + * { margin-top: 12px !important; }
+  #printable-area.invoice-a5 table { page-break-inside: auto; }
+  #printable-area.invoice-a5 tr { page-break-inside: avoid; }
+
+  /* Default paper; printDocument() overrides it per document (e.g. invoices = A5). */
+  @page { size: A4; margin: 12mm; }
+  .no-print { display: none !important; }
+}

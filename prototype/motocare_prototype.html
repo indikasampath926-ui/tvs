@@ -1,0 +1,2852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MotoCare Pro | Bike Garage Management System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            slate: {
+              850: '#172033',
+              900: '#0f172a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    /* Custom scrollbar for clean minimalist look */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    /* Print styles for Quotation, Invoice, and Payslip modals */
+    @media print {
+      body * {
+        visibility: hidden;
+      }
+      #printable-area, #printable-area * {
+        visibility: visible;
+      }
+      #printable-area {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100%;
+        padding: 20px;
+        background: white !important;
+        box-shadow: none !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- App Shell -->
+  <div class="flex h-screen overflow-hidden">
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" onclick="toggleSidebar()" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden backdrop-blur-xs transition-opacity"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900 text-slate-300 flex flex-col transition-transform duration-200 -translate-x-full lg:translate-x-0 border-r border-slate-800 shrink-0">
+      <!-- Brand Header -->
+      <div class="h-16 flex items-center justify-between px-5 border-b border-slate-800 bg-slate-950/40">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-sm">
+            <i data-lucide="wrench" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <span class="text-white font-bold tracking-tight text-base block leading-none">MotoCare Pro</span>
+            <span class="text-[11px] text-slate-400 font-medium tracking-wide">GARAGE ERP • LKR</span>
+          </div>
+        </div>
+        <button onclick="toggleSidebar()" class="lg:hidden text-slate-400 hover:text-white p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Navigation Links -->
+      <nav class="flex-1 overflow-y-auto py-4 px-3 space-y-1 text-sm font-medium" id="sidebar-nav">
+        <button onclick="navigate('dashboard')" data-tab="dashboard" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left">
+          <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+          <span>Dashboard</span>
+        </button>
+
+        <div class="pt-3 pb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Workshop Operations</div>
+
+        <button onclick="navigate('customers')" data-tab="customers" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left">
+          <i data-lucide="users" class="w-4 h-4 shrink-0"></i>
+          <span>Customers & Bikes</span>
+        </button>
+
+        <button onclick="navigate('jobs')" data-tab="jobs" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors text-left">
+          <div class="flex items-center gap-3">
+            <i data-lucide="clipboard-list" class="w-4 h-4 shrink-0"></i>
+            <span>Job Cards & Repairs</span>
+          </div>
+          <span id="nav-badge-jobs" class="px-1.5 py-0.5 text-[11px] rounded-full bg-blue-500/20 text-blue-300 font-semibold">0</span>
+        </button>
+
+        <button onclick="navigate('quotations')" data-tab="quotations" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4 shrink-0"></i>
+          <span>Quotations & Estimates</span>
+        </button>
+
+        <div class="pt-3 pb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Finance & Stock</div>
+
+        <button onclick="navigate('billing')" data-tab="billing" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors text-left">
+          <div class="flex items-center gap-3">
+            <i data-lucide="receipt" class="w-4 h-4 shrink-0"></i>
+            <span>Billing & Credit Ledger</span>
+          </div>
+          <span id="nav-badge-credit" class="px-1.5 py-0.5 text-[11px] rounded-full bg-amber-500/20 text-amber-300 font-semibold">0</span>
+        </button>
+
+        <button onclick="navigate('inventory')" data-tab="inventory" class="nav-btn w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors text-left">
+          <div class="flex items-center gap-3">
+            <i data-lucide="package" class="w-4 h-4 shrink-0"></i>
+            <span>Spare Parts & Oil</span>
+          </div>
+          <span id="nav-badge-stock" class="px-1.5 py-0.5 text-[11px] rounded-full bg-rose-500/20 text-rose-300 font-semibold">0</span>
+        </button>
+
+        <div class="pt-3 pb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Administration</div>
+
+        <button onclick="navigate('payroll')" data-tab="payroll" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left">
+          <i data-lucide="badge-dollar-sign" class="w-4 h-4 shrink-0"></i>
+          <span>Staff & Payroll</span>
+        </button>
+
+        <button onclick="navigate('history')" data-tab="history" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left">
+          <i data-lucide="history" class="w-4 h-4 shrink-0"></i>
+          <span>Activity History</span>
+        </button>
+
+        <div class="pt-3 pb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Developer Handoff</div>
+
+        <button onclick="navigate('blueprint')" data-tab="blueprint" class="nav-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left">
+          <i data-lucide="database" class="w-4 h-4 shrink-0"></i>
+          <span>Next.js & MySQL Schema</span>
+        </button>
+      </nav>
+
+      <!-- Footer User / Reset Demo Data -->
+      <div class="p-3 border-t border-slate-800 bg-slate-950/30">
+        <div class="flex items-center justify-between px-2 py-1.5">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-semibold text-white">
+              AD
+            </div>
+            <div>
+              <p class="text-xs font-semibold text-white">Kasun Perera</p>
+              <p class="text-[11px] text-slate-400">Workshop Manager</p>
+            </div>
+          </div>
+          <button onclick="resetDemoData()" title="Reset Demo Data" class="p-1.5 text-slate-400 hover:text-amber-400 rounded-lg hover:bg-slate-800 transition-colors">
+            <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
+
+      <!-- Top Header Bar -->
+      <header class="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-3">
+          <button onclick="toggleSidebar()" class="lg:hidden p-2 -ml-2 text-slate-600 hover:bg-slate-100 rounded-lg">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+          </button>
+          <div>
+            <h1 id="page-title" class="text-lg font-semibold text-slate-900 tracking-tight">Dashboard Overview</h1>
+            <p id="page-subtitle" class="text-xs text-slate-500 hidden sm:block">Real-time workshop operations, billing & inventory status</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3">
+          <span class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            Prototype Live (LocalStorage)
+          </span>
+          <button onclick="navigate('jobs'); openNewJobModal();" class="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-medium rounded-lg shadow-xs transition-colors">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>New Job Card</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Dynamic View Container -->
+      <main id="main-content" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        <!-- Views are rendered dynamically here -->
+      </main>
+    </div>
+  </div>
+
+  <!-- Universal Modal Container -->
+  <div id="modal-overlay" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4 overflow-y-auto">
+    <div id="modal-box" class="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden my-auto">
+      <!-- Modal content injected here -->
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. INITIAL DEMO DATA & LOCALSTORAGE PERSISTENCE
+    // =========================================================================
+    const STORAGE_KEY = 'motocare_garage_erp_v1';
+
+    const DEFAULT_STATE = {
+      customers: [
+        {
+          id: 'CUST-1001',
+          name: 'Nuwan Jayasinghe',
+          phone: '077 452 8910',
+          nic: '199214502819',
+          address: 'No. 42, High Level Road, Nugegoda',
+          createdAt: '2026-10-12'
+        },
+        {
+          id: 'CUST-1002',
+          name: 'Dilshan Wickramasinghe',
+          phone: '071 883 1204',
+          nic: '199528901432',
+          address: '18/B, Galle Road, Panadura',
+          createdAt: '2026-10-18'
+        },
+        {
+          id: 'CUST-1003',
+          name: 'Chaminda Bandara',
+          phone: '076 912 4401',
+          nic: '198807203910',
+          address: '105, Kandy Road, Kadawatha',
+          createdAt: '2026-11-02'
+        },
+        {
+          id: 'CUST-1004',
+          name: 'Tharindu Silva',
+          phone: '075 309 7782',
+          nic: '199831100541',
+          address: '29, Station Road, Ratnapura',
+          createdAt: '2026-11-10'
+        }
+      ],
+      bikes: [
+        {
+          id: 'BIKE-201',
+          customerId: 'CUST-1001',
+          plateNumber: 'WP BAA-4821',
+          makeModel: 'Bajaj Pulsar NS200',
+          chassisNo: 'MD2A36FZ8MCK48210',
+          engineNo: 'JLYCMK91042',
+          mileage: 24500,
+          year: '2021'
+        },
+        {
+          id: 'BIKE-202',
+          customerId: 'CUST-1002',
+          plateNumber: 'WP BCK-9104',
+          makeModel: 'Yamaha FZ-S V3',
+          chassisNo: 'ME1RG5258L0091042',
+          engineNo: 'G3N4E009184',
+          mileage: 18200,
+          year: '2022'
+        },
+        {
+          id: 'BIKE-203',
+          customerId: 'CUST-1003',
+          plateNumber: 'WP BDE-3319',
+          makeModel: 'Honda Hornet 160R',
+          chassisNo: 'ME4KC2398K8033191',
+          engineNo: 'KC23E804421',
+          mileage: 31800,
+          year: '2020'
+        },
+        {
+          id: 'BIKE-204',
+          customerId: 'CUST-1004',
+          plateNumber: 'SG BBF-7740',
+          makeModel: 'TVS Apache RTR 160 4V',
+          chassisNo: 'MD637AE49M2B77401',
+          engineNo: 'AE4BM288310',
+          mileage: 12450,
+          year: '2023'
+        }
+      ],
+      inventory: [
+        {
+          id: 'PART-01',
+          sku: 'OIL-MOT-10W40',
+          name: 'Motul 5100 10W-40 4T Semi-Synthetic (1L)',
+          category: 'Engine Oil',
+          costPrice: 2850,
+          sellingPrice: 3600,
+          stock: 18,
+          minStock: 6
+        },
+        {
+          id: 'PART-02',
+          sku: 'BRK-PAD-NS200',
+          name: 'Bajaj Pulsar NS200 Front Disc Brake Pads',
+          category: 'Brakes',
+          costPrice: 1100,
+          sellingPrice: 1650,
+          stock: 3,
+          minStock: 5
+        },
+        {
+          id: 'PART-03',
+          sku: 'CHN-KIT-FZV3',
+          name: 'Rolon Chain & Sprocket Kit (Yamaha FZ-S V3)',
+          category: 'Transmission',
+          costPrice: 4400,
+          sellingPrice: 5800,
+          stock: 5,
+          minStock: 3
+        },
+        {
+          id: 'PART-04',
+          sku: 'FLT-AIR-HNT160',
+          name: 'Honda Hornet 160R OEM Air Filter Element',
+          category: 'Filters',
+          costPrice: 950,
+          sellingPrice: 1450,
+          stock: 2,
+          minStock: 4
+        },
+        {
+          id: 'PART-05',
+          sku: 'SPK-NGK-CPR8EA',
+          name: 'NGK Iridium Spark Plug CPR8EAIX-9',
+          category: 'Ignition',
+          costPrice: 1800,
+          sellingPrice: 2500,
+          stock: 12,
+          minStock: 4
+        },
+        {
+          id: 'PART-06',
+          sku: 'OIL-FLT-UNIVERSAL',
+          name: 'Bajaj / KTM Oil Filter Cartridge',
+          category: 'Filters',
+          costPrice: 320,
+          sellingPrice: 550,
+          stock: 24,
+          minStock: 8
+        }
+      ],
+      staff: [
+        {
+          id: 'STF-01',
+          name: 'Saman Kumara',
+          role: 'Senior Mechanic',
+          phone: '077 112 3344',
+          baseSalary: 65000,
+          workingDays: 25,
+          overtimeHours: 12,
+          overtimeRate: 450,
+          commissionBonus: 8500,
+          advances: 5000,
+          paidThisMonth: false
+        },
+        {
+          id: 'STF-02',
+          name: 'Ruwan Pradeep',
+          role: 'Engine & Electrical Specialist',
+          phone: '071 556 7788',
+          baseSalary: 58000,
+          workingDays: 26,
+          overtimeHours: 8,
+          overtimeRate: 400,
+          commissionBonus: 6200,
+          advances: 0,
+          paidThisMonth: false
+        },
+        {
+          id: 'STF-03',
+          name: 'Kavindu Lakshan',
+          role: 'Junior Technician / Service Wash',
+          phone: '076 334 9900',
+          baseSalary: 42000,
+          workingDays: 24,
+          overtimeHours: 6,
+          overtimeRate: 300,
+          commissionBonus: 2500,
+          advances: 3000,
+          paidThisMonth: true
+        }
+      ],
+      jobCards: [
+        {
+          id: 'JOB-2026-084',
+          customerId: 'CUST-1001',
+          bikeId: 'BIKE-201',
+          mechanicId: 'STF-01',
+          reportedIssues: 'Full service, engine oil replacement, front brake squeaking noise & chain slack adjustment.',
+          odometerIn: 24500,
+          status: 'In Progress',
+          createdAt: '2026-11-28 08:45',
+          items: [
+            { type: 'part', partId: 'PART-01', name: 'Motul 5100 10W-40 4T Semi-Synthetic (1L)', qty: 1, unitPrice: 3600 },
+            { type: 'part', partId: 'PART-02', name: 'Bajaj Pulsar NS200 Front Disc Brake Pads', qty: 1, unitPrice: 1650 },
+            { type: 'part', partId: 'PART-06', name: 'Bajaj / KTM Oil Filter Cartridge', qty: 1, unitPrice: 550 },
+            { type: 'labor', name: 'Full Service & Brake Caliper Cleaning Labor', qty: 1, unitPrice: 2200 }
+          ]
+        },
+        {
+          id: 'JOB-2026-085',
+          customerId: 'CUST-1002',
+          bikeId: 'BIKE-202',
+          mechanicId: 'STF-02',
+          reportedIssues: 'Chain sprocket worn out, starting trouble in the morning.',
+          odometerIn: 18200,
+          status: 'Ready for Pickup',
+          createdAt: '2026-11-27 14:20',
+          items: [
+            { type: 'part', partId: 'PART-03', name: 'Rolon Chain & Sprocket Kit (Yamaha FZ-S V3)', qty: 1, unitPrice: 5800 },
+            { type: 'part', partId: 'PART-05', name: 'NGK Iridium Spark Plug CPR8EAIX-9', qty: 1, unitPrice: 2500 },
+            { type: 'labor', name: 'Chain Sprocket Replacement & EFI Tuning', qty: 1, unitPrice: 1800 }
+          ]
+        },
+        {
+          id: 'JOB-2026-086',
+          customerId: 'CUST-1004',
+          bikeId: 'BIKE-204',
+          mechanicId: 'STF-03',
+          reportedIssues: 'Regular 12,000km oil change & air filter inspection.',
+          odometerIn: 12450,
+          status: 'Pending',
+          createdAt: '2026-11-28 11:15',
+          items: [
+            { type: 'part', partId: 'PART-01', name: 'Motul 5100 10W-40 4T Semi-Synthetic (1L)', qty: 1, unitPrice: 3600 },
+            { type: 'labor', name: 'General Service & Chain Lube', qty: 1, unitPrice: 1200 }
+          ]
+        }
+      ],
+      quotations: [
+        {
+          id: 'QT-2026-019',
+          customerId: 'CUST-1003',
+          bikeId: 'BIKE-203',
+          date: '2026-11-27',
+          validUntil: '2026-12-04',
+          status: 'Pending',
+          discount: 500,
+          notes: 'Top-end overhaul & air filter replacement estimate for Honda Hornet 160R.',
+          items: [
+            { type: 'part', partId: 'PART-01', name: 'Motul 5100 10W-40 4T Semi-Synthetic (1L)', qty: 1, unitPrice: 3600 },
+            { type: 'part', partId: 'PART-04', name: 'Honda Hornet 160R OEM Air Filter Element', qty: 1, unitPrice: 1450 },
+            { type: 'part', partId: 'PART-05', name: 'NGK Iridium Spark Plug CPR8EAIX-9', qty: 1, unitPrice: 2500 },
+            { type: 'labor', name: 'Carburetor Overhaul & Valve Clearance Tuning', qty: 1, unitPrice: 3500 }
+          ]
+        }
+      ],
+      invoices: [
+        {
+          id: 'INV-2026-140',
+          jobCardId: 'JOB-2026-081',
+          customerId: 'CUST-1003',
+          bikeId: 'BIKE-203',
+          date: '2026-11-20',
+          dueDate: '2026-12-05',
+          paymentMethod: 'Credit',
+          status: 'Partial Credit',
+          subtotal: 12400,
+          discount: 400,
+          totalAmount: 12000,
+          paidAmount: 5000,
+          items: [
+            { name: 'Rolon Chain & Sprocket Kit', qty: 1, unitPrice: 5800 },
+            { name: 'Motul 5100 10W-40 4T (1L)', qty: 1, unitPrice: 3600 },
+            { name: 'Full Service & Suspension Check', qty: 1, unitPrice: 3000 }
+          ],
+          payments: [
+            { date: '2026-11-20', amount: 5000, method: 'Cash', note: 'Initial advance on credit bill' }
+          ]
+        },
+        {
+          id: 'INV-2026-141',
+          jobCardId: 'JOB-2026-082',
+          customerId: 'CUST-1001',
+          bikeId: 'BIKE-201',
+          date: '2026-11-24',
+          dueDate: '2026-11-24',
+          paymentMethod: 'Card',
+          status: 'Paid',
+          subtotal: 6100,
+          discount: 0,
+          totalAmount: 6100,
+          paidAmount: 6100,
+          items: [
+            { name: 'NGK Iridium Spark Plug', qty: 1, unitPrice: 2500 },
+            { name: 'Motul 5100 10W-40 4T (1L)', qty: 1, unitPrice: 3600 }
+          ],
+          payments: [
+            { date: '2026-11-24', amount: 6100, method: 'Card', note: 'POS Visa Terminal' }
+          ]
+        }
+      ],
+      activityLogs: [
+        {
+          id: 'ACT-901',
+          timestamp: '2026-11-28 11:15',
+          module: 'Job Cards',
+          action: 'Created Job Card JOB-2026-086 for SG BBF-7740 (Tharindu Silva)',
+          user: 'Kasun Perera'
+        },
+        {
+          id: 'ACT-900',
+          timestamp: '2026-11-28 09:30',
+          module: 'Inventory',
+          action: 'Low stock warning triggered for Bajaj Pulsar NS200 Front Disc Brake Pads (3 left)',
+          user: 'System'
+        },
+        {
+          id: 'ACT-899',
+          timestamp: '2026-11-28 08:45',
+          module: 'Job Cards',
+          action: 'Assigned Saman Kumara to JOB-2026-084 (WP BAA-4821)',
+          user: 'Kasun Perera'
+        },
+        {
+          id: 'ACT-898',
+          timestamp: '2026-11-27 16:10',
+          module: 'Quotations',
+          action: 'Generated Quotation QT-2026-019 (Rs. 10,550.00) for Chaminda Bandara',
+          user: 'Kasun Perera'
+        },
+        {
+          id: 'ACT-897',
+          timestamp: '2026-11-20 17:05',
+          module: 'Billing & Credit',
+          action: 'Issued Credit Invoice INV-2026-140 (Balance due: Rs. 7,000.00) to Chaminda Bandara',
+          user: 'Kasun Perera'
+        }
+      ]
+    };
+
+    let appState = loadState();
+    let currentTab = 'dashboard';
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          return JSON.parse(saved);
+        }
+      } catch (e) {
+        console.error('Failed to load state from localStorage:', e);
+      }
+      return JSON.parse(JSON.stringify(DEFAULT_STATE));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+        updateNavBadges();
+      } catch (e) {
+        console.error('Failed to save state:', e);
+      }
+    }
+
+    function resetDemoData() {
+      appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+      saveState();
+      showToast('Demo workshop data has been restored to defaults.', 'info');
+      navigate(currentTab);
+    }
+
+    // =========================================================================
+    // 2. UTILITY FUNCTIONS & LOGGING
+    // =========================================================================
+    function formatLKR(amount) {
+      const num = Number(amount) || 0;
+      return 'Rs. ' + num.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function getCurrentTimestamp() {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      const hh = String(now.getHours()).padStart(2, '0');
+      const min = String(now.getMinutes()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
+    }
+
+    function getTodayDate() {
+      return getCurrentTimestamp().split(' ')[0];
+    }
+
+    function logActivity(module, action) {
+      appState.activityLogs.unshift({
+        id: 'ACT-' + Math.floor(1000 + Math.random() * 9000),
+        timestamp: getCurrentTimestamp(),
+        module,
+        action,
+        user: 'Kasun Perera'
+      });
+      saveState();
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-slate-900 text-white border-slate-700',
+        error: 'bg-rose-600 text-white border-rose-700',
+        info: 'bg-blue-600 text-white border-blue-700'
+      };
+      toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-lg border shadow-lg text-xs font-medium transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.success}`;
+      toast.innerHTML = `
+        <i data-lucide="${type === 'error' ? 'alert-circle' : 'check-circle-2'}" class="w-4 h-4 shrink-0"></i>
+        <span>${message}</span>
+      `;
+      container.appendChild(toast);
+      lucide.createIcons();
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+
+    function getCustomer(id) {
+      return appState.customers.find(c => c.id === id) || { name: 'Unknown Customer', phone: '-', address: '-' };
+    }
+
+    function getBike(id) {
+      return appState.bikes.find(b => b.id === id) || { plateNumber: 'N/A', makeModel: 'Unknown Bike', mileage: 0 };
+    }
+
+    function getMechanic(id) {
+      return appState.staff.find(s => s.id === id) || { name: 'Unassigned', role: '-' };
+    }
+
+    function calcItemsSubtotal(items) {
+      return (items || []).reduce((sum, item) => sum + (Number(item.qty) * Number(item.unitPrice)), 0);
+    }
+
+    function updateNavBadges() {
+      const activeJobs = appState.jobCards.filter(j => j.status !== 'Completed').length;
+      const creditCount = appState.invoices.filter(i => (i.totalAmount - i.paidAmount) > 0).length;
+      const lowStockCount = appState.inventory.filter(p => p.stock <= p.minStock).length;
+
+      document.getElementById('nav-badge-jobs').textContent = activeJobs;
+      document.getElementById('nav-badge-credit').textContent = creditCount;
+      document.getElementById('nav-badge-stock').textContent = lowStockCount;
+    }
+
+    // =========================================================================
+    // 3. NAVIGATION & MODAL CONTROLLER
+    // =========================================================================
+    function toggleSidebar() {
+      const sidebar = document.getElementById('sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      const isHidden = sidebar.classList.contains('-translate-x-full');
+      if (isHidden) {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      }
+    }
+
+    function openModal(htmlContent, maxWidthClass = 'max-w-2xl') {
+      const overlay = document.getElementById('modal-overlay');
+      const box = document.getElementById('modal-box');
+      box.className = `bg-white rounded-xl border border-slate-200 shadow-xl w-full ${maxWidthClass} max-h-[90vh] flex flex-col overflow-hidden my-auto`;
+      box.innerHTML = htmlContent;
+      overlay.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.add('hidden');
+    }
+
+    document.getElementById('modal-overlay').addEventListener('click', function(e) {
+      if (e.target === this) closeModal();
+    });
+
+    const PAGE_META = {
+      dashboard: { title: 'Dashboard Overview', subtitle: 'Real-time workshop operations, billing & inventory status' },
+      customers: { title: 'Customer & Bike Registration', subtitle: 'Manage bike owners, Sri Lankan registration plates & service history' },
+      jobs: { title: 'Job Cards & Workshop Repairs', subtitle: 'Track repair workflows, mechanic assignments, spare parts & labor' },
+      quotations: { title: 'Quotations & Repair Estimates', subtitle: 'Create itemized estimates and convert directly into job cards or invoices' },
+      billing: { title: 'Billing, POS & Credit Ledger', subtitle: 'Generate tax invoices with auto stock deduction & track customer credit balances' },
+      inventory: { title: 'Spare Parts & Engine Oil Inventory', subtitle: 'Monitor stock levels, SKU pricing & low-stock reorder alerts' },
+      payroll: { title: 'Staff Attendance & Payroll', subtitle: 'Calculate monthly base pay, overtime, job commissions & salary advances' },
+      history: { title: 'System Activity & Audit Log', subtitle: 'Complete chronological audit trail of all workshop operations' },
+      blueprint: { title: 'Next.js & MySQL Architecture Blueprint', subtitle: 'Production-ready relational database schema & App Router API endpoints' }
+    };
+
+    function navigate(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        if (btn.dataset.tab === tab) {
+          btn.classList.add('bg-blue-600', 'text-white');
+          btn.classList.remove('text-slate-300', 'hover:bg-slate-800', 'hover:text-white');
+        } else {
+          btn.classList.remove('bg-blue-600', 'text-white');
+          btn.classList.add('text-slate-300', 'hover:bg-slate-800', 'hover:text-white');
+        }
+      });
+
+      const meta = PAGE_META[tab] || PAGE_META.dashboard;
+      document.getElementById('page-title').textContent = meta.title;
+      document.getElementById('page-subtitle').textContent = meta.subtitle;
+
+      // Close mobile sidebar on navigate
+      const sidebar = document.getElementById('sidebar');
+      if (!sidebar.classList.contains('-translate-x-full') && window.innerWidth < 1024) {
+        toggleSidebar();
+      }
+
+      const main = document.getElementById('main-content');
+      if (tab === 'dashboard') main.innerHTML = renderDashboard();
+      else if (tab === 'customers') main.innerHTML = renderCustomers();
+      else if (tab === 'jobs') main.innerHTML = renderJobCards();
+      else if (tab === 'quotations') main.innerHTML = renderQuotations();
+      else if (tab === 'billing') main.innerHTML = renderBilling();
+      else if (tab === 'inventory') main.innerHTML = renderInventory();
+      else if (tab === 'payroll') main.innerHTML = renderPayroll();
+      else if (tab === 'history') main.innerHTML = renderHistory();
+      else if (tab === 'blueprint') main.innerHTML = renderBlueprint();
+
+      updateNavBadges();
+      lucide.createIcons();
+    }
+
+    // =========================================================================
+    // 4. VIEW 1: DASHBOARD
+    // =========================================================================
+    function renderDashboard() {
+      const activeJobs = appState.jobCards.filter(j => j.status !== 'Completed');
+      const lowStockItems = appState.inventory.filter(p => p.stock <= p.minStock);
+      const unpaidCredit = appState.invoices.reduce((sum, inv) => sum + Math.max(0, inv.totalAmount - inv.paidAmount), 0);
+      const totalRevenue = appState.invoices.reduce((sum, inv) => sum + Number(inv.paidAmount), 0);
+
+      const statusBadge = (status) => {
+        const map = {
+          'Pending': 'bg-slate-100 text-slate-700 border-slate-200',
+          'In Progress': 'bg-blue-50 text-blue-700 border-blue-200',
+          'Waiting for Parts': 'bg-amber-50 text-amber-700 border-amber-200',
+          'Ready for Pickup': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+          'Completed': 'bg-slate-100 text-slate-600 border-slate-200'
+        };
+        return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${map[status] || map.Pending}">${status}</span>`;
+      };
+
+      return `
+        <!-- KPI Cards Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div onclick="navigate('jobs')" class="cursor-pointer bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-blue-300 transition-colors">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Active Job Cards</span>
+              <div class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                <i data-lucide="wrench" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <p class="text-2xl font-bold text-slate-900 mt-2">${activeJobs.length}</p>
+            <p class="text-xs text-slate-500 mt-1">${appState.jobCards.filter(j => j.status === 'Ready for Pickup').length} ready for pickup</p>
+          </div>
+
+          <div onclick="navigate('inventory')" class="cursor-pointer bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-rose-300 transition-colors">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Low Stock Alerts</span>
+              <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+                <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <p class="text-2xl font-bold text-rose-600 mt-2">${lowStockItems.length}</p>
+            <p class="text-xs text-slate-500 mt-1">Parts at or below min level</p>
+          </div>
+
+          <div onclick="navigate('billing')" class="cursor-pointer bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-amber-300 transition-colors">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Unpaid Credit Balance</span>
+              <div class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+                <i data-lucide="clock" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <p class="text-xl font-bold text-amber-700 mt-2 truncate">${formatLKR(unpaidCredit)}</p>
+            <p class="text-xs text-slate-500 mt-1">Across ${appState.invoices.filter(i => (i.totalAmount - i.paidAmount) > 0).length} credit accounts</p>
+          </div>
+
+          <div onclick="navigate('billing')" class="cursor-pointer bg-white p-4 rounded-xl border border-slate-200 shadow-2xs hover:border-emerald-300 transition-colors">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500">Collected Revenue</span>
+              <div class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                <i data-lucide="trending-up" class="w-4 h-4"></i>
+              </div>
+            </div>
+            <p class="text-xl font-bold text-emerald-700 mt-2 truncate">${formatLKR(totalRevenue)}</p>
+            <p class="text-xs text-slate-500 mt-1">Confirmed cash/card receipts</p>
+          </div>
+        </div>
+
+        <!-- Middle Grid: Active Jobs & Low Stock + Activity -->
+        <div class="grid grid-cols-1 gap-6">
+          <!-- Active Workshop Floor Jobs -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+            <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h2 class="text-sm font-semibold text-slate-900">Workshop Floor — Active Job Cards</h2>
+                <p class="text-xs text-slate-500">Live status of bikes currently in service bays</p>
+              </div>
+              <button onclick="navigate('jobs')" class="text-xs font-medium text-blue-600 hover:text-blue-700">View All →</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                    <th class="py-3 px-4">Job ID</th>
+                    <th class="py-3 px-4">Bike & Owner</th>
+                    <th class="py-3 px-4">Mechanic</th>
+                    <th class="py-3 px-4">Est. Total</th>
+                    <th class="py-3 px-4">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-sm">
+                  ${activeJobs.length === 0 ? `
+                    <tr><td colspan="5" class="py-8 text-center text-slate-400 text-xs">No active job cards on the floor.</td></tr>
+                  ` : activeJobs.map(job => {
+                    const bike = getBike(job.bikeId);
+                    const cust = getCustomer(job.customerId);
+                    const mech = getMechanic(job.mechanicId);
+                    const total = calcItemsSubtotal(job.items);
+                    return `
+                      <tr class="hover:bg-slate-50/80 transition-colors">
+                        <td class="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">${job.id}</td>
+                        <td class="py-3 px-4">
+                          <div class="font-medium text-slate-900">${bike.plateNumber} <span class="text-slate-500 font-normal">• ${bike.makeModel}</span></div>
+                          <div class="text-xs text-slate-500">${cust.name}</div>
+                        </td>
+                        <td class="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">${mech.name}</td>
+                        <td class="py-3 px-4 font-medium text-slate-900 whitespace-nowrap">${formatLKR(total)}</td>
+                        <td class="py-3 px-4 whitespace-nowrap">${statusBadge(job.status)}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Low Stock Quick Alert Banner if any -->
+        ${lowStockItems.length > 0 ? `
+          <div class="bg-rose-50/70 border border-rose-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start sm:items-center gap-3">
+              <div class="p-2 bg-rose-100 text-rose-600 rounded-lg shrink-0">
+                <i data-lucide="package-open" class="w-5 h-5"></i>
+              </div>
+              <div>
+                <h3 class="text-sm font-semibold text-rose-900">Inventory Reorder Attention Needed</h3>
+                <p class="text-xs text-rose-700 mt-0.5">
+                  ${lowStockItems.map(i => `${i.name} (${i.stock} left)`).join(' • ')}
+                </p>
+              </div>
+            </div>
+            <button onclick="navigate('inventory')" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium rounded-lg shrink-0 self-start sm:self-center">
+              Restock Parts
+            </button>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    // =========================================================================
+    // 5. VIEW 2: CUSTOMER & BIKE REGISTRATION
+    // =========================================================================
+    let customerSearchQuery = '';
+
+    function renderCustomers() {
+      const q = customerSearchQuery.toLowerCase();
+      const filteredCustomers = appState.customers.filter(c => {
+        const custBikes = appState.bikes.filter(b => b.customerId === c.id);
+        const matchesCust = c.name.toLowerCase().includes(q) || c.phone.toLowerCase().includes(q) || c.nic.toLowerCase().includes(q);
+        const matchesBike = custBikes.some(b => b.plateNumber.toLowerCase().includes(q) || b.makeModel.toLowerCase().includes(q));
+        return matchesCust || matchesBike;
+      });
+
+      return `
+        <!-- Action Bar -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <div class="relative flex-1 max-w-md">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input
+              type="text"
+              value="${customerSearchQuery}"
+              oninput="customerSearchQuery = this.value; navigate('customers');"
+              placeholder="Search by customer name, phone, NIC, or plate (e.g. WP BAA-4821)..."
+              class="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            />
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="openRegisterCustomerModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-medium rounded-lg shadow-xs transition-colors">
+              <i data-lucide="user-plus" class="w-4 h-4"></i>
+              <span>Register Customer & Bike</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Customer Cards Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          ${filteredCustomers.map(cust => {
+            const bikes = appState.bikes.filter(b => b.customerId === cust.id);
+            const pastJobs = appState.jobCards.filter(j => j.customerId === cust.id);
+            return `
+              <div class="bg-white rounded-xl border border-slate-200 shadow-2xs p-5 flex flex-col justify-between space-y-4">
+                <div>
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <div class="flex items-center gap-2">
+                        <h3 class="text-base font-semibold text-slate-900">${cust.name}</h3>
+                        <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">${cust.id}</span>
+                      </div>
+                      <p class="text-xs text-slate-500 mt-1 flex items-center gap-3">
+                        <span>📞 ${cust.phone}</span>
+                        <span>🪪 NIC: ${cust.nic || 'N/A'}</span>
+                      </p>
+                      <p class="text-xs text-slate-500 mt-0.5">📍 ${cust.address}</p>
+                    </div>
+                    <button onclick="openCustomerHistoryModal('${cust.id}')" class="px-2.5 py-1.5 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors shrink-0">
+                      Service History (${pastJobs.length})
+                    </button>
+                  </div>
+
+                  <!-- Registered Motorcycles List -->
+                  <div class="mt-4 pt-3 border-t border-slate-100">
+                    <div class="flex items-center justify-between mb-2">
+                      <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Registered Motorcycles (${bikes.length})</span>
+                    </div>
+                    <div class="space-y-2">
+                      ${bikes.map(b => `
+                        <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+                          <div>
+                            <div class="flex items-center gap-2">
+                              <span class="px-2 py-0.5 text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 rounded">${b.plateNumber}</span>
+                              <span class="text-xs font-semibold text-slate-800">${b.makeModel}</span>
+                            </div>
+                            <p class="text-[11px] text-slate-500 mt-1">
+                              Odometer: <strong class="text-slate-700">${Number(b.mileage).toLocaleString()} km</strong> • Chassis: ${b.chassisNo || 'N/A'}
+                            </p>
+                          </div>
+                          <button onclick="openNewJobModal('${cust.id}', '${b.id}')" title="Create Job Card" class="p-1.5 text-slate-600 hover:text-blue-600 hover:bg-white rounded-md border border-transparent hover:border-slate-200 transition-all">
+                            <i data-lucide="wrench" class="w-4 h-4"></i>
+                          </button>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function openRegisterCustomerModal() {
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-base font-semibold text-slate-900">Register New Customer & Motorcycle</h3>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <form onsubmit="handleRegisterCustomer(event)" class="p-6 overflow-y-auto space-y-5">
+          <div>
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-blue-600 mb-3">1. Customer Details</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Full Name *</label>
+                <input required name="name" placeholder="e.g. Kasun Wickramasinghe" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Mobile Number *</label>
+                <input required name="phone" placeholder="e.g. 077 123 4567" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">NIC Number</label>
+                <input name="nic" placeholder="e.g. 199412304512" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Address</label>
+                <input name="address" placeholder="e.g. No. 15, Main Street, Kuruwita" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-blue-600 mb-3">2. Primary Motorcycle Details</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Registration Plate No *</label>
+                <input required name="plateNumber" placeholder="e.g. WP BGH-5512" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg uppercase" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Make & Model *</label>
+                <input required name="makeModel" placeholder="e.g. Bajaj Pulsar N160" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Current Odometer (km) *</label>
+                <input required type="number" name="mileage" placeholder="e.g. 15400" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Chassis / Frame No</label>
+                <input name="chassisNo" placeholder="Optional" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg uppercase" />
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-slate-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg">Cancel</button>
+            <button type="submit" class="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Save Registration</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function handleRegisterCustomer(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const custId = 'CUST-' + Math.floor(1005 + Math.random() * 8990);
+      const bikeId = 'BIKE-' + Math.floor(205 + Math.random() * 790);
+
+      const newCustomer = {
+        id: custId,
+        name: fd.get('name').trim(),
+        phone: fd.get('phone').trim(),
+        nic: fd.get('nic').trim(),
+        address: fd.get('address').trim() || 'Sri Lanka',
+        createdAt: getTodayDate()
+      };
+
+      const newBike = {
+        id: bikeId,
+        customerId: custId,
+        plateNumber: fd.get('plateNumber').trim().toUpperCase(),
+        makeModel: fd.get('makeModel').trim(),
+        chassisNo: fd.get('chassisNo').trim().toUpperCase(),
+        engineNo: '',
+        mileage: Number(fd.get('mileage')) || 0,
+        year: '2024'
+      };
+
+      appState.customers.unshift(newCustomer);
+      appState.bikes.unshift(newBike);
+      logActivity('Customers', `Registered new customer ${newCustomer.name} with bike ${newBike.plateNumber}`);
+      closeModal();
+      showToast(`Registered ${newCustomer.name} (${newBike.plateNumber})`);
+      navigate('customers');
+    }
+
+    function openCustomerHistoryModal(custId) {
+      const cust = getCustomer(custId);
+      const bikes = appState.bikes.filter(b => b.customerId === custId);
+      const jobs = appState.jobCards.filter(j => j.customerId === custId);
+      const invoices = appState.invoices.filter(i => i.customerId === custId);
+
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-semibold text-slate-900">${cust.name} — Service & Billing History</h3>
+            <p class="text-xs text-slate-500">${cust.phone} • ${bikes.map(b => b.plateNumber).join(', ')}</p>
+          </div>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="p-6 overflow-y-auto space-y-5">
+          <div>
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Repair Job Cards (${jobs.length})</h4>
+            ${jobs.length === 0 ? '<p class="text-xs text-slate-400">No job cards recorded yet.</p>' : `
+              <div class="space-y-2">
+                ${jobs.map(j => `
+                  <div class="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs">
+                    <div class="flex justify-between font-semibold text-slate-900">
+                      <span>${j.id} • ${getBike(j.bikeId).plateNumber} (${j.odometerIn.toLocaleString()} km)</span>
+                      <span>${j.status}</span>
+                    </div>
+                    <p class="text-slate-600 mt-1">${j.reportedIssues}</p>
+                    <p class="text-slate-400 mt-1">${j.createdAt} • Total: ${formatLKR(calcItemsSubtotal(j.items))}</p>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+          <div>
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Invoices & Credit History (${invoices.length})</h4>
+            ${invoices.length === 0 ? '<p class="text-xs text-slate-400">No invoices issued yet.</p>' : `
+              <div class="space-y-2">
+                ${invoices.map(inv => `
+                  <div class="p-3 rounded-lg border border-slate-200 flex justify-between items-center text-xs">
+                    <div>
+                      <span class="font-semibold text-slate-900">${inv.id}</span> (${inv.date})
+                      <div class="text-slate-500">Method: ${inv.paymentMethod} • Status: ${inv.status}</div>
+                    </div>
+                    <div class="text-right">
+                      <div class="font-bold text-slate-900">${formatLKR(inv.totalAmount)}</div>
+                      <div class="text-slate-500">Paid: ${formatLKR(inv.paidAmount)}</div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `);
+    }
+
+    // =========================================================================
+    // 6. VIEW 3: JOB CARDS & REPAIRS
+    // =========================================================================
+    let jobStatusFilter = 'All';
+
+    function renderJobCards() {
+      const statuses = ['All', 'Pending', 'In Progress', 'Waiting for Parts', 'Ready for Pickup', 'Completed'];
+      const filteredJobs = jobStatusFilter === 'All'
+        ? appState.jobCards
+        : appState.jobCards.filter(j => j.status === jobStatusFilter);
+
+      return `
+        <!-- Filter & Create Bar -->
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <div class="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+            ${statuses.map(st => `
+              <button onclick="jobStatusFilter = '${st}'; navigate('jobs');"
+                class="px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${jobStatusFilter === st ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                ${st}
+              </button>
+            `).join('')}
+          </div>
+          <button onclick="openNewJobModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-medium rounded-lg shadow-xs shrink-0 self-start md:self-auto">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Create Job Card</span>
+          </button>
+        </div>
+
+        <!-- Job Cards List -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          ${filteredJobs.length === 0 ? `
+            <div class="col-span-full bg-white rounded-xl border border-slate-200 p-10 text-center text-slate-400 text-sm">
+              No job cards match the selected filter.
+            </div>
+          ` : filteredJobs.map(job => {
+            const cust = getCustomer(job.customerId);
+            const bike = getBike(job.bikeId);
+            const mech = getMechanic(job.mechanicId);
+            const total = calcItemsSubtotal(job.items);
+
+            return `
+              <div class="bg-white rounded-xl border border-slate-200 shadow-2xs p-5 flex flex-col justify-between space-y-4">
+                <div>
+                  <!-- Card Header -->
+                  <div class="flex items-start justify-between gap-2">
+                    <div>
+                      <div class="flex items-center gap-2">
+                        <span class="text-sm font-bold text-slate-900">${job.id}</span>
+                        <span class="px-2 py-0.5 text-xs font-bold bg-amber-100 text-amber-900 rounded border border-amber-200">${bike.plateNumber}</span>
+                      </div>
+                      <p class="text-xs font-medium text-slate-700 mt-1">${bike.makeModel} • <span class="text-slate-500">${cust.name} (${cust.phone})</span></p>
+                    </div>
+
+                    <!-- Status Workflow Selector -->
+                    <select onchange="updateJobStatus('${job.id}', this.value)"
+                      class="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-800 focus:outline-none focus:border-blue-500">
+                      ${['Pending', 'In Progress', 'Waiting for Parts', 'Ready for Pickup', 'Completed'].map(s => `
+                        <option value="${s}" ${job.status === s ? 'selected' : ''}>${s}</option>
+                      `).join('')}
+                    </select>
+                  </div>
+
+                  <!-- Reported Issues -->
+                  <div class="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-100 text-xs text-slate-700">
+                    <span class="font-semibold text-slate-900">Reported Issues:</span> ${job.reportedIssues}
+                  </div>
+
+                  <!-- Mechanic & Odometer Meta -->
+                  <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                    <span>👨‍🔧 Mechanic: <strong class="text-slate-800">${mech.name}</strong></span>
+                    <span>⏱️ Odometer: <strong class="text-slate-800">${Number(job.odometerIn).toLocaleString()} km</strong></span>
+                  </div>
+
+                  <!-- Parts & Labor Line Items -->
+                  <div class="mt-3 pt-3 border-t border-slate-100">
+                    <div class="flex items-center justify-between mb-1.5">
+                      <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Parts & Labor (${job.items.length})</span>
+                      <button onclick="openAddJobItemModal('${job.id}')" class="text-xs font-medium text-blue-600 hover:underline">+ Add Part / Labor</button>
+                    </div>
+                    <div class="space-y-1 max-h-32 overflow-y-auto pr-1">
+                      ${job.items.map(item => `
+                        <div class="flex justify-between text-xs py-1 border-b border-slate-50">
+                          <span class="text-slate-700 truncate pr-2">
+                            <span class="inline-block w-1.5 h-1.5 rounded-full mr-1 ${item.type === 'part' ? 'bg-blue-500' : 'bg-emerald-500'}"></span>
+                            ${item.name} <span class="text-slate-400">×${item.qty}</span>
+                          </span>
+                          <span class="font-medium text-slate-900 shrink-0">${formatLKR(item.qty * item.unitPrice)}</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Card Footer Actions -->
+                <div class="pt-3 border-t border-slate-200 flex items-center justify-between">
+                  <div>
+                    <span class="text-[11px] text-slate-400 block">Estimated Total</span>
+                    <span class="text-base font-bold text-slate-900">${formatLKR(total)}</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button onclick="convertJobToInvoice('${job.id}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg transition-colors">
+                      <i data-lucide="receipt" class="w-3.5 h-3.5"></i>
+                      <span>Generate Invoice</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function updateJobStatus(jobId, newStatus) {
+      const job = appState.jobCards.find(j => j.id === jobId);
+      if (!job) return;
+      job.status = newStatus;
+      logActivity('Job Cards', `Updated ${job.id} (${getBike(job.bikeId).plateNumber}) status to "${newStatus}"`);
+      showToast(`${job.id} marked as ${newStatus}`);
+      navigate('jobs');
+    }
+
+    function openNewJobModal(preCustId = '', preBikeId = '') {
+      const firstCustId = preCustId || (appState.customers[0] && appState.customers[0].id) || '';
+      const custBikes = appState.bikes.filter(b => b.customerId === firstCustId);
+
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-base font-semibold text-slate-900">Open New Workshop Job Card</h3>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <form onsubmit="handleCreateJobCard(event)" class="p-6 space-y-4 overflow-y-auto">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Customer *</label>
+              <select id="job-cust-select" required name="customerId" onchange="syncJobBikeDropdown(this.value)" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                ${appState.customers.map(c => `<option value="${c.id}" ${c.id === firstCustId ? 'selected' : ''}>${c.name} (${c.phone})</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Motorcycle *</label>
+              <select id="job-bike-select" required name="bikeId" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                ${custBikes.map(b => `<option value="${b.id}" ${b.id === preBikeId ? 'selected' : ''}>${b.plateNumber} — ${b.makeModel}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Assign Mechanic *</label>
+              <select required name="mechanicId" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                ${appState.staff.map(s => `<option value="${s.id}">${s.name} (${s.role})</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Odometer Reading (km) *</label>
+              <input required type="number" name="odometerIn" value="${custBikes[0] ? custBikes[0].mileage : 0}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Customer Complaints / Reported Issues *</label>
+            <textarea required name="reportedIssues" rows="2" placeholder="Describe service requirements, noises, oil leak, brake wear..." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"></textarea>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Initial Service / Labor Description</label>
+              <input name="initialLaborName" value="General Service & Inspection" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Initial Labor Charge (LKR)</label>
+              <input type="number" name="initialLaborPrice" value="1500" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-slate-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg">Cancel</button>
+            <button type="submit" class="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Open Job Card</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function syncJobBikeDropdown(custId) {
+      const bikes = appState.bikes.filter(b => b.customerId === custId);
+      const select = document.getElementById('job-bike-select');
+      if (!select) return;
+      select.innerHTML = bikes.length
+        ? bikes.map(b => `<option value="${b.id}">${b.plateNumber} — ${b.makeModel}</option>`).join('')
+        : `<option value="">No bikes registered for customer</option>`;
+    }
+
+    function handleCreateJobCard(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const bikeId = fd.get('bikeId');
+      if (!bikeId) {
+        showToast('Please select a valid motorcycle.', 'error');
+        return;
+      }
+      const newJobId = 'JOB-2026-' + String(Math.floor(87 + Math.random() * 900)).padStart(3, '0');
+      const laborPrice = Number(fd.get('initialLaborPrice')) || 0;
+      const items = laborPrice > 0 ? [{
+        type: 'labor',
+        name: fd.get('initialLaborName').trim() || 'Service Labor',
+        qty: 1,
+        unitPrice: laborPrice
+      }] : [];
+
+      const newJob = {
+        id: newJobId,
+        customerId: fd.get('customerId'),
+        bikeId,
+        mechanicId: fd.get('mechanicId'),
+        reportedIssues: fd.get('reportedIssues').trim(),
+        odometerIn: Number(fd.get('odometerIn')) || 0,
+        status: 'Pending',
+        createdAt: getCurrentTimestamp(),
+        items
+      };
+
+      // Update bike mileage if higher
+      const bike = appState.bikes.find(b => b.id === bikeId);
+      if (bike && newJob.odometerIn > bike.mileage) {
+        bike.mileage = newJob.odometerIn;
+      }
+
+      appState.jobCards.unshift(newJob);
+      logActivity('Job Cards', `Opened Job Card ${newJobId} for ${getBike(bikeId).plateNumber}`);
+      closeModal();
+      showToast(`Job Card ${newJobId} created!`);
+      navigate('jobs');
+    }
+
+    function openAddJobItemModal(jobId) {
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-base font-semibold text-slate-900">Add Spare Part or Labor to ${jobId}</h3>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <div class="p-6 space-y-5">
+          <!-- Add Inventory Part Form -->
+          <form onsubmit="handleAddPartToJob(event, '${jobId}')" class="space-y-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-blue-600">Option A: Add Spare Part from Inventory</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-medium text-slate-700 mb-1">Select Part</label>
+                <select name="partId" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                  ${appState.inventory.map(p => `<option value="${p.id}">${p.name} — ${formatLKR(p.sellingPrice)} (${p.stock} in stock)</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Quantity</label>
+                <input type="number" name="qty" value="1" min="1" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white" />
+              </div>
+            </div>
+            <button type="submit" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg">Add Spare Part</button>
+          </form>
+
+          <!-- Add Custom Labor Form -->
+          <form onsubmit="handleAddLaborToJob(event, '${jobId}')" class="space-y-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-emerald-700">Option B: Add Mechanic Labor / Service Charge</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-medium text-slate-700 mb-1">Labor Description</label>
+                <input required name="laborName" placeholder="e.g. Front Fork Oil Seal Replacement" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Charge (LKR)</label>
+                <input required type="number" name="laborPrice" placeholder="2500" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white" />
+              </div>
+            </div>
+            <button type="submit" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg">Add Labor Charge</button>
+          </form>
+        </div>
+      `);
+    }
+
+    function handleAddPartToJob(e, jobId) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const part = appState.inventory.find(p => p.id === fd.get('partId'));
+      const qty = Number(fd.get('qty')) || 1;
+      const job = appState.jobCards.find(j => j.id === jobId);
+      if (!part || !job) return;
+
+      job.items.push({
+        type: 'part',
+        partId: part.id,
+        name: part.name,
+        qty,
+        unitPrice: part.sellingPrice
+      });
+
+      logActivity('Job Cards', `Added ${qty}x ${part.name} to ${jobId}`);
+      closeModal();
+      showToast(`Added ${part.name} to ${jobId}`);
+      navigate('jobs');
+    }
+
+    function handleAddLaborToJob(e, jobId) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const job = appState.jobCards.find(j => j.id === jobId);
+      if (!job) return;
+
+      job.items.push({
+        type: 'labor',
+        name: fd.get('laborName').trim(),
+        qty: 1,
+        unitPrice: Number(fd.get('laborPrice')) || 0
+      });
+
+      logActivity('Job Cards', `Added labor "${fd.get('laborName')}" to ${jobId}`);
+      closeModal();
+      showToast(`Added labor charge to ${jobId}`);
+      navigate('jobs');
+    }
+
+    // =========================================================================
+    // 7. VIEW 4: QUOTATIONS & ESTIMATES
+    // =========================================================================
+    function renderQuotations() {
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">Repair Estimates & Customer Quotations</h2>
+            <p class="text-xs text-slate-500">Prepare itemized repair quotes and convert approved quotes to Job Cards or Invoices in one click</p>
+          </div>
+          <button onclick="openNewQuotationModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-medium rounded-lg shadow-xs shrink-0 self-start sm:self-auto">
+            <i data-lucide="file-plus" class="w-4 h-4"></i>
+            <span>Create Quotation</span>
+          </button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  <th class="py-3 px-4">Quote #</th>
+                  <th class="py-3 px-4">Customer & Bike</th>
+                  <th class="py-3 px-4">Date / Valid Until</th>
+                  <th class="py-3 px-4">Net Estimate</th>
+                  <th class="py-3 px-4">Status</th>
+                  <th class="py-3 px-4 text-right">Workflow Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-sm">
+                ${appState.quotations.map(q => {
+                  const cust = getCustomer(q.customerId);
+                  const bike = getBike(q.bikeId);
+                  const sub = calcItemsSubtotal(q.items);
+                  const net = Math.max(0, sub - (q.discount || 0));
+                  const badge = q.status === 'Converted'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-amber-50 text-amber-700 border-amber-200';
+
+                  return `
+                    <tr class="hover:bg-slate-50/70">
+                      <td class="py-3.5 px-4 font-semibold text-slate-900 whitespace-nowrap">${q.id}</td>
+                      <td class="py-3.5 px-4">
+                        <div class="font-medium text-slate-900">${cust.name}</div>
+                        <div class="text-xs text-slate-500">${bike.plateNumber} • ${bike.makeModel}</div>
+                      </td>
+                      <td class="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
+                        <div>Issued: ${q.date}</div>
+                        <div class="text-slate-400">Valid: ${q.validUntil}</div>
+                      </td>
+                      <td class="py-3.5 px-4 font-bold text-slate-900 whitespace-nowrap">${formatLKR(net)}</td>
+                      <td class="py-3.5 px-4 whitespace-nowrap">
+                        <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium border ${badge}">${q.status}</span>
+                      </td>
+                      <td class="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                        <button onclick="previewQuotationModal('${q.id}')" class="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg">
+                          Preview / Print
+                        </button>
+                        ${q.status !== 'Converted' ? `
+                          <button onclick="convertQuotationToJob('${q.id}')" class="px-2.5 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg">
+                            → Convert to Job Card
+                          </button>
+                        ` : ''}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    let draftQuoteItems = [];
+
+    function openNewQuotationModal() {
+      draftQuoteItems = [
+        { type: 'part', partId: 'PART-01', name: 'Motul 5100 10W-40 4T Semi-Synthetic (1L)', qty: 1, unitPrice: 3600 },
+        { type: 'labor', name: 'Full Service & Inspection Labor', qty: 1, unitPrice: 2000 }
+      ];
+      const firstCustId = appState.customers[0].id;
+      const custBikes = appState.bikes.filter(b => b.customerId === firstCustId);
+
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-base font-semibold text-slate-900">Create Repair Quotation</h3>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <form onsubmit="handleSaveQuotation(event)" class="p-6 overflow-y-auto space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Customer *</label>
+              <select required name="customerId" onchange="syncQuoteBikeDropdown(this.value)" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                ${appState.customers.map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Motorcycle *</label>
+              <select id="quote-bike-select" required name="bikeId" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                ${custBikes.map(b => `<option value="${b.id}">${b.plateNumber} — ${b.makeModel}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <!-- Quick Add Part / Labor Row -->
+          <div class="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+            <span class="text-xs font-semibold text-slate-700 block">Add Line Items to Estimate</span>
+            <div class="flex flex-wrap sm:flex-nowrap gap-2">
+              <select id="qt-part-picker" class="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white">
+                ${appState.inventory.map(p => `<option value="${p.id}">${p.name} (${formatLKR(p.sellingPrice)})</option>`).join('')}
+              </select>
+              <button type="button" onclick="addDraftQuotePart()" class="px-3 py-1.5 bg-slate-800 text-white text-xs font-medium rounded-lg shrink-0">+ Add Part</button>
+            </div>
+            <div class="flex flex-wrap sm:flex-nowrap gap-2">
+              <input id="qt-labor-desc" placeholder="Custom labor description..." class="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white" />
+              <input id="qt-labor-cost" type="number" placeholder="LKR" class="w-24 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white" />
+              <button type="button" onclick="addDraftQuoteLabor()" class="px-3 py-1.5 bg-emerald-600 text-white text-xs font-medium rounded-lg shrink-0">+ Add Labor</button>
+            </div>
+          </div>
+
+          <!-- Items Table -->
+          <div class="border border-slate-200 rounded-lg overflow-hidden">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500">
+                <tr>
+                  <th class="py-2 px-3">Item Description</th>
+                  <th class="py-2 px-3 w-16">Qty</th>
+                  <th class="py-2 px-3 text-right">Amount</th>
+                  <th class="py-2 px-2 w-8"></th>
+                </tr>
+              </thead>
+              <tbody id="draft-quote-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Discount (LKR)</label>
+              <input type="number" name="discount" value="0" min="0" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Estimate Notes</label>
+              <input name="notes" placeholder="Valid for 7 days. Subject to internal inspection." class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-slate-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg">Cancel</button>
+            <button type="submit" class="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Save Quotation</button>
+          </div>
+        </form>
+      `);
+      renderDraftQuoteItems();
+    }
+
+    function syncQuoteBikeDropdown(custId) {
+      const bikes = appState.bikes.filter(b => b.customerId === custId);
+      const select = document.getElementById('quote-bike-select');
+      if (select) {
+        select.innerHTML = bikes.map(b => `<option value="${b.id}">${b.plateNumber} — ${b.makeModel}</option>`).join('');
+      }
+    }
+
+    function addDraftQuotePart() {
+      const partId = document.getElementById('qt-part-picker').value;
+      const part = appState.inventory.find(p => p.id === partId);
+      if (!part) return;
+      draftQuoteItems.push({ type: 'part', partId: part.id, name: part.name, qty: 1, unitPrice: part.sellingPrice });
+      renderDraftQuoteItems();
+    }
+
+    function addDraftQuoteLabor() {
+      const desc = document.getElementById('qt-labor-desc').value.trim();
+      const cost = Number(document.getElementById('qt-labor-cost').value) || 0;
+      if (!desc || cost <= 0) return;
+      draftQuoteItems.push({ type: 'labor', name: desc, qty: 1, unitPrice: cost });
+      document.getElementById('qt-labor-desc').value = '';
+      document.getElementById('qt-labor-cost').value = '';
+      renderDraftQuoteItems();
+    }
+
+    function removeDraftQuoteItem(idx) {
+      draftQuoteItems.splice(idx, 1);
+      renderDraftQuoteItems();
+    }
+
+    function renderDraftQuoteItems() {
+      const tbody = document.getElementById('draft-quote-tbody');
+      if (!tbody) return;
+      tbody.innerHTML = draftQuoteItems.map((item, i) => `
+        <tr>
+          <td class="py-2 px-3 text-slate-800">${item.name}</td>
+          <td class="py-2 px-3">${item.qty}</td>
+          <td class="py-2 px-3 text-right font-medium">${formatLKR(item.qty * item.unitPrice)}</td>
+          <td class="py-2 px-2 text-right">
+            <button type="button" onclick="removeDraftQuoteItem(${i})" class="text-rose-500 hover:text-rose-700">×</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function handleSaveQuotation(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const qtId = 'QT-2026-' + String(Math.floor(20 + Math.random() * 900)).padStart(3, '0');
+      const custId = fd.get('customerId');
+      const bikeId = fd.get('bikeId');
+
+      appState.quotations.unshift({
+        id: qtId,
+        customerId: custId,
+        bikeId,
+        date: getTodayDate(),
+        validUntil: '2026-12-05',
+        status: 'Pending',
+        discount: Number(fd.get('discount')) || 0,
+        notes: fd.get('notes').trim() || 'Standard service estimate.',
+        items: [...draftQuoteItems]
+      });
+
+      logActivity('Quotations', `Created Quotation ${qtId} for ${getCustomer(custId).name}`);
+      closeModal();
+      showToast(`Quotation ${qtId} created!`);
+      navigate('quotations');
+    }
+
+    function convertQuotationToJob(qtId) {
+      const qt = appState.quotations.find(q => q.id === qtId);
+      if (!qt) return;
+      const newJobId = 'JOB-2026-' + String(Math.floor(87 + Math.random() * 900)).padStart(3, '0');
+      const bike = getBike(qt.bikeId);
+
+      appState.jobCards.unshift({
+        id: newJobId,
+        customerId: qt.customerId,
+        bikeId: qt.bikeId,
+        mechanicId: appState.staff[0].id,
+        reportedIssues: `Converted from Quotation ${qt.id}: ${qt.notes}`,
+        odometerIn: bike.mileage || 0,
+        status: 'Pending',
+        createdAt: getCurrentTimestamp(),
+        items: JSON.parse(JSON.stringify(qt.items))
+      });
+
+      qt.status = 'Converted';
+      logActivity('Quotations', `Converted Quotation ${qt.id} into Job Card ${newJobId}`);
+      showToast(`Converted ${qt.id} to Job Card ${newJobId}`);
+      navigate('jobs');
+    }
+
+    function previewQuotationModal(qtId) {
+      const qt = appState.quotations.find(q => q.id === qtId);
+      if (!qt) return;
+      const cust = getCustomer(qt.customerId);
+      const bike = getBike(qt.bikeId);
+      const subtotal = calcItemsSubtotal(qt.items);
+      const total = Math.max(0, subtotal - (qt.discount || 0));
+
+      openModal(`
+        <div class="px-6 py-3 border-b border-slate-200 flex items-center justify-between no-print bg-slate-50">
+          <span class="text-xs font-semibold text-slate-600">Document Print Preview</span>
+          <div class="flex items-center gap-2">
+            <button onclick="window.print()" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Quotation
+            </button>
+            <button onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+        </div>
+        <div id="printable-area" class="p-8 overflow-y-auto space-y-6 text-slate-800">
+          <div class="flex justify-between items-start border-b border-slate-200 pb-5">
+            <div>
+              <h2 class="text-xl font-bold text-slate-900">MotoCare Pro Service Center</h2>
+              <p class="text-xs text-slate-500 mt-0.5">No. 112, High Level Road, Kuruwita • Tel: 045 226 8900</p>
+            </div>
+            <div class="text-right">
+              <span class="px-2.5 py-1 bg-blue-50 text-blue-700 font-bold text-xs rounded uppercase tracking-wider">Repair Quotation</span>
+              <p class="text-sm font-bold text-slate-900 mt-1.5">${qt.id}</p>
+              <p class="text-xs text-slate-500">Date: ${qt.date}</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-lg border border-slate-200">
+            <div>
+              <span class="text-slate-400 uppercase font-semibold text-[10px]">Prepared For</span>
+              <p class="font-bold text-slate-900 text-sm mt-0.5">${cust.name}</p>
+              <p class="text-slate-600">${cust.phone}</p>
+              <p class="text-slate-500">${cust.address}</p>
+            </div>
+            <div class="text-right">
+              <span class="text-slate-400 uppercase font-semibold text-[10px]">Motorcycle Details</span>
+              <p class="font-bold text-slate-900 text-sm mt-0.5">${bike.plateNumber}</p>
+              <p class="text-slate-600">${bike.makeModel}</p>
+              <p class="text-slate-500">Valid Until: ${qt.validUntil}</p>
+            </div>
+          </div>
+
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b-2 border-slate-200 text-slate-500 uppercase">
+                <th class="py-2">#</th>
+                <th class="py-2">Description</th>
+                <th class="py-2 text-center">Qty</th>
+                <th class="py-2 text-right">Unit Price</th>
+                <th class="py-2 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${qt.items.map((item, idx) => `
+                <tr>
+                  <td class="py-2.5 text-slate-400">${idx + 1}</td>
+                  <td class="py-2.5 font-medium text-slate-900">${item.name}</td>
+                  <td class="py-2.5 text-center">${item.qty}</td>
+                  <td class="py-2.5 text-right">${formatLKR(item.unitPrice)}</td>
+                  <td class="py-2.5 text-right font-semibold">${formatLKR(item.qty * item.unitPrice)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+
+          <div class="flex justify-end">
+            <div class="w-64 space-y-1.5 text-xs border-t border-slate-200 pt-3">
+              <div class="flex justify-between text-slate-600"><span>Subtotal:</span><span>${formatLKR(subtotal)}</span></div>
+              <div class="flex justify-between text-slate-600"><span>Discount:</span><span>- ${formatLKR(qt.discount || 0)}</span></div>
+              <div class="flex justify-between text-sm font-bold text-slate-900 border-t border-slate-200 pt-1.5">
+                <span>Estimated Total:</span><span>${formatLKR(total)}</span>
+              </div>
+            </div>
+          </div>
+
+          <p class="text-xs text-slate-500 border-t border-slate-100 pt-4"><strong>Notes:</strong> ${qt.notes}</p>
+        </div>
+      `);
+    }
+
+    // =========================================================================
+    // 8. VIEW 5: BILLING, POS & CREDIT LEDGER
+    // =========================================================================
+    let billingSubTab = 'all';
+
+    function renderBilling() {
+      const creditInvoices = appState.invoices.filter(i => (i.totalAmount - i.paidAmount) > 0);
+      const totalOutstanding = creditInvoices.reduce((sum, i) => sum + (i.totalAmount - i.paidAmount), 0);
+      const displayedInvoices = billingSubTab === 'credit' ? creditInvoices : appState.invoices;
+
+      return `
+        <!-- Top Credit & Billing Summary -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+            <span class="text-xs font-medium text-slate-500">Total Billed Revenue</span>
+            <p class="text-2xl font-bold text-slate-900 mt-1">${formatLKR(appState.invoices.reduce((s, i) => s + i.totalAmount, 0))}</p>
+          </div>
+          <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+            <span class="text-xs font-medium text-slate-500">Total Cash/Card Collected</span>
+            <p class="text-2xl font-bold text-emerald-600 mt-1">${formatLKR(appState.invoices.reduce((s, i) => s + i.paidAmount, 0))}</p>
+          </div>
+          <div class="bg-amber-50/70 p-4 rounded-xl border border-amber-200 shadow-2xs">
+            <span class="text-xs font-semibold text-amber-800">Outstanding Credit Receivables</span>
+            <p class="text-2xl font-bold text-amber-900 mt-1">${formatLKR(totalOutstanding)}</p>
+          </div>
+        </div>
+
+        <!-- Tabs & Direct POS Invoice Button -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <div class="flex items-center gap-2">
+            <button onclick="billingSubTab = 'all'; navigate('billing');"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${billingSubTab === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+              All Invoices (${appState.invoices.length})
+            </button>
+            <button onclick="billingSubTab = 'credit'; navigate('billing');"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${billingSubTab === 'credit' ? 'bg-amber-600 text-white' : 'bg-amber-50 text-amber-800 hover:bg-amber-100'}">
+              Credit Bills Ledger (${creditInvoices.length})
+            </button>
+          </div>
+          <button onclick="openNewPosInvoiceModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-medium rounded-lg shadow-xs self-start sm:self-auto">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>New POS / Credit Invoice</span>
+          </button>
+        </div>
+
+        <!-- Invoices & Credit Ledger Table -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  <th class="py-3 px-4">Invoice #</th>
+                  <th class="py-3 px-4">Customer & Bike</th>
+                  <th class="py-3 px-4">Date / Due Date</th>
+                  <th class="py-3 px-4">Total Bill</th>
+                  <th class="py-3 px-4">Paid</th>
+                  <th class="py-3 px-4">Credit Balance</th>
+                  <th class="py-3 px-4">Status</th>
+                  <th class="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-sm">
+                ${displayedInvoices.map(inv => {
+                  const cust = getCustomer(inv.customerId);
+                  const bike = getBike(inv.bikeId);
+                  const balance = Math.max(0, inv.totalAmount - inv.paidAmount);
+                  const isPaid = balance === 0;
+
+                  return `
+                    <tr class="hover:bg-slate-50/70">
+                      <td class="py-3.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                        ${inv.id}
+                        <span class="block text-[11px] font-normal text-slate-400">${inv.paymentMethod}</span>
+                      </td>
+                      <td class="py-3.5 px-4">
+                        <div class="font-medium text-slate-900">${cust.name}</div>
+                        <div class="text-xs text-slate-500">${bike.plateNumber}</div>
+                      </td>
+                      <td class="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
+                        <div>Issued: ${inv.date}</div>
+                        ${!isPaid ? `<div class="text-amber-700 font-medium">Due: ${inv.dueDate}</div>` : ''}
+                      </td>
+                      <td class="py-3.5 px-4 font-medium text-slate-900 whitespace-nowrap">${formatLKR(inv.totalAmount)}</td>
+                      <td class="py-3.5 px-4 text-emerald-700 font-medium whitespace-nowrap">${formatLKR(inv.paidAmount)}</td>
+                      <td class="py-3.5 px-4 font-bold ${balance > 0 ? 'text-amber-700' : 'text-slate-400'} whitespace-nowrap">${formatLKR(balance)}</td>
+                      <td class="py-3.5 px-4 whitespace-nowrap">
+                        <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium border ${isPaid ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}">
+                          ${isPaid ? 'Paid' : inv.status}
+                        </span>
+                      </td>
+                      <td class="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                        <button onclick="previewInvoiceModal('${inv.id}')" class="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg">
+                          Receipt
+                        </button>
+                        ${!isPaid ? `
+                          <button onclick="openSettleCreditModal('${inv.id}')" class="px-2.5 py-1.5 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-lg">
+                            Record Payment
+                          </button>
+                        ` : ''}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function convertJobToInvoice(jobId) {
+      const job = appState.jobCards.find(j => j.id === jobId);
+      if (!job) return;
+      openNewPosInvoiceModal(job);
+    }
+
+    function openNewPosInvoiceModal(fromJob = null) {
+      const firstCustId = fromJob ? fromJob.customerId : appState.customers[0].id;
+      const custBikes = appState.bikes.filter(b => b.customerId === firstCustId);
+      const defaultItems = fromJob ? fromJob.items : [
+        { type: 'part', partId: 'PART-01', name: 'Motul 5100 10W-40 4T Semi-Synthetic (1L)', qty: 1, unitPrice: 3600 },
+        { type: 'labor', name: 'Express Oil Change Labor', qty: 1, unitPrice: 800 }
+      ];
+      const sub = calcItemsSubtotal(defaultItems);
+
+      window._posDraftItems = JSON.parse(JSON.stringify(defaultItems));
+      window._posSourceJobId = fromJob ? fromJob.id : null;
+
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-base font-semibold text-slate-900">${fromJob ? `Generate Invoice for ${fromJob.id}` : 'New POS / Credit Invoice'}</h3>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <form onsubmit="handleFinalizeInvoice(event)" class="p-6 overflow-y-auto space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Customer *</label>
+              <select required name="customerId" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                ${appState.customers.map(c => `<option value="${c.id}" ${c.id === firstCustId ? 'selected' : ''}>${c.name}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Motorcycle *</label>
+              <select required name="bikeId" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                ${custBikes.map(b => `<option value="${b.id}" ${fromJob && b.id === fromJob.bikeId ? 'selected' : ''}>${b.plateNumber} — ${b.makeModel}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="border border-slate-200 rounded-lg overflow-hidden">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 border-b border-slate-200 text-slate-500">
+                <tr>
+                  <th class="py-2 px-3">Item / Service</th>
+                  <th class="py-2 px-3 text-center">Qty</th>
+                  <th class="py-2 px-3 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                ${window._posDraftItems.map(i => `
+                  <tr>
+                    <td class="py-2 px-3 text-slate-800">${i.name}</td>
+                    <td class="py-2 px-3 text-center">${i.qty}</td>
+                    <td class="py-2 px-3 text-right font-medium">${formatLKR(i.qty * i.unitPrice)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Discount (LKR)</label>
+              <input id="pos-discount" type="number" name="discount" value="0" min="0" oninput="recalcPosTotals(${sub})" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Payment Method *</label>
+              <select id="pos-method" name="paymentMethod" onchange="togglePosCreditFields(${sub})" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                <option value="Cash">Cash (Full Payment)</option>
+                <option value="Card">Card / POS Terminal</option>
+                <option value="Bank Transfer">Bank Transfer</option>
+                <option value="Credit">Credit Bill (Pay Later / Partial)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Amount Paid Now (LKR)</label>
+              <input id="pos-paid-now" type="number" name="paidAmount" value="${sub}" min="0" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white font-semibold" />
+            </div>
+          </div>
+
+          <div id="pos-credit-due-wrap" class="hidden">
+            <label class="block text-xs font-medium text-amber-800 mb-1">Credit Due Date *</label>
+            <input type="date" name="dueDate" value="2026-12-15" class="w-full px-3 py-2 text-sm border border-amber-300 bg-amber-50/40 rounded-lg" />
+          </div>
+
+          <div class="flex items-center justify-between pt-2 text-sm">
+            <span class="text-slate-500">Inventory stock will automatically deduct for billed parts.</span>
+            <span class="font-bold text-slate-900">Net Total: <span id="pos-net-display">${formatLKR(sub)}</span></span>
+          </div>
+
+          <div class="pt-4 border-t border-slate-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg">Cancel</button>
+            <button type="submit" class="px-4 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg">Confirm & Issue Invoice</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function recalcPosTotals(sub) {
+      const disc = Number(document.getElementById('pos-discount').value) || 0;
+      const net = Math.max(0, sub - disc);
+      document.getElementById('pos-net-display').textContent = formatLKR(net);
+      if (document.getElementById('pos-method').value !== 'Credit') {
+        document.getElementById('pos-paid-now').value = net;
+      }
+    }
+
+    function togglePosCreditFields(sub) {
+      const method = document.getElementById('pos-method').value;
+      const disc = Number(document.getElementById('pos-discount').value) || 0;
+      const net = Math.max(0, sub - disc);
+      const dueWrap = document.getElementById('pos-credit-due-wrap');
+      const paidInput = document.getElementById('pos-paid-now');
+
+      if (method === 'Credit') {
+        dueWrap.classList.remove('hidden');
+        paidInput.value = 0;
+      } else {
+        dueWrap.classList.add('hidden');
+        paidInput.value = net;
+      }
+    }
+
+    function handleFinalizeInvoice(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const items = window._posDraftItems || [];
+      const subtotal = calcItemsSubtotal(items);
+      const discount = Number(fd.get('discount')) || 0;
+      const totalAmount = Math.max(0, subtotal - discount);
+      const paidAmount = Math.min(totalAmount, Number(fd.get('paidAmount')) || 0);
+      const paymentMethod = fd.get('paymentMethod');
+      const invId = 'INV-2026-' + String(Math.floor(142 + Math.random() * 850)).padStart(3, '0');
+
+      // Deduct inventory quantities for parts used
+      items.forEach(item => {
+        if (item.type === 'part' && item.partId) {
+          const invItem = appState.inventory.find(p => p.id === item.partId);
+          if (invItem) {
+            invItem.stock = Math.max(0, invItem.stock - Number(item.qty));
+          }
+        }
+      });
+
+      // Mark linked job card as Completed
+      if (window._posSourceJobId) {
+        const job = appState.jobCards.find(j => j.id === window._posSourceJobId);
+        if (job) job.status = 'Completed';
+      }
+
+      const balance = totalAmount - paidAmount;
+      const status = balance === 0 ? 'Paid' : (paidAmount > 0 ? 'Partial Credit' : 'Unpaid Credit');
+
+      appState.invoices.unshift({
+        id: invId,
+        jobCardId: window._posSourceJobId || null,
+        customerId: fd.get('customerId'),
+        bikeId: fd.get('bikeId'),
+        date: getTodayDate(),
+        dueDate: fd.get('dueDate') || getTodayDate(),
+        paymentMethod,
+        status,
+        subtotal,
+        discount,
+        totalAmount,
+        paidAmount,
+        items,
+        payments: paidAmount > 0 ? [{ date: getTodayDate(), amount: paidAmount, method: paymentMethod, note: 'Initial invoice payment' }] : []
+      });
+
+      logActivity('Billing & Credit', `Issued ${invId} (${formatLKR(totalAmount)} • ${status}) & deducted stock`);
+      closeModal();
+      showToast(`Invoice ${invId} issued successfully!`);
+      navigate('billing');
+    }
+
+    function openSettleCreditModal(invId) {
+      const inv = appState.invoices.find(i => i.id === invId);
+      if (!inv) return;
+      const balance = Math.max(0, inv.totalAmount - inv.paidAmount);
+
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-base font-semibold text-slate-900">Record Credit Payment — ${inv.id}</h3>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <form onsubmit="handleRecordCreditPayment(event, '${inv.id}')" class="p-6 space-y-4">
+          <div class="p-3.5 rounded-lg bg-amber-50 border border-amber-200 flex justify-between items-center text-xs">
+            <span class="text-amber-900 font-medium">Remaining Credit Balance:</span>
+            <span class="text-base font-bold text-amber-900">${formatLKR(balance)}</span>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Payment Amount (LKR) *</label>
+            <input required type="number" name="amount" value="${balance}" min="1" max="${balance}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-semibold" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Payment Method</label>
+            <select name="method" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Reference / Note</label>
+            <input name="note" placeholder="e.g. Partial settlement via cash" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+          </div>
+          <div class="pt-4 border-t border-slate-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg">Cancel</button>
+            <button type="submit" class="px-4 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg">Save Payment</button>
+          </div>
+        </form>
+      `, 'max-w-md');
+    }
+
+    function handleRecordCreditPayment(e, invId) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const inv = appState.invoices.find(i => i.id === invId);
+      if (!inv) return;
+
+      const amt = Number(fd.get('amount')) || 0;
+      inv.paidAmount = Math.min(inv.totalAmount, inv.paidAmount + amt);
+      inv.status = inv.paidAmount >= inv.totalAmount ? 'Paid' : 'Partial Credit';
+      inv.payments.push({
+        date: getTodayDate(),
+        amount: amt,
+        method: fd.get('method'),
+        note: fd.get('note').trim() || 'Credit installment'
+      });
+
+      logActivity('Billing & Credit', `Received ${formatLKR(amt)} credit payment on ${inv.id} (${getCustomer(inv.customerId).name})`);
+      closeModal();
+      showToast(`Recorded ${formatLKR(amt)} payment on ${inv.id}`);
+      navigate('billing');
+    }
+
+    function previewInvoiceModal(invId) {
+      const inv = appState.invoices.find(i => i.id === invId);
+      if (!inv) return;
+      const cust = getCustomer(inv.customerId);
+      const bike = getBike(inv.bikeId);
+      const balance = Math.max(0, inv.totalAmount - inv.paidAmount);
+
+      openModal(`
+        <div class="px-6 py-3 border-b border-slate-200 flex items-center justify-between no-print bg-slate-50">
+          <span class="text-xs font-semibold text-slate-600">Tax Invoice / POS Receipt</span>
+          <div class="flex items-center gap-2">
+            <button onclick="window.print()" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i> Print Receipt
+            </button>
+            <button onclick="closeModal()" class="p-1 text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+        </div>
+        <div id="printable-area" class="p-8 overflow-y-auto space-y-6 text-slate-800">
+          <div class="flex justify-between items-start border-b border-slate-200 pb-5">
+            <div>
+              <h2 class="text-xl font-bold text-slate-900">MotoCare Pro Service Center</h2>
+              <p class="text-xs text-slate-500 mt-0.5">No. 112, High Level Road, Kuruwita • Tel: 045 226 8900</p>
+            </div>
+            <div class="text-right">
+              <span class="px-2.5 py-1 bg-emerald-50 text-emerald-700 font-bold text-xs rounded uppercase tracking-wider">Official Invoice</span>
+              <p class="text-sm font-bold text-slate-900 mt-1.5">${inv.id}</p>
+              <p class="text-xs text-slate-500">Date: ${inv.date}</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-lg border border-slate-200">
+            <div>
+              <span class="text-slate-400 uppercase font-semibold text-[10px]">Billed To</span>
+              <p class="font-bold text-slate-900 text-sm mt-0.5">${cust.name}</p>
+              <p class="text-slate-600">${cust.phone}</p>
+            </div>
+            <div class="text-right">
+              <span class="text-slate-400 uppercase font-semibold text-[10px]">Vehicle & Payment</span>
+              <p class="font-bold text-slate-900 text-sm mt-0.5">${bike.plateNumber} (${bike.makeModel})</p>
+              <p class="text-slate-600">Method: ${inv.paymentMethod} • ${inv.status}</p>
+            </div>
+          </div>
+
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b-2 border-slate-200 text-slate-500 uppercase">
+                <th class="py-2">#</th>
+                <th class="py-2">Part / Service Description</th>
+                <th class="py-2 text-center">Qty</th>
+                <th class="py-2 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${inv.items.map((item, idx) => `
+                <tr>
+                  <td class="py-2.5 text-slate-400">${idx + 1}</td>
+                  <td class="py-2.5 font-medium text-slate-900">${item.name}</td>
+                  <td class="py-2.5 text-center">${item.qty}</td>
+                  <td class="py-2.5 text-right font-semibold">${formatLKR(item.qty * item.unitPrice)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+
+          <div class="flex justify-end">
+            <div class="w-64 space-y-1.5 text-xs border-t border-slate-200 pt-3">
+              <div class="flex justify-between text-slate-600"><span>Subtotal:</span><span>${formatLKR(inv.subtotal)}</span></div>
+              <div class="flex justify-between text-slate-600"><span>Discount:</span><span>- ${formatLKR(inv.discount || 0)}</span></div>
+              <div class="flex justify-between text-sm font-bold text-slate-900 border-t border-slate-200 pt-1.5">
+                <span>Net Total:</span><span>${formatLKR(inv.totalAmount)}</span>
+              </div>
+              <div class="flex justify-between text-emerald-700 font-medium"><span>Paid Amount:</span><span>${formatLKR(inv.paidAmount)}</span></div>
+              ${balance > 0 ? `<div class="flex justify-between text-amber-700 font-bold"><span>Credit Balance Due:</span><span>${formatLKR(balance)}</span></div>` : ''}
+            </div>
+          </div>
+        </div>
+      `);
+    }
+
+    // =========================================================================
+    // 9. VIEW 6: SPARE PARTS & OIL INVENTORY
+    // =========================================================================
+    let inventorySearch = '';
+
+    function renderInventory() {
+      const q = inventorySearch.toLowerCase();
+      const filtered = appState.inventory.filter(p =>
+        p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)
+      );
+
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <div class="relative flex-1 max-w-md">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input
+              type="text"
+              value="${inventorySearch}"
+              oninput="inventorySearch = this.value; navigate('inventory');"
+              placeholder="Search spare parts by SKU, name, or category..."
+              class="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500"
+            />
+          </div>
+          <button onclick="openAddInventoryModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-medium rounded-lg shadow-xs self-start sm:self-auto">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Add New Part / Oil</span>
+          </button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  <th class="py-3 px-4">SKU & Part Name</th>
+                  <th class="py-3 px-4">Category</th>
+                  <th class="py-3 px-4">Cost Price</th>
+                  <th class="py-3 px-4">Selling Price</th>
+                  <th class="py-3 px-4">Stock Level</th>
+                  <th class="py-3 px-4 text-right">Quick Restock</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-sm">
+                ${filtered.map(part => {
+                  const isLow = part.stock <= part.minStock;
+                  return `
+                    <tr class="hover:bg-slate-50/70">
+                      <td class="py-3.5 px-4">
+                        <div class="font-semibold text-slate-900">${part.name}</div>
+                        <div class="text-xs text-slate-400 font-mono">${part.sku}</div>
+                      </td>
+                      <td class="py-3.5 px-4">
+                        <span class="px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700">${part.category}</span>
+                      </td>
+                      <td class="py-3.5 px-4 text-xs text-slate-500 whitespace-nowrap">${formatLKR(part.costPrice)}</td>
+                      <td class="py-3.5 px-4 font-semibold text-slate-900 whitespace-nowrap">${formatLKR(part.sellingPrice)}</td>
+                      <td class="py-3.5 px-4 whitespace-nowrap">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${isLow ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}">
+                          ${part.stock} units ${isLow ? '(Low Stock)' : ''}
+                        </span>
+                      </td>
+                      <td class="py-3.5 px-4 text-right whitespace-nowrap">
+                        <button onclick="restockPart('${part.id}', 5)" class="px-2.5 py-1 text-xs font-medium bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded-lg transition-colors">
+                          +5 Restock
+                        </button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function restockPart(partId, qty) {
+      const part = appState.inventory.find(p => p.id === partId);
+      if (!part) return;
+      part.stock += qty;
+      logActivity('Inventory', `Restocked +${qty} units of ${part.name} (New stock: ${part.stock})`);
+      showToast(`Added +${qty} units to ${part.name}`);
+      navigate('inventory');
+    }
+
+    function openAddInventoryModal() {
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-base font-semibold text-slate-900">Add New Spare Part / Engine Oil</h3>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <form onsubmit="handleAddInventory(event)" class="p-6 space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">SKU Code *</label>
+              <input required name="sku" placeholder="e.g. OIL-HAV-20W50" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg uppercase" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Category *</label>
+              <select name="category" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+                <option value="Engine Oil">Engine Oil</option>
+                <option value="Brakes">Brakes</option>
+                <option value="Transmission">Transmission</option>
+                <option value="Filters">Filters</option>
+                <option value="Ignition">Ignition</option>
+                <option value="Electrical">Electrical</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Part / Lubricant Name *</label>
+            <input required name="name" placeholder="e.g. Havoline Super 4T 20W-40 (1L)" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Cost (LKR) *</label>
+              <input required type="number" name="costPrice" placeholder="2100" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Selling (LKR) *</label>
+              <input required type="number" name="sellingPrice" placeholder="2750" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Initial Qty *</label>
+              <input required type="number" name="stock" value="10" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Min Alert *</label>
+              <input required type="number" name="minStock" value="4" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+          </div>
+          <div class="pt-4 border-t border-slate-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg">Cancel</button>
+            <button type="submit" class="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Add to Inventory</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function handleAddInventory(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const newPart = {
+        id: 'PART-' + Math.floor(10 + Math.random() * 890),
+        sku: fd.get('sku').trim().toUpperCase(),
+        name: fd.get('name').trim(),
+        category: fd.get('category'),
+        costPrice: Number(fd.get('costPrice')) || 0,
+        sellingPrice: Number(fd.get('sellingPrice')) || 0,
+        stock: Number(fd.get('stock')) || 0,
+        minStock: Number(fd.get('minStock')) || 3
+      };
+      appState.inventory.unshift(newPart);
+      logActivity('Inventory', `Added new inventory item: ${newPart.name} (${newPart.stock} units)`);
+      closeModal();
+      showToast(`Added ${newPart.name} to inventory`);
+      navigate('inventory');
+    }
+
+    // =========================================================================
+    // 10. VIEW 7: STAFF & PAYROLL MANAGEMENT
+    // =========================================================================
+    function calcNetSalary(s) {
+      const otPay = (Number(s.overtimeHours) || 0) * (Number(s.overtimeRate) || 0);
+      const gross = (Number(s.baseSalary) || 0) + otPay + (Number(s.commissionBonus) || 0);
+      const net = Math.max(0, gross - (Number(s.advances) || 0));
+      return { otPay, gross, net };
+    }
+
+    function renderPayroll() {
+      const totalPayroll = appState.staff.reduce((sum, s) => sum + calcNetSalary(s).net, 0);
+
+      return `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-900">Mechanic & Workshop Staff Payroll (November 2026)</h2>
+            <p class="text-xs text-slate-500">Total Monthly Net Payroll Obligation: <strong class="text-slate-900">${formatLKR(totalPayroll)}</strong></p>
+          </div>
+          <button onclick="openAddStaffModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-medium rounded-lg shadow-xs self-start sm:self-auto">
+            <i data-lucide="user-plus" class="w-4 h-4"></i>
+            <span>Add Mechanic / Staff</span>
+          </button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                  <th class="py-3 px-4">Staff Member</th>
+                  <th class="py-3 px-4">Base Salary</th>
+                  <th class="py-3 px-4">OT Pay</th>
+                  <th class="py-3 px-4">Job Bonus</th>
+                  <th class="py-3 px-4">Advances</th>
+                  <th class="py-3 px-4">Net Payable</th>
+                  <th class="py-3 px-4">Status</th>
+                  <th class="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 text-sm">
+                ${appState.staff.map(s => {
+                  const { otPay, net } = calcNetSalary(s);
+                  return `
+                    <tr class="hover:bg-slate-50/70">
+                      <td class="py-3.5 px-4">
+                        <div class="font-semibold text-slate-900">${s.name}</div>
+                        <div class="text-xs text-slate-500">${s.role} • ${s.workingDays} days</div>
+                      </td>
+                      <td class="py-3.5 px-4 text-slate-700 whitespace-nowrap">${formatLKR(s.baseSalary)}</td>
+                      <td class="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">${formatLKR(otPay)} <span class="text-slate-400">(${s.overtimeHours}h)</span></td>
+                      <td class="py-3.5 px-4 text-emerald-700 font-medium whitespace-nowrap">+ ${formatLKR(s.commissionBonus)}</td>
+                      <td class="py-3.5 px-4 text-rose-600 whitespace-nowrap">- ${formatLKR(s.advances)}</td>
+                      <td class="py-3.5 px-4 font-bold text-slate-900 whitespace-nowrap">${formatLKR(net)}</td>
+                      <td class="py-3.5 px-4 whitespace-nowrap">
+                        <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium border ${s.paidThisMonth ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}">
+                          ${s.paidThisMonth ? 'Salary Paid' : 'Pending'}
+                        </span>
+                      </td>
+                      <td class="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                        <button onclick="openEditPayrollModal('${s.id}')" class="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg">
+                          Adjust / Payslip
+                        </button>
+                        ${!s.paidThisMonth ? `
+                          <button onclick="markSalaryPaid('${s.id}')" class="px-2.5 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg">
+                            Pay Now
+                          </button>
+                        ` : ''}
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function markSalaryPaid(staffId) {
+      const staff = appState.staff.find(s => s.id === staffId);
+      if (!staff) return;
+      const { net } = calcNetSalary(staff);
+      staff.paidThisMonth = true;
+      logActivity('Payroll', `Processed salary payout of ${formatLKR(net)} to ${staff.name}`);
+      showToast(`Salary marked as paid for ${staff.name}`);
+      navigate('payroll');
+    }
+
+    function openEditPayrollModal(staffId) {
+      const s = appState.staff.find(st => st.id === staffId);
+      if (!s) return;
+      const { otPay, net } = calcNetSalary(s);
+
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between no-print">
+          <h3 class="text-base font-semibold text-slate-900">Payroll Adjustment & Payslip — ${s.name}</h3>
+          <div class="flex items-center gap-2">
+            <button onclick="window.print()" class="px-2.5 py-1 bg-slate-800 text-white text-xs rounded-lg">Print Payslip</button>
+            <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+        </div>
+        <div id="printable-area" class="p-6 space-y-4">
+          <div class="border-b border-slate-200 pb-3 flex justify-between items-center">
+            <div>
+              <h4 class="font-bold text-slate-900">MotoCare Pro — Employee Payslip</h4>
+              <p class="text-xs text-slate-500">${s.name} • ${s.role} • Period: Nov 2026</p>
+            </div>
+            <span class="text-sm font-bold text-emerald-700">Net Pay: ${formatLKR(net)}</span>
+          </div>
+
+          <form onsubmit="handleUpdatePayroll(event, '${s.id}')" class="space-y-3 no-print">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Working Days</label>
+                <input type="number" name="workingDays" value="${s.workingDays}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Overtime Hours</label>
+                <input type="number" name="overtimeHours" value="${s.overtimeHours}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Job Commission / Bonus (LKR)</label>
+                <input type="number" name="commissionBonus" value="${s.commissionBonus}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-700 mb-1">Salary Advances Deducted (LKR)</label>
+                <input type="number" name="advances" value="${s.advances}" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+              </div>
+            </div>
+            <div class="pt-3 flex justify-end gap-2">
+              <button type="button" onclick="closeModal()" class="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg">Close</button>
+              <button type="submit" class="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Update Calculations</button>
+            </div>
+          </form>
+
+          <!-- Printable Breakdown -->
+          <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 text-xs space-y-1.5">
+            <div class="flex justify-between"><span>Basic Monthly Salary:</span><span class="font-medium">${formatLKR(s.baseSalary)}</span></div>
+            <div class="flex justify-between"><span>Overtime (${s.overtimeHours} hrs @ ${formatLKR(s.overtimeRate)}/hr):</span><span class="font-medium">${formatLKR(otPay)}</span></div>
+            <div class="flex justify-between text-emerald-700"><span>Job Commissions & Bonus:</span><span class="font-medium">+ ${formatLKR(s.commissionBonus)}</span></div>
+            <div class="flex justify-between text-rose-600"><span>Less: Salary Advances:</span><span class="font-medium">- ${formatLKR(s.advances)}</span></div>
+            <div class="flex justify-between text-sm font-bold text-slate-900 border-t border-slate-200 pt-2">
+              <span>Net Take-Home Salary:</span><span>${formatLKR(net)}</span>
+            </div>
+          </div>
+        </div>
+      `);
+    }
+
+    function handleUpdatePayroll(e, staffId) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const s = appState.staff.find(st => st.id === staffId);
+      if (!s) return;
+
+      s.workingDays = Number(fd.get('workingDays')) || 0;
+      s.overtimeHours = Number(fd.get('overtimeHours')) || 0;
+      s.commissionBonus = Number(fd.get('commissionBonus')) || 0;
+      s.advances = Number(fd.get('advances')) || 0;
+
+      logActivity('Payroll', `Updated payroll figures for ${s.name}`);
+      closeModal();
+      showToast(`Payroll updated for ${s.name}`);
+      navigate('payroll');
+    }
+
+    function openAddStaffModal() {
+      openModal(`
+        <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="text-base font-semibold text-slate-900">Add New Workshop Staff / Mechanic</h3>
+          <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <form onsubmit="handleAddStaff(event)" class="p-6 space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Full Name *</label>
+              <input required name="name" placeholder="e.g. Nimal Shantha" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Role / Designation *</label>
+              <input required name="role" placeholder="e.g. Mechanic" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Base Monthly Salary (LKR) *</label>
+              <input required type="number" name="baseSalary" value="50000" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-700 mb-1">Overtime Hourly Rate (LKR)</label>
+              <input type="number" name="overtimeRate" value="350" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+            </div>
+          </div>
+          <div class="pt-4 border-t border-slate-200 flex justify-end gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg">Cancel</button>
+            <button type="submit" class="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Save Staff Member</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function handleAddStaff(e) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const newStaff = {
+        id: 'STF-' + Math.floor(10 + Math.random() * 89),
+        name: fd.get('name').trim(),
+        role: fd.get('role').trim(),
+        phone: '077 000 0000',
+        baseSalary: Number(fd.get('baseSalary')) || 0,
+        workingDays: 26,
+        overtimeHours: 0,
+        overtimeRate: Number(fd.get('overtimeRate')) || 350,
+        commissionBonus: 0,
+        advances: 0,
+        paidThisMonth: false
+      };
+      appState.staff.push(newStaff);
+      logActivity('Payroll', `Added new staff member ${newStaff.name} (${newStaff.role})`);
+      closeModal();
+      showToast(`Added ${newStaff.name} to staff payroll`);
+      navigate('payroll');
+    }
+
+    // =========================================================================
+    // 11. VIEW 8: ACTIVITY HISTORY & AUDIT LOG
+    // =========================================================================
+    let historyModuleFilter = 'All';
+
+    function renderHistory() {
+      const modules = ['All', 'Customers', 'Job Cards', 'Quotations', 'Billing & Credit', 'Inventory', 'Payroll'];
+      const filtered = historyModuleFilter === 'All'
+        ? appState.activityLogs
+        : appState.activityLogs.filter(l => l.module === historyModuleFilter);
+
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <div class="flex items-center gap-1.5 overflow-x-auto">
+            ${modules.map(m => `
+              <button onclick="historyModuleFilter = '${m}'; navigate('history');"
+                class="px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${historyModuleFilter === m ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+                ${m}
+              </button>
+            `).join('')}
+          </div>
+          <span class="text-xs text-slate-500">Showing ${filtered.length} logged events</span>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div class="divide-y divide-slate-100">
+            ${filtered.map(log => `
+              <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70">
+                <div class="flex items-start gap-3">
+                  <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-100 shrink-0 mt-0.5">
+                    ${log.module}
+                  </span>
+                  <div>
+                    <p class="text-sm font-medium text-slate-900">${log.action}</p>
+                    <p class="text-xs text-slate-400 mt-0.5">Performed by ${log.user} • Log ID: ${log.id}</p>
+                  </div>
+                </div>
+                <span class="text-xs font-mono text-slate-500 shrink-0">${log.timestamp}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 12. VIEW 9: NEXT.JS & MYSQL DATABASE ARCHITECTURE BLUEPRINT
+    // =========================================================================
+    function renderBlueprint() {
+      const mysqlSql = `-- MotoCare Pro: Relational MySQL Schema for Next.js (Prisma / Drizzle / MySQL2)
+CREATE TABLE customers (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  customer_code VARCHAR(20) UNIQUE NOT NULL,
+  full_name VARCHAR(120) NOT NULL,
+  phone VARCHAR(20) NOT NULL,
+  nic_number VARCHAR(20),
+  address TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE bikes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  customer_id INT NOT NULL,
+  plate_number VARCHAR(25) UNIQUE NOT NULL, -- e.g., WP BAA-4821
+  make_model VARCHAR(100) NOT NULL,
+  chassis_no VARCHAR(50),
+  engine_no VARCHAR(50),
+  current_mileage INT DEFAULT 0,
+  FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+);
+
+CREATE TABLE staff (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(120) NOT NULL,
+  role VARCHAR(60) NOT NULL,
+  phone VARCHAR(20),
+  base_salary DECIMAL(12,2) NOT NULL,
+  overtime_rate DECIMAL(10,2) DEFAULT 0.00
+);
+
+CREATE TABLE inventory_parts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  sku VARCHAR(40) UNIQUE NOT NULL,
+  part_name VARCHAR(150) NOT NULL,
+  category VARCHAR(60),
+  cost_price DECIMAL(12,2) NOT NULL,
+  selling_price DECIMAL(12,2) NOT NULL,
+  stock_qty INT DEFAULT 0,
+  min_stock_alert INT DEFAULT 5
+);
+
+CREATE TABLE job_cards (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  job_number VARCHAR(25) UNIQUE NOT NULL,
+  customer_id INT NOT NULL,
+  bike_id INT NOT NULL,
+  mechanic_id INT,
+  reported_issues TEXT,
+  odometer_in INT,
+  status ENUM('Pending','In Progress','Waiting for Parts','Ready for Pickup','Completed') DEFAULT 'Pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (customer_id) REFERENCES customers(id),
+  FOREIGN KEY (bike_id) REFERENCES bikes(id),
+  FOREIGN KEY (mechanic_id) REFERENCES staff(id)
+);
+
+CREATE TABLE job_card_items (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  job_card_id INT NOT NULL,
+  item_type ENUM('part','labor') NOT NULL,
+  part_id INT NULL,
+  description VARCHAR(150) NOT NULL,
+  quantity INT DEFAULT 1,
+  unit_price DECIMAL(12,2) NOT NULL,
+  FOREIGN KEY (job_card_id) REFERENCES job_cards(id) ON DELETE CASCADE,
+  FOREIGN KEY (part_id) REFERENCES inventory_parts(id)
+);
+
+CREATE TABLE quotations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  quote_number VARCHAR(25) UNIQUE NOT NULL,
+  customer_id INT NOT NULL,
+  bike_id INT NOT NULL,
+  discount DECIMAL(12,2) DEFAULT 0.00,
+  valid_until DATE,
+  status ENUM('Pending','Approved','Converted','Rejected') DEFAULT 'Pending',
+  notes TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE invoices (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  invoice_number VARCHAR(25) UNIQUE NOT NULL,
+  job_card_id INT NULL,
+  customer_id INT NOT NULL,
+  bike_id INT NOT NULL,
+  subtotal DECIMAL(12,2) NOT NULL,
+  discount DECIMAL(12,2) DEFAULT 0.00,
+  total_amount DECIMAL(12,2) NOT NULL,
+  paid_amount DECIMAL(12,2) DEFAULT 0.00,
+  payment_method ENUM('Cash','Card','Bank Transfer','Credit') NOT NULL,
+  due_date DATE,
+  status ENUM('Paid','Partial Credit','Unpaid Credit') DEFAULT 'Paid',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE credit_payments (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  invoice_id INT NOT NULL,
+  amount_paid DECIMAL(12,2) NOT NULL,
+  payment_method VARCHAR(30),
+  payment_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  note VARCHAR(255),
+  FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE
+);
+
+CREATE TABLE payroll_records (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  staff_id INT NOT NULL,
+  payroll_month VARCHAR(7) NOT NULL, -- YYYY-MM
+  working_days INT DEFAULT 26,
+  overtime_hours DECIMAL(5,2) DEFAULT 0,
+  commission_bonus DECIMAL(12,2) DEFAULT 0,
+  advances_deducted DECIMAL(12,2) DEFAULT 0,
+  net_payable DECIMAL(12,2) NOT NULL,
+  is_paid BOOLEAN DEFAULT FALSE,
+  paid_at TIMESTAMP NULL,
+  FOREIGN KEY (staff_id) REFERENCES staff(id)
+);
+
+CREATE TABLE activity_logs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  module VARCHAR(50) NOT NULL,
+  action_description TEXT NOT NULL,
+  performed_by VARCHAR(100),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);`;
+
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <!-- Next.js App Router Folder & API Structure -->
+          <div class="bg-white rounded-xl border border-slate-200 shadow-2xs p-5 space-y-4">
+            <div>
+              <span class="px-2 py-0.5 text-[11px] font-semibold bg-blue-50 text-blue-700 rounded">Next.js 15 App Router</span>
+              <h2 class="text-base font-semibold text-slate-900 mt-1.5">Recommended Project Structure</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Clean full-stack architecture using Prisma ORM or MySQL2 connection pooling.</p>
+            </div>
+
+            <pre class="p-3.5 rounded-lg bg-slate-900 text-slate-200 text-xs font-mono overflow-x-auto leading-relaxed">src/
+├── app/
+│   ├── (dashboard)/
+│   │   ├── page.tsx          # KPI Overview
+│   │   ├── customers/        # Registration
+│   │   ├── job-cards/        # Workshop Floor
+│   │   ├── quotations/       # Estimates
+│   │   ├── billing/          # POS & Credit
+│   │   ├── inventory/        # Parts & Oil
+│   │   ├── payroll/          # Staff Payouts
+│   │   └── activity-log/     # Audit Trail
+│   └── api/
+│       ├── customers/route.ts
+│       ├── job-cards/[id]/route.ts
+│       ├── quotations/convert/route.ts
+│       ├── invoices/route.ts # TX: Bill + Stock
+│       ├── credit-payments/route.ts
+│       └── payroll/route.ts
+├── lib/
+│   ├── db.ts                 # MySQL Pool / Prisma
+│   └── auditLogger.ts        # Activity helper
+└── prisma/
+    └── schema.prisma</pre>
+
+            <div class="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+              <p class="font-semibold">💡 MySQL Transaction Tip:</p>
+              <p>Wrap <code>POST /api/invoices</code> in a database transaction (<code>BEGIN ... COMMIT</code>) so invoice creation, inventory stock deduction, job card completion, and audit logging succeed atomically.</p>
+            </div>
+          </div>
+
+          <!-- MySQL DDL Script -->
+          <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-2xs p-5 flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h2 class="text-base font-semibold text-slate-900">Production MySQL 8.0 Database Schema (DDL)</h2>
+                <p class="text-xs text-slate-500">11 normalized tables covering every module in this prototype</p>
+              </div>
+              <button onclick="copySqlSchema()" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium rounded-lg">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                <span>Copy SQL</span>
+              </button>
+            </div>
+            <textarea id="mysql-ddl-box" readonly class="w-full flex-1 min-h-[420px] p-4 rounded-lg bg-slate-950 text-emerald-400 font-mono text-xs leading-relaxed focus:outline-none">${mysqlSql}</textarea>
+          </div>
+        </div>
+      `;
+    }
+
+    function copySqlSchema() {
+      const box = document.getElementById('mysql-ddl-box');
+      if (!box) return;
+      box.select();
+      document.execCommand('copy');
+      showToast('MySQL schema copied to clipboard!');
+    }
+
+    // =========================================================================
+    // 13. INITIALIZE APPLICATION
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      navigate('dashboard');
+    });
+  </script>
+</body>
+</html>

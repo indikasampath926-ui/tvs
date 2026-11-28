@@ -1,0 +1,212 @@
+-- MotoCare Pro — MySQL 8.0 schema
+-- WARNING: running this file DROPS and recreates every table.
+
+SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS activity_logs;
+DROP TABLE IF EXISTS payroll_records;
+DROP TABLE IF EXISTS invoice_payments;
+DROP TABLE IF EXISTS invoice_items;
+DROP TABLE IF EXISTS invoices;
+DROP TABLE IF EXISTS quotation_items;
+DROP TABLE IF EXISTS quotations;
+DROP TABLE IF EXISTS job_card_items;
+DROP TABLE IF EXISTS job_cards;
+DROP TABLE IF EXISTS inventory_parts;
+DROP TABLE IF EXISTS staff;
+DROP TABLE IF EXISTS bikes;
+DROP TABLE IF EXISTS customers;
+SET FOREIGN_KEY_CHECKS = 1;
+
+CREATE TABLE customers (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  customer_code VARCHAR(20)  NOT NULL UNIQUE,          -- CUST-1001
+  full_name     VARCHAR(120) NOT NULL,
+  phone         VARCHAR(20)  NOT NULL,
+  nic_number    VARCHAR(20),
+  address       VARCHAR(255),
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_customers_phone (phone)
+) ENGINE=InnoDB;
+
+CREATE TABLE bikes (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  customer_id     INT NOT NULL,
+  plate_number    VARCHAR(25)  NOT NULL UNIQUE,        -- WP BAA-4821
+  make_model      VARCHAR(100) NOT NULL,
+  chassis_no      VARCHAR(50),
+  engine_no       VARCHAR(50),
+  model_year      VARCHAR(4),
+  current_mileage INT NOT NULL DEFAULT 0,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_bikes_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE staff (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  full_name     VARCHAR(120) NOT NULL,
+  role          VARCHAR(60)  NOT NULL,
+  phone         VARCHAR(20),
+  base_salary   DECIMAL(12,2) NOT NULL,
+  overtime_rate DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  is_active     TINYINT(1) NOT NULL DEFAULT 1,
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE inventory_parts (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  sku             VARCHAR(40)  NOT NULL UNIQUE,
+  part_name       VARCHAR(150) NOT NULL,
+  category        VARCHAR(60)  NOT NULL,
+  cost_price      DECIMAL(12,2) NOT NULL,
+  selling_price   DECIMAL(12,2) NOT NULL,
+  stock_qty       INT NOT NULL DEFAULT 0,
+  min_stock_alert INT NOT NULL DEFAULT 5,
+  warranty        VARCHAR(50) NULL,                    -- e.g. '6 months', '1 year'
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE quotations (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  quote_number VARCHAR(25) NOT NULL UNIQUE,            -- QT-2026-019
+  customer_id  INT NOT NULL,
+  bike_id      INT NOT NULL,
+  quote_date   DATE NOT NULL,
+  valid_until  DATE NOT NULL,
+  discount     DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  status       ENUM('Pending','Converted','Rejected') NOT NULL DEFAULT 'Pending',
+  notes        TEXT,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_quotations_customer FOREIGN KEY (customer_id) REFERENCES customers(id),
+  CONSTRAINT fk_quotations_bike FOREIGN KEY (bike_id) REFERENCES bikes(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE quotation_items (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  quotation_id INT NOT NULL,
+  item_type    ENUM('part','labor') NOT NULL,
+  part_id      INT NULL,
+  description  VARCHAR(150) NOT NULL,
+  quantity     INT NOT NULL DEFAULT 1,
+  unit_price   DECIMAL(12,2) NOT NULL,
+  discount     DECIMAL(12,2) NOT NULL DEFAULT 0.00,   -- per-line discount (LKR)
+  CONSTRAINT fk_qitems_quotation FOREIGN KEY (quotation_id) REFERENCES quotations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_qitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE job_cards (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  job_number      VARCHAR(25) NOT NULL UNIQUE,         -- JOB-2026-084
+  customer_id     INT NOT NULL,
+  bike_id         INT NOT NULL,
+  mechanic_id     INT NULL,
+  quotation_id    INT NULL,
+  reported_issues TEXT NOT NULL,
+  odometer_in     INT NOT NULL DEFAULT 0,
+  status          ENUM('Pending','In Progress','Waiting for Parts','Ready for Pickup','Completed') NOT NULL DEFAULT 'Pending',
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_job_status (status),
+  CONSTRAINT fk_jobs_customer FOREIGN KEY (customer_id) REFERENCES customers(id),
+  CONSTRAINT fk_jobs_bike FOREIGN KEY (bike_id) REFERENCES bikes(id),
+  CONSTRAINT fk_jobs_mechanic FOREIGN KEY (mechanic_id) REFERENCES staff(id) ON DELETE SET NULL,
+  CONSTRAINT fk_jobs_quotation FOREIGN KEY (quotation_id) REFERENCES quotations(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE job_card_items (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  job_card_id INT NOT NULL,
+  item_type   ENUM('part','labor') NOT NULL,
+  part_id     INT NULL,
+  description VARCHAR(150) NOT NULL,
+  quantity    INT NOT NULL DEFAULT 1,
+  unit_price  DECIMAL(12,2) NOT NULL,
+  discount    DECIMAL(12,2) NOT NULL DEFAULT 0.00,    -- per-line discount (LKR)
+  CONSTRAINT fk_jitems_job FOREIGN KEY (job_card_id) REFERENCES job_cards(id) ON DELETE CASCADE,
+  CONSTRAINT fk_jitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE invoices (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  invoice_number VARCHAR(25) NOT NULL UNIQUE,          -- INV-2026-140
+  job_card_id    INT NULL UNIQUE,                      -- a job card can be invoiced once
+  customer_id    INT NOT NULL,
+  bike_id        INT NOT NULL,
+  invoice_date   DATE NOT NULL,
+  due_date       DATE NOT NULL,
+  subtotal       DECIMAL(12,2) NOT NULL,
+  discount       DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  total_amount   DECIMAL(12,2) NOT NULL,
+  paid_amount    DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  payment_method ENUM('Cash','Card','Bank Transfer','Credit','Split') NOT NULL,  -- Split = several methods
+  status         ENUM('Paid','Partial Credit','Unpaid Credit') NOT NULL DEFAULT 'Paid',
+  created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_invoice_status (status),
+  CONSTRAINT fk_invoices_job FOREIGN KEY (job_card_id) REFERENCES job_cards(id) ON DELETE SET NULL,
+  CONSTRAINT fk_invoices_customer FOREIGN KEY (customer_id) REFERENCES customers(id),
+  CONSTRAINT fk_invoices_bike FOREIGN KEY (bike_id) REFERENCES bikes(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE invoice_items (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  invoice_id  INT NOT NULL,
+  item_type   ENUM('part','labor') NOT NULL,
+  part_id     INT NULL,
+  description VARCHAR(150) NOT NULL,
+  quantity    INT NOT NULL DEFAULT 1,
+  unit_price  DECIMAL(12,2) NOT NULL,
+  discount    DECIMAL(12,2) NOT NULL DEFAULT 0.00,    -- per-line discount (LKR)
+  warranty    VARCHAR(50) NULL,                       -- copied from the part when invoiced
+  CONSTRAINT fk_iitems_invoice FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
+  CONSTRAINT fk_iitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE invoice_payments (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  invoice_id     INT NOT NULL,
+  payment_date   DATE NOT NULL,
+  amount         DECIMAL(12,2) NOT NULL,
+  payment_method ENUM('Cash','Card','Bank Transfer') NOT NULL,
+  note           VARCHAR(255),
+  created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_payments_invoice FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE payroll_records (
+  id                INT AUTO_INCREMENT PRIMARY KEY,
+  staff_id          INT NOT NULL,
+  payroll_month     CHAR(7) NOT NULL,                  -- YYYY-MM
+  working_days      INT NOT NULL DEFAULT 26,
+  overtime_hours    DECIMAL(6,2) NOT NULL DEFAULT 0,
+  commission_bonus  DECIMAL(12,2) NOT NULL DEFAULT 0,
+  advances_deducted DECIMAL(12,2) NOT NULL DEFAULT 0,
+  net_payable       DECIMAL(12,2) NULL,                -- snapshot when paid
+  is_paid           TINYINT(1) NOT NULL DEFAULT 0,
+  paid_at           DATETIME NULL,
+  UNIQUE KEY uq_payroll_staff_month (staff_id, payroll_month),
+  CONSTRAINT fk_payroll_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE activity_logs (
+  id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
+  module             VARCHAR(50) NOT NULL,
+  action_description TEXT NOT NULL,
+  performed_by       VARCHAR(100) NOT NULL,
+  created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_activity_module (module),
+  INDEX idx_activity_created (created_at)
+) ENGINE=InnoDB;
+
+-- System users (Settings → System Users). Passwords are stored as scrypt hashes, never plain text.
+CREATE TABLE users (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  full_name     VARCHAR(120) NOT NULL,
+  username      VARCHAR(50)  NOT NULL UNIQUE,
+  email         VARCHAR(120) NULL,
+  phone         VARCHAR(20)  NULL,
+  role          ENUM('Admin','Manager','Cashier','Mechanic') NOT NULL DEFAULT 'Cashier',
+  password_hash VARCHAR(255) NOT NULL,
+  is_active     TINYINT(1) NOT NULL DEFAULT 1,
+  last_login_at DATETIME NULL,
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;

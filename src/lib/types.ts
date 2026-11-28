@@ -1,0 +1,227 @@
+export const JOB_STATUSES = ['Pending', 'In Progress', 'Waiting for Parts', 'Ready for Pickup', 'Completed'] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+
+/** Ways money is actually received. */
+export const SETTLEMENT_METHODS = ['Cash', 'Card', 'Bank Transfer'] as const;
+export type SettlementMethod = (typeof SETTLEMENT_METHODS)[number];
+
+/** Invoice-level summary: one method, 'Split' (several, fully paid) or 'Credit' (balance left). */
+export const PAYMENT_METHODS = [...SETTLEMENT_METHODS, 'Credit', 'Split'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+/** One part of a (possibly split) payment. */
+export interface PaymentLine {
+  method: SettlementMethod;
+  amount: number;
+}
+
+/** Suggestions for the warranty field (free text is also allowed). */
+export const WARRANTY_SUGGESTIONS = ['No warranty', '1 month', '3 months', '6 months', '1 year', '2 years', '6 months / 10,000 km'] as const;
+
+export const PART_CATEGORIES = [
+  'Engine Oil',
+  'Brakes',
+  'Transmission',
+  'Filters',
+  'Ignition',
+  'Electrical',
+  'Suspension',
+  'Tyres',
+  'Body Parts',
+  'Other',
+] as const;
+
+export const ACTIVITY_MODULES = [
+  'Customers',
+  'Job Cards',
+  'Quotations',
+  'Billing & Credit',
+  'Inventory',
+  'Payroll',
+  'Settings',
+] as const;
+
+/** Designations offered when adding workshop staff (Payroll → Add Mechanic / Staff). */
+export const STAFF_DESIGNATIONS = [
+  { group: 'Workshop', options: ['Senior Mechanic', 'Mechanic', 'Junior Technician', 'Trainee Mechanic', 'Engine & Electrical Specialist', 'Body & Paint Technician', 'Tyre & Wheel Technician'] },
+  { group: 'Service', options: ['Service Advisor', 'Service Wash Attendant'] },
+  { group: 'Office', options: ['Workshop Manager', 'Cashier', 'Store Keeper / Parts Clerk'] },
+] as const;
+
+export const USER_ROLES =['Admin', 'Manager', 'Cashier', 'Mechanic'] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+
+export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
+  Admin: 'Full access, including settings and system users',
+  Manager: 'Workshop, billing, inventory and payroll',
+  Cashier: 'Billing, invoices and credit payments',
+  Mechanic: 'Job cards and workshop floor',
+};
+
+export interface SystemUser {
+  id: number;
+  name: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  role: UserRole;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
+
+export interface LineItem {
+  id?: number;
+  type: 'part' | 'labor';
+  partId: number | null;
+  name: string;
+  qty: number;
+  unitPrice: number;
+  /** Per-line discount in LKR (deducted from qty × unitPrice). */
+  discount?: number;
+  /** Part warranty as printed on the invoice, e.g. "6 months". */
+  warranty?: string | null;
+}
+
+export interface Customer {
+  id: number;
+  code: string;
+  name: string;
+  phone: string;
+  nic: string | null;
+  address: string | null;
+  createdAt: string;
+}
+
+export interface Bike {
+  id: number;
+  customerId: number;
+  plateNumber: string;
+  makeModel: string;
+  chassisNo: string | null;
+  engineNo: string | null;
+  year: string | null;
+  mileage: number;
+}
+
+export interface Staff {
+  id: number;
+  name: string;
+  role: string;
+  phone: string | null;
+  baseSalary: number;
+  overtimeRate: number;
+}
+
+export interface Part {
+  id: number;
+  sku: string;
+  name: string;
+  category: string;
+  costPrice: number;
+  sellingPrice: number;
+  stock: number;
+  minStock: number;
+  warranty: string | null;
+}
+
+export interface JobCard {
+  id: number;
+  jobNumber: string;
+  customerId: number;
+  bikeId: number;
+  mechanicId: number | null;
+  reportedIssues: string;
+  odometerIn: number;
+  status: JobStatus;
+  createdAt: string;
+  customerName: string;
+  customerPhone: string;
+  plateNumber: string;
+  makeModel: string;
+  mechanicName: string | null;
+  invoiceNumber: string | null;
+  quoteNumber: string | null;
+  suggestedDiscount: number;
+  items: LineItem[];
+}
+
+export interface Quotation {
+  id: number;
+  quoteNumber: string;
+  customerId: number;
+  bikeId: number;
+  date: string;
+  validUntil: string;
+  discount: number;
+  status: 'Pending' | 'Converted' | 'Rejected';
+  notes: string | null;
+  customerName: string;
+  customerPhone: string;
+  customerAddress: string | null;
+  plateNumber: string;
+  makeModel: string;
+  items: LineItem[];
+}
+
+export interface Payment {
+  id: number;
+  date: string;
+  amount: number;
+  method: SettlementMethod;
+  note: string | null;
+}
+
+export interface Invoice {
+  id: number;
+  invoiceNumber: string;
+  jobCardId: number | null;
+  jobNumber: string | null;
+  customerId: number;
+  bikeId: number;
+  date: string;
+  dueDate: string;
+  paymentMethod: PaymentMethod;
+  status: 'Paid' | 'Partial Credit' | 'Unpaid Credit';
+  subtotal: number;
+  discount: number;
+  totalAmount: number;
+  paidAmount: number;
+  customerName: string;
+  customerPhone: string;
+  plateNumber: string;
+  makeModel: string;
+  items: LineItem[];
+  payments: Payment[];
+}
+
+export interface PayrollRow {
+  staffId: number;
+  name: string;
+  role: string;
+  phone: string | null;
+  baseSalary: number;
+  overtimeRate: number;
+  workingDays: number;
+  overtimeHours: number;
+  commissionBonus: number;
+  advances: number;
+  isPaid: boolean;
+  paidAt: string | null;
+}
+
+export interface ActivityLog {
+  id: number;
+  module: string;
+  action: string;
+  user: string;
+  timestamp: string;
+}
+
+export interface NavCounts {
+  activeJobs: number;
+  creditInvoices: number;
+  lowStock: number;
+}
