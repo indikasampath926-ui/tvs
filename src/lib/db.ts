@@ -27,7 +27,7 @@ export const pool =
   mysql.createPool({
     ...config,
     waitForConnections: true,
-    connectionLimit: process.env.VERCEL ? 3 : 10, // serverless: keep each instance's pool small
+    connectionLimit: process.env.VERCEL || process.env.NETLIFY ? 3 : 10, // serverless: keep each instance's pool small
     decimalNumbers: true, // DECIMAL -> number
     dateStrings: true, // DATE/DATETIME -> 'YYYY-MM-DD[ HH:MM:SS]'
   });

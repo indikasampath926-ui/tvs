@@ -66,6 +66,17 @@ Before pushing, run `git status` and check that **`.env.local` and `.env.cloud` 
 4. **Deploy**. After ~2 minutes you get the link, e.g. `https://motocare-pro.vercel.app`.
    (Rename it in *Settings → Domains* if you like, e.g. `motocare-demo.vercel.app`.)
 
+## 3 (alternative). Deploy on Netlify instead of Vercel — ~5 min
+
+1. Sign up at **https://app.netlify.com** with your GitHub account (free plan).
+2. **Add new site → Import an existing project → GitHub** → pick the **tvs** repo.
+   Settings come from `netlify.toml` — keep the defaults.
+3. Before deploying, open **Add environment variables** and add the same 8 variables as in the Vercel table above.
+4. **Deploy**. After ~3 minutes you get a link like `https://random-name-123.netlify.app`.
+   Rename it in *Site configuration → Change site name* (e.g. `motocare-demo.netlify.app`).
+
+If you change an environment variable later: *Deploys → Trigger deploy → Deploy site* so it takes effect.
+
 ## 4. Share with the customer
 
 Send the link + `SITE_USERNAME` / `SITE_PASSWORD`. The browser asks for them once.
