@@ -104,13 +104,12 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, n
                 <th className="px-4 py-3">Bike & Customer</th>
                 <th className="px-4 py-3">Mechanic</th>
                 <th className="px-4 py-3">Opened</th>
-                <th className="px-4 py-3 text-right">Est. Total</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Invoice</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {filtered.length === 0 && <EmptyRow colSpan={7}>No job cards match the selected filter.</EmptyRow>}
+              {filtered.length === 0 && <EmptyRow colSpan={6}>No job cards match the selected filter.</EmptyRow>}
               {filtered.map((job) => {
                 const locked = !!job.invoiceNumber;
                 // Row click opens the invoice: print preview if billed, otherwise the generate-invoice form.
@@ -144,7 +143,6 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, n
                     </td>
                     <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-700">{job.mechanicName ?? 'Unassigned'}</td>
                     <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-500">{formatDateTime(job.createdAt)}</td>
-                    <td className="px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(calcItemsSubtotal(job.items))}</td>
                     <td className="px-4 py-3" onClick={stop}>
                       <select
                         value={job.status}

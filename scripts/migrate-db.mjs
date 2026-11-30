@@ -55,6 +55,35 @@ const MIGRATIONS = [
     needed: (col) => col && !col.type.includes("'Split'"),
     sql: `ALTER TABLE invoices MODIFY payment_method ENUM('Cash','Card','Bank Transfer','Credit','Split') NOT NULL`,
   },
+  {
+    // Quotations can be made before the bike is known.
+    name: 'quotations.bike_id nullable',
+    table: 'quotations',
+    column: 'bike_id',
+    needed: (col) => col && col.nullable === 'NO',
+    sql: `ALTER TABLE quotations MODIFY bike_id INT NULL`,
+  },
+  {
+    // Quotations can be made for people who aren't registered customers.
+    name: 'quotations.customer_id nullable',
+    table: 'quotations',
+    column: 'customer_id',
+    needed: (col) => col && col.nullable === 'NO',
+    sql: `ALTER TABLE quotations MODIFY customer_id INT NULL`,
+  },
+  // Details typed on the quotation form (kept even when linked to a registered customer/bike).
+  ...[
+    ['guest_name', 'VARCHAR(120) NULL AFTER bike_id'],
+    ['guest_phone', 'VARCHAR(20) NULL AFTER guest_name'],
+    ['guest_plate', 'VARCHAR(25) NULL AFTER guest_phone'],
+    ['guest_model', 'VARCHAR(100) NULL AFTER guest_plate'],
+  ].map(([column, def]) => ({
+    name: `quotations.${column}`,
+    table: 'quotations',
+    column,
+    needed: (col) => !col,
+    sql: `ALTER TABLE quotations ADD COLUMN ${column} ${def}`,
+  })),
 ];
 
 /** Tables added after the first release (CREATE TABLE IF NOT EXISTS — safe to repeat). */
@@ -88,7 +117,7 @@ try {
   }
   for (const m of MIGRATIONS) {
     const [rows] = await conn.query(
-      'SELECT column_type AS type FROM information_schema.columns WHERE table_schema = ? AND table_name = ? AND column_name = ?',
+      'SELECT column_type AS type, is_nullable AS nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = ? AND column_name = ?',
       [DB_NAME, m.table, m.column],
     );
     if (m.needed(rows[0])) {

@@ -2,8 +2,7 @@
 
 import { useState } from 'react';
 import { Eye, FilePlus, Printer } from 'lucide-react';
-import { convertQuotationToJob, createQuotation, rejectQuotation } from '@/actions/quotations';
-import { CustomerBikeSelect, defaultSelection } from '@/components/CustomerBikeSelect';
+import { convertQuotationToJob, createQuotation, rejectQuotation, updateQuotation } from '@/actions/quotations';
 import { DocItemsTable, TotalRow } from '@/components/DocItemsTable';
 import { LineItemsEditor } from '@/components/LineItemsEditor';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
@@ -21,18 +20,15 @@ type Props = { quotations: Quotation[]; customers: Customer[]; bikes: Bike[]; pa
 
 export function QuotationsView({ quotations, customers, bikes, parts, staff }: Props) {
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<Quotation | null>(null);
   const [preview, setPreview] = useState<Quotation | null>(null);
   const [convert, setConvert] = useState<Quotation | null>(null);
   const { pending, run } = useAction();
 
   return (
     <>
-      <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center`}>
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900">Repair Estimates & Customer Quotations</h2>
-          <p className="text-xs text-slate-500">Prepare itemized repair quotes and convert approved quotes to Job Cards in one click</p>
-        </div>
-        <button onClick={() => setCreateOpen(true)} className={`${btn('primary')} shrink-0 self-start sm:self-auto`}>
+      <div className={`${cardCls} flex justify-end p-4`}>
+        <button onClick={() => setCreateOpen(true)} className={`${btn('primary')} shrink-0`}>
           <FilePlus className="h-4 w-4" /> Create Quotation
         </button>
       </div>
@@ -59,9 +55,9 @@ export function QuotationsView({ quotations, customers, bikes, parts, staff }: P
                   <tr key={q.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3.5 font-semibold whitespace-nowrap text-slate-900">{q.quoteNumber}</td>
                     <td className="px-4 py-3.5">
-                      <div className="font-medium text-slate-900">{q.customerName}</div>
+                      <div className="font-medium text-slate-900">{q.customerName || 'Walk-in customer'}</div>
                       <div className="text-xs text-slate-500">
-                        {q.plateNumber} • {q.makeModel}
+                        {q.plateNumber ? `${q.plateNumber}${q.makeModel ? ` • ${q.makeModel}` : ''}` : 'No bike specified'}
                       </div>
                     </td>
                     <td className="px-4 py-3.5 text-xs whitespace-nowrap text-slate-600">
@@ -81,6 +77,9 @@ export function QuotationsView({ quotations, customers, bikes, parts, staff }: P
                       </button>
                       {q.status === 'Pending' && (
                         <>
+                          <button onClick={() => setEditing(q)} className={btn('secondary', 'sm')}>
+                            Edit
+                          </button>
                           <button disabled={pending} onClick={() => run(() => rejectQuotation(q.id))} className={btn('secondary', 'sm')}>
                             Reject
                           </button>
@@ -102,6 +101,10 @@ export function QuotationsView({ quotations, customers, bikes, parts, staff }: P
         <CreateQuotationForm customers={customers} bikes={bikes} parts={parts} onClose={() => setCreateOpen(false)} />
       </Modal>
 
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={`Edit Quotation ${editing?.quoteNumber ?? ''}`} size="max-w-3xl">
+        {editing && <CreateQuotationForm key={editing.id} existing={editing} customers={customers} bikes={bikes} parts={parts} onClose={() => setEditing(null)} />}
+      </Modal>
+
       <Modal
         open={!!preview}
         onClose={() => setPreview(null)}
@@ -116,23 +119,89 @@ export function QuotationsView({ quotations, customers, bikes, parts, staff }: P
         {preview && <QuotationDocument q={preview} />}
       </Modal>
 
-      <Modal open={!!convert} onClose={() => setConvert(null)} title={`Convert ${convert?.quoteNumber ?? ''} to Job Card`} size="max-w-md">
+      <Modal
+        open={!!convert}
+        onClose={() => setConvert(null)}
+        title={`Convert ${convert?.quoteNumber ?? ''} to Job Card`}
+        size={convert && !convert.bikeId ? 'max-w-2xl' : 'max-w-md'}
+      >
         {convert && (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const mechanicId = Number(new FormData(e.currentTarget).get('mechanicId'));
-              run(() => convertQuotationToJob(convert.id, mechanicId), () => setConvert(null));
+              const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+              const bikeInput = convert.bikeId
+                ? undefined
+                : {
+                    plate: f.plate,
+                    model: f.model,
+                    year: f.year,
+                    chassisNo: f.chassisNo,
+                    engineNo: f.engineNo,
+                    mileage: f.mileage,
+                    name: f.name,
+                    phone: f.phone,
+                    nic: f.nic,
+                    address: f.address,
+                  };
+              run(() => convertQuotationToJob(convert.id, Number(f.mechanicId) || undefined, bikeInput), () => setConvert(null));
             }}
             className="space-y-4 p-6"
           >
-            <p className="text-xs text-slate-600">
-              All {convert.items.length} quoted items will be copied to a new job card for <strong>{convert.plateNumber}</strong>. The quotation discount of{' '}
-              {formatLKR(convert.discount)} will be pre-filled when you invoice the job.
-            </p>
+            {!convert.bikeId && (
+              <>
+                <ConvertSection title="New Motorcycle Details">
+                  <div>
+                    <label className={labelCls}>Registration Plate No *</label>
+                    <input required name="plate" defaultValue={convert.plateNumber} placeholder="e.g. WP BGH-5512" className={`${inputCls} uppercase`} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Make &amp; Model</label>
+                    <input name="model" defaultValue={convert.makeModel} placeholder="e.g. Bajaj Pulsar N160" className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Current Odometer (km)</label>
+                    <input type="number" min={0} name="mileage" placeholder="e.g. 15400" className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Model Year</label>
+                    <input name="year" maxLength={4} placeholder="e.g. 2023" className={inputCls} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Chassis / Frame No</label>
+                    <input name="chassisNo" placeholder="Optional" className={`${inputCls} uppercase`} />
+                  </div>
+                  <div>
+                    <label className={labelCls}>Engine No</label>
+                    <input name="engineNo" placeholder="Optional" className={`${inputCls} uppercase`} />
+                  </div>
+                </ConvertSection>
+                {!convert.customerId && (
+                  <ConvertSection title="New Customer Details">
+                    <div>
+                      <label className={labelCls}>Full Name</label>
+                      <input name="name" defaultValue={convert.customerName} placeholder="e.g. Kasun Wickramasinghe" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Mobile Number</label>
+                      <input name="phone" defaultValue={convert.customerPhone} placeholder="e.g. 077 123 4567" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>NIC Number</label>
+                      <input name="nic" placeholder="e.g. 199412304512" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Address</label>
+                      <input name="address" placeholder="Optional" className={inputCls} />
+                    </div>
+                  </ConvertSection>
+                )}
+              </>
+            )}
             <div>
-              <label className={labelCls}>Assign Mechanic *</label>
-              <select name="mechanicId" required className={inputCls}>
+              <label className={labelCls}>Assign Mechanic</label>
+              <select name="mechanicId" defaultValue="" className={inputCls}>
+                <option value="">Select mechanic</option>
                 {staff.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name} ({s.role})
@@ -148,43 +217,92 @@ export function QuotationsView({ quotations, customers, bikes, parts, staff }: P
   );
 }
 
-type WalkIn = { name: string; phone: string; plate: string; model: string };
+function ConvertSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-3 rounded-lg border border-blue-100 bg-blue-50/40 p-3">
+      <h4 className="text-xs font-semibold tracking-wider text-blue-600 uppercase">{title}</h4>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>
+    </div>
+  );
+}
 
-function CreateQuotationForm({ customers, bikes, parts, onClose }: { customers: Customer[]; bikes: Bike[]; parts: Part[]; onClose: () => void }) {
-  const [sel, setSel] = useState(() => defaultSelection(bikes, customers));
-  const [items, setItems] = useState<LineItem[]>([]);
-  const [discount, setDiscount] = useState(0);
-  const [validDays, setValidDays] = useState(7);
-  const [notes, setNotes] = useState('');
-  // Unregistered customer: draft only — never saved.
-  const [walkInMode, setWalkInMode] = useState(customers.length === 0);
-  const [walkIn, setWalkIn] = useState<WalkIn>({ name: '', phone: '', plate: '', model: '' });
+type QuoteFor = { name: string; phone: string; plate: string; model: string };
+
+/** Letters and digits only, upper-case — so "wp 7878" matches "WP-7878". */
+const plateKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** Days between two YYYY-MM-DD dates. */
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+/** Create a quotation, or edit `existing` (a pending one) when given. */
+function CreateQuotationForm({
+  customers,
+  bikes,
+  parts,
+  onClose,
+  existing,
+}: {
+  customers: Customer[];
+  bikes: Bike[];
+  parts: Part[];
+  onClose: () => void;
+  existing?: Quotation;
+}) {
+  const [items, setItems] = useState<LineItem[]>(() => existing?.items ?? []);
+  const [discount, setDiscount] = useState(() => existing?.discount ?? 0);
+  const [validDays, setValidDays] = useState(() => (existing ? Math.max(1, daysBetween(existing.date, existing.validUntil)) : 7));
+  const [notes, setNotes] = useState(() => existing?.notes ?? '');
+  // All optional. A plate matching a registered bike links the saved quotation to that bike & owner.
+  const [who, setWho] = useState<QuoteFor>(() => ({
+    name: existing?.customerName ?? '',
+    phone: existing?.customerPhone ?? '',
+    plate: existing?.plateNumber ?? '',
+    model: existing?.makeModel ?? '',
+  }));
   const [previewing, setPreviewing] = useState(false);
   const { pending, run } = useAction();
   const subtotal = calcItemsSubtotal(items);
 
-  const customer = customers.find((c) => c.id === sel.customerId);
-  const bike = bikes.find((b) => b.id === sel.bikeId);
-  const canPreview = items.length > 0 && (walkInMode ? !!walkIn.name.trim() : !!sel.bikeId);
-  const canSave = !walkInMode && items.length > 0 && !!sel.bikeId;
-  const save = () => run(() => createQuotation({ customerId: sel.customerId, bikeId: sel.bikeId, items, discount, validDays, notes }), onClose);
+  const matchedBike = who.plate.trim() ? bikes.find((b) => plateKey(b.plateNumber) === plateKey(who.plate)) : undefined;
+  const matchedOwner = matchedBike ? customers.find((c) => c.id === matchedBike.customerId) : undefined;
+
+  /** Typing a registered plate fills in the empty fields from that bike and its owner. */
+  const setPlate = (plate: string) => {
+    const bike = plate.trim() ? bikes.find((b) => plateKey(b.plateNumber) === plateKey(plate)) : undefined;
+    const owner = bike ? customers.find((c) => c.id === bike.customerId) : undefined;
+    setWho((w) => ({
+      plate,
+      model: w.model || bike?.makeModel || '',
+      name: w.name || owner?.name || '',
+      phone: w.phone || owner?.phone || '',
+    }));
+  };
+
+  const canPreview = items.length > 0;
+  const canSave = items.length > 0;
+  const save = () => {
+    const input = { ...who, items, discount, validDays, notes };
+    run(() => (existing ? updateQuotation(existing.id, input) : createQuotation(input)), onClose);
+  };
 
   /** A quotation built from the form only — nothing is written to the database. */
   const draft: Quotation = {
     id: 0,
-    quoteNumber: 'DRAFT',
-    customerId: walkInMode ? 0 : sel.customerId,
-    bikeId: walkInMode ? 0 : sel.bikeId,
-    date: isoDate(),
-    validUntil: isoDate(Math.max(1, validDays || 7)),
+    quoteNumber: existing?.quoteNumber ?? 'DRAFT',
+    customerId: matchedOwner?.id ?? null,
+    bikeId: matchedBike?.id ?? null,
+    date: existing?.date ?? isoDate(),
+    validUntil: existing
+      ? new Date(Date.parse(existing.date) + Math.max(1, validDays || 7) * 86_400_000).toISOString().slice(0, 10)
+      : isoDate(Math.max(1, validDays || 7)),
     discount,
     status: 'Pending',
     notes: notes.trim() || null,
-    customerName: walkInMode ? walkIn.name.trim() : (customer?.name ?? ''),
-    customerPhone: walkInMode ? walkIn.phone.trim() : (customer?.phone ?? ''),
-    customerAddress: walkInMode ? null : (customer?.address ?? null),
-    plateNumber: walkInMode ? walkIn.plate.trim().toUpperCase() || '—' : (bike?.plateNumber ?? ''),
-    makeModel: walkInMode ? walkIn.model.trim() : (bike?.makeModel ?? ''),
+    customerName: who.name.trim(),
+    customerPhone: who.phone.trim(),
+    customerAddress: matchedOwner?.address ?? null,
+    plateNumber: who.plate.trim().toUpperCase(),
+    makeModel: who.model.trim(),
     items,
   };
 
@@ -192,7 +310,7 @@ function CreateQuotationForm({ customers, bikes, parts, onClose }: { customers: 
     return (
       <div>
         <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-6 py-3">
-          <p className="text-xs font-medium text-amber-900">Draft preview — not saved. Print or “Save as PDF” to share with the customer.</p>
+          <p className="text-xs font-medium text-amber-900">Draft preview — not saved yet. Print or “Save as PDF” to share with the customer.</p>
           <div className="flex gap-2">
             <button type="button" onClick={() => setPreviewing(false)} className={btn('secondary', 'sm')}>
               ← Back to edit
@@ -200,11 +318,9 @@ function CreateQuotationForm({ customers, bikes, parts, onClose }: { customers: 
             <button type="button" onClick={() => window.print()} className={btn('primary', 'sm')}>
               <Printer className="h-3.5 w-3.5" /> Print / Save PDF
             </button>
-            {canSave && (
-              <button type="button" disabled={pending} onClick={save} className={btn('success', 'sm')}>
-                {pending ? 'Saving…' : 'Save Quotation'}
-              </button>
-            )}
+            <button type="button" disabled={pending} onClick={save} className={btn('success', 'sm')}>
+              {pending ? 'Saving…' : existing ? 'Save Changes' : 'Save Quotation'}
+            </button>
           </div>
         </div>
         <QuotationDocument q={draft} isDraft />
@@ -220,33 +336,40 @@ function CreateQuotationForm({ customers, bikes, parts, onClose }: { customers: 
       }}
       className="space-y-4 p-6"
     >
-      <label className="flex w-fit cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
-        <input type="checkbox" checked={walkInMode} onChange={(e) => setWalkInMode(e.target.checked)} />
-        Customer not registered yet (draft only — not saved)
-      </label>
-
-      {walkInMode ? (
-        <div className="grid grid-cols-1 gap-3 rounded-lg border border-amber-200 bg-amber-50/40 p-3 sm:grid-cols-2">
-          <div>
-            <label className={labelCls}>Customer Name *</label>
-            <input value={walkIn.name} onChange={(e) => setWalkIn({ ...walkIn, name: e.target.value })} placeholder="e.g. Ajith Kumara" className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls}>Phone</label>
-            <input value={walkIn.phone} onChange={(e) => setWalkIn({ ...walkIn, phone: e.target.value })} placeholder="Optional" className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls}>Bike Plate No</label>
-            <input value={walkIn.plate} onChange={(e) => setWalkIn({ ...walkIn, plate: e.target.value })} placeholder="Optional" className={`${inputCls} uppercase`} />
-          </div>
-          <div>
-            <label className={labelCls}>Make &amp; Model</label>
-            <input value={walkIn.model} onChange={(e) => setWalkIn({ ...walkIn, model: e.target.value })} placeholder="e.g. Honda Dio" className={inputCls} />
-          </div>
+      <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+        <div>
+          <label className={labelCls}>Customer Name</label>
+          <input value={who.name} onChange={(e) => setWho({ ...who, name: e.target.value })} placeholder="e.g. Ajith Kumara" className={inputCls} />
         </div>
-      ) : (
-        <CustomerBikeSelect customers={customers} bikes={bikes} customerId={sel.customerId} bikeId={sel.bikeId} onChange={(customerId, bikeId) => setSel({ customerId, bikeId })} />
-      )}
+        <div>
+          <label className={labelCls}>Phone</label>
+          <input value={who.phone} onChange={(e) => setWho({ ...who, phone: e.target.value })} placeholder="Optional" className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Bike Plate No</label>
+          <input
+            list="quote-plates"
+            value={who.plate}
+            onChange={(e) => setPlate(e.target.value)}
+            placeholder="Optional"
+            className={`${inputCls} uppercase`}
+          />
+          <datalist id="quote-plates">
+            {bikes.map((b) => (
+              <option key={b.id} value={b.plateNumber}>
+                {b.makeModel}
+              </option>
+            ))}
+          </datalist>
+          {matchedBike && (
+            <p className="mt-1 text-[11px] text-emerald-600">✓ Registered bike{matchedOwner ? ` — ${matchedOwner.name}` : ''}</p>
+          )}
+        </div>
+        <div>
+          <label className={labelCls}>Make &amp; Model</label>
+          <input value={who.model} onChange={(e) => setWho({ ...who, model: e.target.value })} placeholder="e.g. Honda Dio" className={inputCls} />
+        </div>
+      </div>
 
       <LineItemsEditor parts={parts} items={items} onChange={setItems} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -266,9 +389,7 @@ function CreateQuotationForm({ customers, bikes, parts, onClose }: { customers: 
       <div className="text-right text-sm font-bold text-slate-900">Estimated Total: {formatLKR(Math.max(0, subtotal - discount))}</div>
 
       <div className="flex flex-col-reverse justify-between gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center">
-        <p className="text-xs text-slate-500">
-          {walkInMode ? 'Drafts for unregistered customers can be printed or shared, but not saved.' : 'Preview Draft shows the quotation without saving it.'}
-        </p>
+        <p className="text-xs text-slate-500">{items.length === 0 ? 'Add at least one part or labor line.' : 'Preview Draft shows the quotation without saving it.'}</p>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className={btn('secondary')}>
             Cancel
@@ -276,11 +397,9 @@ function CreateQuotationForm({ customers, bikes, parts, onClose }: { customers: 
           <button type="button" disabled={!canPreview} onClick={() => setPreviewing(true)} className={btn('dark')}>
             <Eye className="h-4 w-4" /> Preview Draft
           </button>
-          {!walkInMode && (
-            <button type="submit" disabled={!canSave || pending} className={btn('primary')}>
-              {pending ? 'Saving…' : 'Save Quotation'}
-            </button>
-          )}
+          <button type="submit" disabled={!canSave || pending} className={btn('primary')}>
+            {pending ? 'Saving…' : existing ? 'Save Changes' : 'Save Quotation'}
+          </button>
         </div>
       </div>
     </form>
@@ -314,13 +433,13 @@ function QuotationDocument({ q, isDraft = false }: { q: Quotation; isDraft?: boo
       <div className="relative grid grid-cols-2 gap-4 rounded-lg border border-slate-200 bg-slate-50/80 p-4 text-xs">
         <div>
           <span className="text-[10px] font-semibold text-slate-400 uppercase">Prepared For</span>
-          <p className="mt-0.5 text-sm font-bold text-slate-900">{q.customerName}</p>
+          <p className="mt-0.5 text-sm font-bold text-slate-900">{q.customerName || 'Customer'}</p>
           <p className="text-slate-600">{q.customerPhone}</p>
           <p className="text-slate-500">{q.customerAddress}</p>
         </div>
         <div className="text-right">
           <span className="text-[10px] font-semibold text-slate-400 uppercase">Motorcycle Details</span>
-          <p className="mt-0.5 text-sm font-bold text-slate-900">{q.plateNumber}</p>
+          <p className="mt-0.5 text-sm font-bold text-slate-900">{q.plateNumber || 'Not specified'}</p>
           <p className="text-slate-600">{q.makeModel}</p>
           <p className="text-slate-500">Valid Until: {q.validUntil}</p>
         </div>

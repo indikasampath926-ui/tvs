@@ -2,16 +2,24 @@
 
 import { execute, logActivity, nextDocNumber, query, withTransaction } from '@/lib/db';
 import { UserError, id, num, oneOf, runAction, text } from '@/lib/action-utils';
+import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
 import { CURRENT_USER } from '@/lib/config';
 import { isoDate } from '@/lib/format';
 import { JOB_STATUSES, type JobStatus } from '@/lib/types';
 
 export interface NewJobInput {
+  /** Ignored when `newCustomer` is given. */
   customerId: number;
+  /** Register this customer (requires `newBike`) and open the job card for them, in one transaction. */
+  newCustomer?: CustomerInput;
+  /** Ignored when `newBike` is given. */
   bikeId: number;
-  mechanicId: number;
-  odometerIn: number | string;
-  reportedIssues: string;
+  /** Register this motorcycle for the customer and open the job card on it, in one transaction. */
+  newBike?: Omit<BikeInput, 'mileage'>;
+  /** Optional — 0/empty leaves the job card unassigned. */
+  mechanicId?: number;
+  odometerIn?: number | string;
+  reportedIssues?: string;
   laborName?: string;
   laborPrice?: number | string;
 }
@@ -35,23 +43,66 @@ async function assertEditable(jobId: number) {
 
 export async function createJobCard(input: NewJobInput) {
   return runAction(async () => {
-    const customerId = id(input.customerId, 'Customer');
-    const bikeId = id(input.bikeId, 'Motorcycle');
-    const mechanicId = id(input.mechanicId, 'Mechanic');
+    // Only the registration plate is required; everything else on a new job card is optional.
+    const newCustomer = input.newCustomer ? cleanCustomer(input.newCustomer, { quick: true }) : null;
+    let customerId = newCustomer ? 0 : id(input.customerId, 'Customer');
+    const mechanicId = input.mechanicId ? id(input.mechanicId, 'Mechanic') : null;
     const odometerIn = num(input.odometerIn || 0, 'Odometer', { min: 0, int: true });
-    const issues = text(input.reportedIssues, 'Reported issues', { required: true, max: 5000 });
+    const issues = text(input.reportedIssues, 'Description', { max: 5000 });
     const laborPrice = num(input.laborPrice || 0, 'Labor charge', { min: 0 });
     const laborName = text(input.laborName, 'Labor description', { max: 150 }) || 'Service Labor';
+    const newBike = input.newBike ? cleanBike({ ...input.newBike, mileage: odometerIn }, { quick: true }) : null;
+    if (newCustomer && !newBike) throw new UserError('Enter the registration plate number.');
+    // A customer saved without a name is listed as "Owner of <plate>" so they can still be found and edited later.
+    if (newCustomer && newBike && !newCustomer.name) newCustomer.name = `Owner of ${newBike.plateNumber}`;
 
-    const [bike] = await query<{ plate: string }>(
-      'SELECT plate_number AS plate FROM bikes WHERE id = ? AND customer_id = ?',
-      [bikeId, customerId],
-    );
-    if (!bike) throw new UserError('Selected motorcycle does not belong to this customer.');
-    const [mech] = await query<{ name: string }>('SELECT full_name AS name FROM staff WHERE id = ?', [mechanicId]);
-    if (!mech) throw new UserError('Selected mechanic not found.');
+    let bikeId = 0;
+    let plate: string;
+    if (newBike) {
+      if (!newCustomer) {
+        const [cust] = await query('SELECT 1 FROM customers WHERE id = ?', [customerId]);
+        if (!cust) throw new UserError('Customer not found.');
+      }
+      const [taken] = await query('SELECT 1 FROM bikes WHERE plate_number = ?', [newBike.plateNumber]);
+      if (taken) throw new UserError(`Motorcycle ${newBike.plateNumber} is already registered.`);
+      plate = newBike.plateNumber;
+    } else {
+      bikeId = id(input.bikeId, 'Motorcycle');
+      const [bike] = await query<{ plate: string }>(
+        'SELECT plate_number AS plate FROM bikes WHERE id = ? AND customer_id = ?',
+        [bikeId, customerId],
+      );
+      if (!bike) throw new UserError('Selected motorcycle does not belong to this customer.');
+      plate = bike.plate;
+    }
+    let mechName: string | null = null;
+    if (mechanicId) {
+      const [mech] = await query<{ name: string }>('SELECT full_name AS name FROM staff WHERE id = ?', [mechanicId]);
+      if (!mech) throw new UserError('Selected mechanic not found.');
+      mechName = mech.name;
+    }
 
     return withTransaction(async (conn) => {
+      if (newCustomer) {
+        const code = await nextDocNumber(conn, 'customers', 'customer_code', 'CUST-', 4, 1001);
+        const custRes = await execute(
+          'INSERT INTO customers (customer_code, full_name, phone, nic_number, address) VALUES (?, ?, ?, ?, ?)',
+          [code, newCustomer.name, newCustomer.phone, newCustomer.nic, newCustomer.address],
+          conn,
+        );
+        customerId = custRes.insertId;
+        await logActivity(conn, 'Customers', `Registered new customer ${newCustomer.name} (${code}) while opening a job card`, CURRENT_USER.name);
+      }
+      if (newBike) {
+        const bikeRes = await execute(
+          `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, current_mileage)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [customerId, newBike.plateNumber, newBike.makeModel, newBike.chassisNo, newBike.engineNo, newBike.year, newBike.mileage],
+          conn,
+        );
+        bikeId = bikeRes.insertId;
+        await logActivity(conn, 'Customers', `Added motorcycle ${plate} (${newBike.makeModel}) while opening a job card`, CURRENT_USER.name);
+      }
       const jobNumber = await nextDocNumber(conn, 'job_cards', 'job_number', `JOB-${isoDate().slice(0, 4)}-`);
       const res = await execute(
         `INSERT INTO job_cards (job_number, customer_id, bike_id, mechanic_id, reported_issues, odometer_in)
@@ -67,7 +118,7 @@ export async function createJobCard(input: NewJobInput) {
         );
       }
       await execute('UPDATE bikes SET current_mileage = GREATEST(current_mileage, ?) WHERE id = ?', [odometerIn, bikeId], conn);
-      await logActivity(conn, 'Job Cards', `Opened Job Card ${jobNumber} for ${bike.plate}, assigned to ${mech.name}`, CURRENT_USER.name);
+      await logActivity(conn, 'Job Cards', `Opened Job Card ${jobNumber} for ${plate}${mechName ? `, assigned to ${mechName}` : ' (no mechanic assigned yet)'}`, CURRENT_USER.name);
       return `Job Card ${jobNumber} created`;
     });
   });

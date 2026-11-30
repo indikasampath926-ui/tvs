@@ -142,11 +142,15 @@ export async function getQuotations(): Promise<Quotation[]> {
   const rows = await query<Omit<Quotation, 'items'>>(`
     SELECT q.id, q.quote_number AS quoteNumber, q.customer_id AS customerId, q.bike_id AS bikeId,
            q.quote_date AS date, q.valid_until AS validUntil, q.discount, q.status, q.notes,
-           c.full_name AS customerName, c.phone AS customerPhone, c.address AS customerAddress,
-           b.plate_number AS plateNumber, b.make_model AS makeModel
+           -- Details typed on the quotation win; otherwise use the linked customer / bike.
+           COALESCE(NULLIF(q.guest_name, ''), c.full_name, '') AS customerName,
+           COALESCE(NULLIF(q.guest_phone, ''), c.phone, '') AS customerPhone,
+           c.address AS customerAddress,
+           COALESCE(b.plate_number, NULLIF(q.guest_plate, ''), '') AS plateNumber,
+           COALESCE(NULLIF(q.guest_model, ''), b.make_model, '') AS makeModel
     FROM quotations q
-    JOIN customers c ON c.id = q.customer_id
-    JOIN bikes b ON b.id = q.bike_id
+    LEFT JOIN customers c ON c.id = q.customer_id
+    LEFT JOIN bikes b ON b.id = q.bike_id
     ORDER BY q.created_at DESC, q.id DESC`);
   const items = await itemsByParent('quotation_items', 'quotation_id', rows.map((q) => q.id));
   return rows.map((q) => ({ ...q, items: items.get(q.id) ?? [] }));

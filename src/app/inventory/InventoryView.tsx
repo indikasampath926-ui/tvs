@@ -117,7 +117,7 @@ export function InventoryView({ parts }: { parts: Part[] }) {
         </div>
       </div>
 
-      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add New Spare Part / Engine Oil' : 'Edit Spare Part'}>
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add New Spare Part' : 'Edit Spare Part'}>
         {editing && <PartForm part={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
       </Modal>
       <Modal open={!!restock} onClose={() => setRestock(null)} title={`Restock — ${restock?.name ?? ''}`} size="max-w-md">

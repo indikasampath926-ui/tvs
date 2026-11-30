@@ -1,0 +1,39 @@
+import { num, text } from './action-utils';
+
+export interface BikeInput {
+  plateNumber: string;
+  makeModel: string;
+  mileage: number | string;
+  chassisNo?: string;
+  engineNo?: string;
+  year?: string;
+}
+
+export interface CustomerInput {
+  name: string;
+  phone: string;
+  nic?: string;
+  address?: string;
+}
+
+/** Validates and normalises motorcycle details from a form (server side). Only the plate is required when `quick` is set. */
+export function cleanBike(b: BikeInput, { quick = false } = {}) {
+  return {
+    plateNumber: text(b.plateNumber, 'Registration plate', { required: true, max: 25 }).toUpperCase(),
+    makeModel: text(b.makeModel, 'Make & model', { required: !quick, max: 100 }),
+    mileage: num(b.mileage || 0, 'Odometer', { min: 0, int: true }),
+    chassisNo: text(b.chassisNo, 'Chassis number', { max: 50 }).toUpperCase() || null,
+    engineNo: text(b.engineNo, 'Engine number', { max: 50 }).toUpperCase() || null,
+    year: text(b.year, 'Year', { max: 4 }) || null,
+  };
+}
+
+/** Validates and normalises customer details from a form (server side). Name and phone are optional when `quick` is set. */
+export function cleanCustomer(c: CustomerInput, { quick = false } = {}) {
+  return {
+    name: text(c.name, 'Full name', { required: !quick, max: 120 }),
+    phone: text(c.phone, 'Mobile number', { required: !quick, max: 20 }),
+    nic: text(c.nic, 'NIC', { max: 20 }) || null,
+    address: text(c.address, 'Address', { max: 255 }) || null,
+  };
+}

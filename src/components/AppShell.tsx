@@ -11,7 +11,6 @@ import {
   LayoutDashboard,
   Menu,
   Package,
-  Plus,
   Receipt,
   UserCog,
   Users,
@@ -41,16 +40,16 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   {
     section: 'Workshop Operations',
     items: [
-      { href: '/customers', label: 'Customers & Bikes', icon: Users, title: 'Customer & Bike Registration', subtitle: 'Manage bike owners, Sri Lankan registration plates & service history' },
-      { href: '/job-cards', label: 'Job Cards & Repairs', icon: ClipboardList, title: 'Job Cards & Workshop Repairs', subtitle: 'Track repair workflows, mechanic assignments, spare parts & labor', badge: 'activeJobs', badgeClass: 'bg-blue-500/20 text-blue-300' },
+      { href: '/customers', label: 'Bike Registration', icon: Users, title: 'Customer & Bike Registration', subtitle: '' },
+      { href: '/job-cards', label: 'Job Cards & Repairs', icon: ClipboardList, title: 'Job Cards & Workshop Repairs', subtitle: '', badge: 'activeJobs', badgeClass: 'bg-blue-500/20 text-blue-300' },
       { href: '/quotations', label: 'Quotations & Estimates', icon: FileSpreadsheet, title: 'Quotations & Repair Estimates', subtitle: 'Create itemized estimates and convert directly into job cards' },
     ],
   },
   {
     section: 'Finance & Stock',
     items: [
-      { href: '/billing', label: 'Billing & Credit Ledger', icon: Receipt, title: 'Billing, POS & Credit Ledger', subtitle: 'Generate invoices with auto stock deduction & track customer credit balances', badge: 'creditInvoices', badgeClass: 'bg-amber-500/20 text-amber-300' },
-      { href: '/inventory', label: 'Spare Parts & Oil', icon: Package, title: 'Spare Parts & Engine Oil Inventory', subtitle: 'Monitor stock levels, SKU pricing & low-stock reorder alerts', badge: 'lowStock', badgeClass: 'bg-rose-500/20 text-rose-300' },
+      { href: '/billing', label: 'Billing & Credit Ledger', icon: Receipt, title: 'Billing, POS & Credit Ledger', subtitle: '', badge: 'creditInvoices', badgeClass: 'bg-amber-500/20 text-amber-300' },
+      { href: '/inventory', label: 'Spare Parts', icon: Package, title: 'Spare Parts Inventory', subtitle: '', badge: 'lowStock', badgeClass: 'bg-rose-500/20 text-rose-300' },
     ],
   },
   {
@@ -62,13 +61,34 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   {
     section: 'Settings',
     items: [
-      { href: '/settings/users', label: 'System Users', icon: UserCog, title: 'Settings — System Users', subtitle: 'Create and manage the people who can sign in, their roles and passwords' },
-      { href: '/settings/activity-log', label: 'Activity History', icon: History, title: 'Settings — Activity History', subtitle: 'Complete chronological audit trail of all workshop operations' },
+      { href: '/settings/users', label: 'System Users', icon: UserCog, title: 'Settings — System Users', subtitle: '' },
+      { href: '/settings/activity-log', label: 'Activity History', icon: History, title: 'Settings — Activity History', subtitle: '' },
     ],
   },
 ];
 
 const ALL_ITEMS = NAV.flatMap((g) => g.items);
+
+const TZ = 'Asia/Colombo';
+const dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+
+/** Current Sri Lanka date & time, ticking every second. Renders nothing until mounted to avoid a hydration mismatch. */
+function LiveClock() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  if (!now) return null;
+  return (
+    <div className="text-right leading-tight">
+      <div className="text-sm font-semibold text-slate-900 tabular-nums">{timeFmt.format(now)}</div>
+      <div className="text-[11px] text-slate-500">{dateFmt.format(now)}</div>
+    </div>
+  );
+}
 
 function isActive(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/');
@@ -157,7 +177,7 @@ export function AppShell({ counts, children }: { counts: NavCounts | null; child
             </button>
             <div>
               <h1 className="text-lg font-semibold tracking-tight text-slate-900">{current.title}</h1>
-              <p className="hidden text-xs text-slate-500 sm:block">{current.subtitle}</p>
+              {current.subtitle && <p className="hidden text-xs text-slate-500 sm:block">{current.subtitle}</p>}
             </div>
           </div>
           <div className="flex items-center gap-2 sm:gap-3">
@@ -169,13 +189,7 @@ export function AppShell({ counts, children }: { counts: NavCounts | null; child
               <span className={`h-1.5 w-1.5 rounded-full ${counts ? 'bg-emerald-500' : 'bg-rose-500'}`} />
               {counts ? 'MySQL Connected' : 'Database Offline'}
             </span>
-            <Link
-              href="/job-cards?new=1"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white shadow-xs transition-colors hover:bg-blue-700 sm:text-sm"
-            >
-              <Plus className="h-4 w-4" />
-              <span>New Job Card</span>
-            </Link>
+            <LiveClock />
           </div>
         </header>
 

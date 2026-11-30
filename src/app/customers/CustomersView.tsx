@@ -2,10 +2,12 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { Bike as BikeIcon, Search, UserPlus, Wrench } from 'lucide-react';
+import { Bike as BikeIcon, ChevronLeft, ChevronRight, Search, UserPlus, Wrench } from 'lucide-react';
 import { addBike, registerCustomer } from '@/actions/customers';
 import { Modal, ModalFooter, Plate, btn, cardCls, formToObject, inputCls, labelCls, useAction } from '@/components/ui';
 import type { Bike, Customer } from '@/lib/types';
+
+const PAGE_SIZE = 6;
 
 export function CustomersView({ customers, bikes, jobCounts }: { customers: Customer[]; bikes: Bike[]; jobCounts: Record<number, number> }) {
   const [q, setQ] = useState('');
@@ -24,6 +26,12 @@ export function CustomersView({ customers, bikes, jobCounts }: { customers: Cust
     });
   }, [q, customers, bikes]);
 
+  // 6 cards per page; a new search starts again at page 1.
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pageCount);
+  const visible = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
   return (
     <>
       <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center`}>
@@ -31,7 +39,10 @@ export function CustomersView({ customers, bikes, jobCounts }: { customers: Cust
           <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
             placeholder="Search by name, phone, NIC, or plate (e.g. WP BAA-4821)…"
             className={`${inputCls} pl-9`}
           />
@@ -45,31 +56,11 @@ export function CustomersView({ customers, bikes, jobCounts }: { customers: Cust
       {filtered.length === 0 && <div className={`${cardCls} p-10 text-center text-sm text-slate-400`}>No customers match your search.</div>}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {filtered.map((cust) => {
+        {visible.map((cust) => {
           const own = bikes.filter((b) => b.customerId === cust.id);
           return (
             <div key={cust.id} className={`${cardCls} flex flex-col space-y-4 p-5`}>
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-semibold text-slate-900">{cust.name}</h3>
-                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{cust.code}</span>
-                  </div>
-                  <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-500">
-                    <span>📞 {cust.phone}</span>
-                    <span>🪪 NIC: {cust.nic || 'N/A'}</span>
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-500">📍 {cust.address || '—'}</p>
-                </div>
-                <Link
-                  href={`/customers/${cust.id}`}
-                  className="shrink-0 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-100"
-                >
-                  Service History ({jobCounts[cust.id] ?? 0})
-                </Link>
-              </div>
-
-              <div className="border-t border-slate-100 pt-3">
+              <div>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Registered Motorcycles ({own.length})</span>
                   <button onClick={() => setBikeFor(cust)} className="text-xs font-medium text-blue-600 hover:underline">
@@ -99,10 +90,59 @@ export function CustomersView({ customers, bikes, jobCounts }: { customers: Cust
                   ))}
                 </div>
               </div>
+
+              <div className="flex items-start justify-between gap-2 border-t border-slate-100 pt-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-semibold text-slate-900">{cust.name}</h3>
+                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{cust.code}</span>
+                  </div>
+                  <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-500">
+                    <span>📞 {cust.phone}</span>
+                    <span>🪪 NIC: {cust.nic || 'N/A'}</span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-500">📍 {cust.address || '—'}</p>
+                </div>
+                <Link
+                  href={`/customers/${cust.id}`}
+                  className="shrink-0 rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-100"
+                >
+                  Service History ({jobCounts[cust.id] ?? 0})
+                </Link>
+              </div>
             </div>
           );
         })}
       </div>
+
+      {pageCount > 1 && (
+        <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+          <p className="text-xs text-slate-500">
+            Showing {(current - 1) * PAGE_SIZE + 1}–{Math.min(current * PAGE_SIZE, filtered.length)} of {filtered.length} customers
+          </p>
+          <div className="flex flex-wrap items-center gap-1">
+            <button type="button" onClick={() => setPage(current - 1)} disabled={current === 1} className={btn('secondary', 'sm')}>
+              <ChevronLeft className="h-4 w-4" /> Previous
+            </button>
+            {Array.from({ length: pageCount }, (_, i) => i + 1).map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setPage(n)}
+                aria-current={n === current ? 'page' : undefined}
+                className={`h-8 min-w-8 rounded-lg px-2 text-xs font-medium ${
+                  n === current ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {n}
+              </button>
+            ))}
+            <button type="button" onClick={() => setPage(current + 1)} disabled={current === pageCount} className={btn('secondary', 'sm')}>
+              Next <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <Modal open={registerOpen} onClose={() => setRegisterOpen(false)} title="Register New Customer & Motorcycle">
         <RegisterForm onClose={() => setRegisterOpen(false)} />

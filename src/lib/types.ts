@@ -151,8 +151,10 @@ export interface JobCard {
 export interface Quotation {
   id: number;
   quoteNumber: string;
-  customerId: number;
-  bikeId: number;
+  /** null when the quotation isn't linked to a registered customer. */
+  customerId: number | null;
+  /** null when the quotation was made without a bike. */
+  bikeId: number | null;
   date: string;
   validUntil: string;
   discount: number;

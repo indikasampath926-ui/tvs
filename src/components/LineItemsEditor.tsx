@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { calcItemsSubtotal, formatLKR, lineTotal } from '@/lib/format';
 import type { LineItem, Part } from '@/lib/types';
@@ -14,17 +14,29 @@ export function LineItemsEditor({
   items,
   onChange,
   editablePrices = false,
+  showStockAfterItems = false,
 }: {
   parts: Part[];
   items: LineItem[];
   onChange: (items: LineItem[]) => void;
   editablePrices?: boolean;
+  /** Invoices: the picker's "in stock" drops by the parts already on this form. Off for quotations, which never use stock. */
+  showStockAfterItems?: boolean;
 }) {
   const [partId, setPartId] = useState<number | null>(null);
   const [partQty, setPartQty] = useState(1);
   const [laborDesc, setLaborDesc] = useState('');
   const [laborCost, setLaborCost] = useState('');
   const qtyRef = useRef<HTMLInputElement>(null);
+
+  // Show stock minus what's already on this form, so the picker's "in stock" drops as parts are added.
+  // (The database stock itself is only deducted when the invoice is issued.)
+  const pickerParts = useMemo(() => {
+    if (!showStockAfterItems) return parts;
+    const used = new Map<number, number>();
+    for (const i of items) if (i.type === 'part' && i.partId) used.set(i.partId, (used.get(i.partId) ?? 0) + i.qty);
+    return used.size ? parts.map((p) => (used.has(p.id) ? { ...p, stock: Math.max(0, p.stock - used.get(p.id)!) } : p)) : parts;
+  }, [parts, items, showStockAfterItems]);
 
   const addPart = () => {
     const part = parts.find((p) => p.id === partId);
@@ -64,7 +76,7 @@ export function LineItemsEditor({
         <span className="block text-xs font-semibold text-slate-700">Add line items</span>
         <div className="flex flex-wrap gap-2 sm:flex-nowrap">
           <PartPicker
-            parts={parts}
+            parts={pickerParts}
             value={partId}
             onChange={(p) => {
               setPartId(p?.id ?? null);

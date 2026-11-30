@@ -69,8 +69,12 @@ CREATE TABLE inventory_parts (
 CREATE TABLE quotations (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   quote_number VARCHAR(25) NOT NULL UNIQUE,            -- QT-2026-019
-  customer_id  INT NOT NULL,
-  bike_id      INT NOT NULL,
+  customer_id  INT NULL,                               -- linked registered customer (optional)
+  bike_id      INT NULL,                               -- linked registered bike (optional)
+  guest_name   VARCHAR(120) NULL,                      -- details as typed on the quotation form
+  guest_phone  VARCHAR(20)  NULL,
+  guest_plate  VARCHAR(25)  NULL,
+  guest_model  VARCHAR(100) NULL,
   quote_date   DATE NOT NULL,
   valid_until  DATE NOT NULL,
   discount     DECIMAL(12,2) NOT NULL DEFAULT 0.00,

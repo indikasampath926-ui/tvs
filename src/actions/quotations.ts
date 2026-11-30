@@ -4,69 +4,194 @@ import { execute, logActivity, nextDocNumber, query, withTransaction } from '@/l
 import { UserError, id, num, runAction, text } from '@/lib/action-utils';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import { insertItems, sanitizeItems } from '@/lib/line-items';
+import { cleanBike, cleanCustomer } from '@/lib/registration';
 import type { LineItem } from '@/lib/types';
 
+/** Everything typed on the quotation form is optional. */
 export interface QuotationInput {
-  customerId: number;
-  bikeId: number;
+  name?: string;
+  phone?: string;
+  plate?: string;
+  model?: string;
   discount: number | string;
   validDays: number | string;
   notes?: string;
   items: LineItem[];
 }
 
+/** Letters and digits only, upper-case — so "wp 7878" matches "WP-7878". */
+const PLATE_KEY_SQL = "UPPER(REPLACE(REPLACE(plate_number, ' ', ''), '-', ''))";
+const plateKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** Validates the form and links it to a registered bike (by plate) or, failing that, a registered customer (by phone),
+ *  so the quotation shows up in their history and can be converted to a job card. */
+async function prepareQuotation(input: QuotationInput) {
+  const name = text(input.name, 'Customer name', { max: 120 });
+  const phone = text(input.phone, 'Phone', { max: 20 });
+  const plate = text(input.plate, 'Bike plate', { max: 25 }).toUpperCase();
+  const model = text(input.model, 'Make & model', { max: 100 });
+  const discount = num(input.discount || 0, 'Discount', { min: 0 });
+  const validDays = num(input.validDays || 7, 'Validity', { min: 1, max: 365, int: true });
+  const notes = text(input.notes, 'Notes', { max: 2000 }) || 'Standard service estimate.';
+
+  let customerId: number | null = null;
+  let bikeId: number | null = null;
+  let linkedName: string | null = null;
+  if (plate && plateKey(plate)) {
+    const [bike] = await query<{ id: number; customerId: number; name: string }>(
+      `SELECT b.id, b.customer_id AS customerId, c.full_name AS name
+       FROM bikes b JOIN customers c ON c.id = b.customer_id WHERE ${PLATE_KEY_SQL.replace('plate_number', 'b.plate_number')} = ? LIMIT 1`,
+      [plateKey(plate)],
+    );
+    if (bike) ({ id: bikeId, customerId, name: linkedName } = bike);
+  }
+  if (!customerId && phone.replace(/\D/g, '').length >= 9) {
+    const [cust] = await query<{ id: number; name: string }>(
+      "SELECT id, full_name AS name FROM customers WHERE REPLACE(REPLACE(phone, ' ', ''), '-', '') = ? LIMIT 1",
+      [phone.replace(/[\s-]/g, '')],
+    );
+    if (cust) ({ id: customerId, name: linkedName } = cust);
+  }
+  return { name, phone, plate, model, discount, validDays, notes, customerId, bikeId, forWhom: name || linkedName || plate || 'walk-in customer' };
+}
+
 export async function createQuotation(input: QuotationInput) {
   return runAction(async () => {
-    const customerId = id(input.customerId, 'Customer');
-    const bikeId = id(input.bikeId, 'Motorcycle');
-    const discount = num(input.discount || 0, 'Discount', { min: 0 });
-    const validDays = num(input.validDays || 7, 'Validity', { min: 1, max: 365, int: true });
-    const notes = text(input.notes, 'Notes', { max: 2000 }) || 'Standard service estimate.';
-
-    const [owner] = await query<{ name: string }>(
-      'SELECT c.full_name AS name FROM bikes b JOIN customers c ON c.id = b.customer_id WHERE b.id = ? AND c.id = ?',
-      [bikeId, customerId],
-    );
-    if (!owner) throw new UserError('Selected motorcycle does not belong to this customer.');
-
+    const q = await prepareQuotation(input);
     return withTransaction(async (conn) => {
       const items = await sanitizeItems(input.items, conn);
       const subtotal = calcItemsSubtotal(items);
-      if (discount > subtotal) throw new UserError('Discount cannot exceed the subtotal.');
+      if (q.discount > subtotal) throw new UserError('Discount cannot exceed the subtotal.');
       const quoteNumber = await nextDocNumber(conn, 'quotations', 'quote_number', `QT-${isoDate().slice(0, 4)}-`);
       const res = await execute(
-        `INSERT INTO quotations (quote_number, customer_id, bike_id, quote_date, valid_until, discount, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [quoteNumber, customerId, bikeId, isoDate(), isoDate(validDays), discount, notes],
+        `INSERT INTO quotations (quote_number, customer_id, bike_id, guest_name, guest_phone, guest_plate, guest_model,
+                                 quote_date, valid_until, discount, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [quoteNumber, q.customerId, q.bikeId, q.name || null, q.phone || null, q.plate || null, q.model || null, isoDate(), isoDate(q.validDays), q.discount, q.notes],
         conn,
       );
       await insertItems(conn, 'quotation_items', 'quotation_id', res.insertId, items);
-      await logActivity(conn, 'Quotations', `Generated Quotation ${quoteNumber} (${formatLKR(subtotal - discount)}) for ${owner.name}`);
+      await logActivity(conn, 'Quotations', `Generated Quotation ${quoteNumber} (${formatLKR(subtotal - q.discount)}) for ${q.forWhom}`);
       return `Quotation ${quoteNumber} created`;
     });
   });
 }
 
-export async function convertQuotationToJob(quotationId: number, mechanicId: number) {
+/** Edit a pending quotation: details, items, discount, validity (counted from the original quote date) and notes. */
+export async function updateQuotation(quotationId: number, input: QuotationInput) {
   return runAction(async () => {
     const qid = id(quotationId, 'Quotation');
-    const mid = id(mechanicId, 'Mechanic');
+    const q = await prepareQuotation(input);
     return withTransaction(async (conn) => {
-      const [q] = await query<{ id: number; num: string; customerId: number; bikeId: number; notes: string | null; status: string; mileage: number }>(
+      const [cur] = await query<{ num: string; status: string }>(
+        'SELECT quote_number AS num, status FROM quotations WHERE id = ? FOR UPDATE',
+        [qid],
+        conn,
+      );
+      if (!cur) throw new UserError('Quotation not found.');
+      if (cur.status !== 'Pending') throw new UserError(`${cur.num} is already ${cur.status.toLowerCase()} and can no longer be edited.`);
+      const items = await sanitizeItems(input.items, conn);
+      const subtotal = calcItemsSubtotal(items);
+      if (q.discount > subtotal) throw new UserError('Discount cannot exceed the subtotal.');
+      await execute(
+        `UPDATE quotations SET customer_id = ?, bike_id = ?, guest_name = ?, guest_phone = ?, guest_plate = ?, guest_model = ?,
+                valid_until = DATE_ADD(quote_date, INTERVAL ? DAY), discount = ?, notes = ?
+         WHERE id = ?`,
+        [q.customerId, q.bikeId, q.name || null, q.phone || null, q.plate || null, q.model || null, q.validDays, q.discount, q.notes, qid],
+        conn,
+      );
+      await execute('DELETE FROM quotation_items WHERE quotation_id = ?', [qid], conn);
+      await insertItems(conn, 'quotation_items', 'quotation_id', qid, items);
+      await logActivity(conn, 'Quotations', `Edited Quotation ${cur.num} (${formatLKR(subtotal - q.discount)}) for ${q.forWhom}`);
+      return `Quotation ${cur.num} updated`;
+    });
+  });
+}
+
+/** Bike/customer details for converting a quotation that isn't linked to a registered bike yet. */
+export interface ConvertBikeInput {
+  plate: string;
+  model?: string;
+  year?: string;
+  chassisNo?: string;
+  engineNo?: string;
+  mileage?: number | string;
+  name?: string;
+  phone?: string;
+  nic?: string;
+  address?: string;
+}
+
+export async function convertQuotationToJob(quotationId: number, mechanicId?: number, bikeInput?: ConvertBikeInput) {
+  return runAction(async () => {
+    const qid = id(quotationId, 'Quotation');
+    const mid = mechanicId ? id(mechanicId, 'Mechanic') : null;
+    return withTransaction(async (conn) => {
+      const [q] = await query<{ id: number; num: string; customerId: number | null; bikeId: number | null; notes: string | null; status: string; mileage: number | null }>(
         `SELECT q.id, q.quote_number AS num, q.customer_id AS customerId, q.bike_id AS bikeId, q.notes, q.status,
                 b.current_mileage AS mileage
-         FROM quotations q JOIN bikes b ON b.id = q.bike_id WHERE q.id = ? FOR UPDATE`,
+         FROM quotations q LEFT JOIN bikes b ON b.id = q.bike_id WHERE q.id = ? FOR UPDATE`,
         [qid],
         conn,
       );
       if (!q) throw new UserError('Quotation not found.');
       if (q.status !== 'Pending') throw new UserError(`${q.num} is already ${q.status.toLowerCase()}.`);
 
+      // Not linked to a registered bike yet: use the registered bike with that plate, or register the bike (and owner) now.
+      if (!q.bikeId) {
+        const bike = cleanBike(
+          {
+            plateNumber: bikeInput?.plate ?? '',
+            makeModel: bikeInput?.model ?? '',
+            year: bikeInput?.year,
+            chassisNo: bikeInput?.chassisNo,
+            engineNo: bikeInput?.engineNo,
+            mileage: bikeInput?.mileage ?? 0,
+          },
+          { quick: true },
+        );
+        const [existing] = await query<{ id: number; customerId: number; mileage: number }>(
+          `SELECT id, customer_id AS customerId, current_mileage AS mileage FROM bikes WHERE ${PLATE_KEY_SQL} = ? LIMIT 1`,
+          [plateKey(bike.plateNumber)],
+          conn,
+        );
+        if (existing) {
+          q.bikeId = existing.id;
+          q.customerId = existing.customerId;
+          q.mileage = existing.mileage;
+        } else {
+          if (!q.customerId) {
+            const cust = cleanCustomer(
+              { name: bikeInput?.name ?? '', phone: bikeInput?.phone ?? '', nic: bikeInput?.nic, address: bikeInput?.address },
+              { quick: true },
+            );
+            const code = await nextDocNumber(conn, 'customers', 'customer_code', 'CUST-', 4, 1001);
+            const custRes = await execute(
+              'INSERT INTO customers (customer_code, full_name, phone, nic_number, address) VALUES (?, ?, ?, ?, ?)',
+              [code, cust.name || `Owner of ${bike.plateNumber}`, cust.phone, cust.nic, cust.address],
+              conn,
+            );
+            q.customerId = custRes.insertId;
+            await logActivity(conn, 'Customers', `Registered customer ${cust.name || bike.plateNumber} (${code}) from Quotation ${q.num}`);
+          }
+          const bikeRes = await execute(
+            `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, current_mileage)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [q.customerId, bike.plateNumber, bike.makeModel, bike.chassisNo, bike.engineNo, bike.year, bike.mileage],
+            conn,
+          );
+          q.bikeId = bikeRes.insertId;
+          q.mileage = bike.mileage;
+          await logActivity(conn, 'Customers', `Registered motorcycle ${bike.plateNumber} from Quotation ${q.num}`);
+        }
+        await execute('UPDATE quotations SET customer_id = ?, bike_id = ? WHERE id = ?', [q.customerId, q.bikeId, q.id], conn);
+      }
+
       const jobNumber = await nextDocNumber(conn, 'job_cards', 'job_number', `JOB-${isoDate().slice(0, 4)}-`);
       const res = await execute(
         `INSERT INTO job_cards (job_number, customer_id, bike_id, mechanic_id, quotation_id, reported_issues, odometer_in)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [jobNumber, q.customerId, q.bikeId, mid, q.id, `Converted from Quotation ${q.num}: ${q.notes ?? ''}`.trim(), q.mileage],
+        [jobNumber, q.customerId, q.bikeId, mid, q.id, `Converted from Quotation ${q.num}: ${q.notes ?? ''}`.trim(), q.mileage ?? 0],
         conn,
       );
       await execute(

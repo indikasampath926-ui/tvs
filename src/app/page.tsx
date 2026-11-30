@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Clock, PackageOpen, TrendingUp, TriangleAlert, Wrench } from 'lucide-react';
 import { getDashboardTotals, getJobCards, getNavCounts, getParts } from '@/lib/data';
-import { calcItemsSubtotal, formatLKR } from '@/lib/format';
+import { formatLKR } from '@/lib/format';
 import { JobStatusBadge, Plate, cardCls, theadRowCls } from '@/components/ui';
 
 export default async function DashboardPage() {
@@ -66,14 +66,13 @@ export default async function DashboardPage() {
                 <th className="px-4 py-3">Job ID</th>
                 <th className="px-4 py-3">Bike & Owner</th>
                 <th className="px-4 py-3">Mechanic</th>
-                <th className="px-4 py-3">Est. Total</th>
                 <th className="px-4 py-3">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {activeJobs.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-xs text-slate-400">
+                  <td colSpan={4} className="py-8 text-center text-xs text-slate-400">
                     No active job cards on the floor.
                   </td>
                 </tr>
@@ -89,7 +88,6 @@ export default async function DashboardPage() {
                     <div className="mt-0.5 text-xs text-slate-500">{job.customerName}</div>
                   </td>
                   <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-700">{job.mechanicName ?? 'Unassigned'}</td>
-                  <td className="px-4 py-3 font-medium whitespace-nowrap text-slate-900">{formatLKR(calcItemsSubtotal(job.items))}</td>
                   <td className="px-4 py-3">
                     <JobStatusBadge status={job.status} />
                   </td>

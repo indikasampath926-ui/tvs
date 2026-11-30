@@ -1,44 +1,13 @@
 'use server';
 
 import { execute, logActivity, nextDocNumber, pool, query, withTransaction } from '@/lib/db';
-import { UserError, id, num, runAction, text } from '@/lib/action-utils';
+import { UserError, id, runAction, text } from '@/lib/action-utils';
+import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
 import { CURRENT_USER } from '@/lib/config';
-
-export interface BikeInput {
-  plateNumber: string;
-  makeModel: string;
-  mileage: number | string;
-  chassisNo?: string;
-  engineNo?: string;
-  year?: string;
-}
-
-export interface CustomerInput {
-  name: string;
-  phone: string;
-  nic?: string;
-  address?: string;
-}
-
-function cleanBike(b: BikeInput) {
-  return {
-    plateNumber: text(b.plateNumber, 'Registration plate', { required: true, max: 25 }).toUpperCase(),
-    makeModel: text(b.makeModel, 'Make & model', { required: true, max: 100 }),
-    mileage: num(b.mileage || 0, 'Odometer', { min: 0, int: true }),
-    chassisNo: text(b.chassisNo, 'Chassis number', { max: 50 }).toUpperCase() || null,
-    engineNo: text(b.engineNo, 'Engine number', { max: 50 }).toUpperCase() || null,
-    year: text(b.year, 'Year', { max: 4 }) || null,
-  };
-}
 
 export async function registerCustomer(customer: CustomerInput, bike: BikeInput) {
   return runAction(async () => {
-    const c = {
-      name: text(customer.name, 'Full name', { required: true, max: 120 }),
-      phone: text(customer.phone, 'Mobile number', { required: true, max: 20 }),
-      nic: text(customer.nic, 'NIC', { max: 20 }) || null,
-      address: text(customer.address, 'Address', { max: 255 }) || null,
-    };
+    const c = cleanCustomer(customer);
     const b = cleanBike(bike);
 
     return withTransaction(async (conn) => {

@@ -76,7 +76,7 @@ function InvoiceForm({ onClose, onCreated, job, customers, bikes, parts }: Omit<
         onChange={(customerId, bikeId) => setSel({ customerId, bikeId })}
       />
 
-      <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices />
+      <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems />
       {job && <p className="-mt-2 text-[11px] text-slate-500">Changes to items here are also saved to {job.jobNumber}.</p>}
 
       <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr]">
