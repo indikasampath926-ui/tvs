@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { createInvoice } from '@/actions/billing';
-import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
+import { calcItemsSubtotal, formatLKR } from '@/lib/format';
 import type { Bike, Customer, JobCard, LineItem, Part, PaymentLine } from '@/lib/types';
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
 import { LineItemsEditor } from './LineItemsEditor';
-import { PaymentLines, sumPayments } from './PaymentLines';
+import { PaymentGrid, sumPayments } from './PaymentLines';
 import { Modal, ModalFooter, inputCls, labelCls, useAction } from './ui';
 
 /** POS invoice (free items) or invoice for a job card (items locked to the job). */
@@ -34,16 +34,16 @@ function InvoiceForm({ onClose, onCreated, job, customers, bikes, parts }: Omit<
   const [sel, setSel] = useState(() => defaultSelection(bikes, customers, job?.customerId, job?.bikeId));
   const [items, setItems] = useState<LineItem[]>(job ? job.items : []);
   const [discount, setDiscount] = useState(job?.suggestedDiscount ?? 0);
-  // Until the cashier edits the payments, a single Cash line follows the net total.
-  const [paymentLines, setPaymentLines] = useState<PaymentLine[] | null>(null);
-  const [dueDate, setDueDate] = useState(isoDate(14));
+  // Every amount box (Cash, Card, Bank Transfer, Credit) starts empty; the cashier splits the total across them.
+  const [paymentLines, setPaymentLines] = useState<PaymentLine[]>([]);
+  const [credit, setCredit] = useState(0);
   const { pending, run } = useAction();
 
   const subtotal = calcItemsSubtotal(items);
   const net = Math.max(0, subtotal - discount);
-  const payments = paymentLines ?? [{ method: 'Cash', amount: net }];
+  const payments = paymentLines;
   const paid = sumPayments(payments);
-  const balance = Math.round((net - paid) * 100) / 100;
+  const allocated = Math.round((paid + credit) * 100) / 100 === Math.round(net * 100) / 100;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,7 +56,6 @@ function InvoiceForm({ onClose, onCreated, job, customers, bikes, parts }: Omit<
           items,
           discount,
           payments: payments.filter((p) => p.amount > 0),
-          dueDate,
         }),
       () => {
         onClose();
@@ -88,32 +87,16 @@ function InvoiceForm({ onClose, onCreated, job, customers, bikes, parts }: Omit<
           <p className="text-lg font-bold text-slate-900">{formatLKR(net)}</p>
         </div>
         <div>
-          <label className={labelCls}>Payment Methods</label>
-          <PaymentLines due={net} lines={payments} onChange={setPaymentLines} />
+          <label className={labelCls}>Payment</label>
+          <PaymentGrid due={net} lines={payments} onChange={setPaymentLines} credit={credit} onCreditChange={setCredit} />
         </div>
       </div>
-
-      {balance > 0 && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-amber-800">Credit Due Date *</label>
-            <input required type="date" min={isoDate()} value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={`${inputCls} border-amber-300 bg-amber-50/40`} />
-          </div>
-          <div className="flex items-end">
-            <p className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-              Credit balance: {formatLKR(balance)}
-            </p>
-          </div>
-        </div>
-      )}
-
-      <p className="text-xs text-slate-500">Billed spare parts are deducted from inventory automatically.</p>
 
       <ModalFooter
         onCancel={onClose}
         submitLabel="Confirm & Issue Invoice"
         pending={pending}
-        disabled={items.length === 0 || !sel.bikeId || balance < 0}
+        disabled={items.length === 0 || !sel.bikeId || !allocated}
         variant="success"
       />
     </form>

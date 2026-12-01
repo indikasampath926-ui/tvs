@@ -1,0 +1,9 @@
+'use server';
+
+import { getStaff } from '@/lib/data';
+
+/** Active staff from Staff & Payroll — the names offered in the labour pickers (invoices, quotations, job cards). */
+export async function listLaborStaff(): Promise<{ id: number; name: string; role: string }[]> {
+  const staff = await getStaff();
+  return staff.map(({ id, name, role }) => ({ id, name, role }));
+}

@@ -3,7 +3,7 @@
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, id, monthStr, num, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
-import { calcNetSalary } from '@/lib/payroll';
+import { LABOR_EARNINGS_SQL, calcNetSalary } from '@/lib/payroll';
 
 export interface StaffInput {
   name: string;
@@ -84,14 +84,16 @@ export async function markSalaryPaid(staffId: number, month: string) {
         overtimeHours: number | null;
         commissionBonus: number | null;
         advances: number | null;
+        laborEarnings: number;
         isPaid: number | null;
       }>(
         `SELECT s.full_name AS name, s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate,
                 p.overtime_hours AS overtimeHours, p.commission_bonus AS commissionBonus,
-                p.advances_deducted AS advances, p.is_paid AS isPaid
+                p.advances_deducted AS advances, p.is_paid AS isPaid,
+                ${LABOR_EARNINGS_SQL} AS laborEarnings
          FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
          WHERE s.id = ? FOR UPDATE`,
-        [m, id(staffId, 'Staff member')],
+        [m, m, m, id(staffId, 'Staff member')],
         conn,
       );
       if (!row) throw new UserError('Staff member not found.');
@@ -102,6 +104,7 @@ export async function markSalaryPaid(staffId: number, month: string) {
         overtimeRate: row.overtimeRate,
         overtimeHours: row.overtimeHours ?? 0,
         commissionBonus: row.commissionBonus ?? 0,
+        laborEarnings: Number(row.laborEarnings) || 0,
         advances: row.advances ?? 0,
       });
       await execute(

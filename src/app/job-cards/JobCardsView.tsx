@@ -8,9 +8,10 @@ import { InvoiceModal } from '@/components/InvoiceModal';
 import { InvoicePrintModal } from '@/components/InvoicePrint';
 import { NewJobModal } from '@/components/NewJobModal';
 import { PartPicker } from '@/components/PartPicker';
+import { useLaborStaff } from '@/components/useLaborStaff';
 import { Badge, EmptyRow, Modal, Plate, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatDateTime, formatLKR, lineTotal } from '@/lib/format';
-import { JOB_STATUSES, type Bike, type Customer, type Invoice, type JobCard, type JobStatus, type Part, type Staff } from '@/lib/types';
+import { JOB_STATUSES, type Bike, type Customer, type Invoice, type JobCard, type JobStatus, type Part, type ServiceCategory, type Staff } from '@/lib/types';
 
 type Props = {
   jobs: JobCard[];
@@ -19,6 +20,7 @@ type Props = {
   staff: Staff[];
   parts: Part[];
   invoices: Invoice[];
+  serviceCategories: ServiceCategory[];
   newJob: { customerId?: number; bikeId?: number } | null;
 };
 
@@ -30,7 +32,7 @@ const STATUS_SELECT_CLS: Record<JobStatus, string> = {
   Completed: 'bg-slate-100 text-slate-500 border-slate-200',
 };
 
-export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, newJob }: Props) {
+export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, serviceCategories, newJob }: Props) {
   const router = useRouter();
   const [filter, setFilter] = useState<'All' | JobStatus>('All');
   const [q, setQ] = useState('');
@@ -203,6 +205,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, n
         customers={customers}
         bikes={bikes}
         staff={staff}
+        serviceCategories={serviceCategories}
         initialCustomerId={newJob?.customerId}
         initialBikeId={newJob?.bikeId}
       />
@@ -355,6 +358,7 @@ function JobDetails({
 function AddItemsForm({ job, parts, onDone }: { job: JobCard; parts: Part[]; onDone: () => void }) {
   const { pending, run } = useAction();
   const [partId, setPartId] = useState<number | null>(null);
+  const laborStaff = useLaborStaff();
   return (
     <div className="space-y-5 p-6">
       <form
@@ -385,15 +389,25 @@ function AddItemsForm({ job, parts, onDone }: { job: JobCard; parts: Part[]; onD
         onSubmit={(e) => {
           e.preventDefault();
           const f = formToObject(e.currentTarget);
-          run(() => addLaborToJob(job.id, f.laborName, f.laborPrice), onDone);
+          run(() => addLaborToJob(job.id, Number(f.staffId), f.laborPrice), onDone);
         }}
         className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4"
       >
         <h4 className="text-xs font-semibold tracking-wider text-emerald-700 uppercase">Option B: Mechanic Labor / Service Charge</h4>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="sm:col-span-2">
-            <label className={labelCls}>Labor Description</label>
-            <input required name="laborName" placeholder="e.g. Front Fork Oil Seal Replacement" className={inputCls} />
+            <label className={labelCls}>Mechanic *</label>
+            {/* Staff & Payroll — the charge is added to this person's payroll once the job is invoiced. */}
+            <select required name="staffId" defaultValue="" className={inputCls}>
+              <option value="" disabled>
+                Select mechanic
+              </option>
+              {laborStaff.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.role})
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label className={labelCls}>Charge (LKR)</label>

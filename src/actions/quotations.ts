@@ -195,8 +195,8 @@ export async function convertQuotationToJob(quotationId: number, mechanicId?: nu
         conn,
       );
       await execute(
-        `INSERT INTO job_card_items (job_card_id, item_type, part_id, description, quantity, unit_price, discount)
-         SELECT ?, item_type, part_id, description, quantity, unit_price, discount FROM quotation_items WHERE quotation_id = ? ORDER BY id`,
+        `INSERT INTO job_card_items (job_card_id, item_type, part_id, staff_id, description, quantity, unit_price, discount)
+         SELECT ?, item_type, part_id, staff_id, description, quantity, unit_price, discount FROM quotation_items WHERE quotation_id = ? ORDER BY id`,
         [res.insertId, q.id],
         conn,
       );

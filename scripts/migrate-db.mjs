@@ -71,6 +71,14 @@ const MIGRATIONS = [
     needed: (col) => col && col.nullable === 'NO',
     sql: `ALTER TABLE quotations MODIFY customer_id INT NULL`,
   },
+  // Labour lines record which staff member did the work, so it can be added to their payroll.
+  ...['job_card_items', 'quotation_items', 'invoice_items'].map((table) => ({
+    name: `${table}.staff_id`,
+    table,
+    column: 'staff_id',
+    needed: (col) => !col,
+    sql: `ALTER TABLE ${table} ADD COLUMN staff_id INT NULL AFTER part_id`,
+  })),
   // Details typed on the quotation form (kept even when linked to a registered customer/bike).
   ...[
     ['guest_name', 'VARCHAR(120) NULL AFTER bike_id'],
@@ -101,6 +109,19 @@ const NEW_TABLES = {
     created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
   ) ENGINE=InnoDB`,
+  // Settings → Service Categories: quick picks for a job card's description.
+  service_categories: `CREATE TABLE IF NOT EXISTS service_categories (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    name       VARCHAR(100) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
+};
+
+/** Starter rows inserted once, right after the table is first created. */
+const NEW_TABLE_SEEDS = {
+  service_categories: `INSERT INTO service_categories (name) VALUES
+    ('Full Service'), ('Oil Change'), ('Brake Service'), ('Chain & Sprocket'), ('Tyre / Tube Repair'),
+    ('Electrical / Wiring'), ('Battery Check'), ('Carburetor / Injector Cleaning'), ('Engine Repair'), ('Clutch Adjustment')`,
 };
 
 const conn = await mysql.createConnection({ host: DB_HOST, port: Number(DB_PORT), user: DB_USER, password: DB_PASSWORD,
@@ -113,6 +134,10 @@ try {
     } else {
       await conn.query(sql);
       console.log(`✔ Created table ${table}`);
+      if (NEW_TABLE_SEEDS[table]) {
+        await conn.query(NEW_TABLE_SEEDS[table]);
+        console.log(`✔ Added starter rows to ${table}`);
+      }
     }
   }
   for (const m of MIGRATIONS) {

@@ -120,3 +120,79 @@ export function PaymentLines({
     </div>
   );
 }
+
+/**
+ * Every payment method at once — Cash, Card, Bank Transfer and Credit (pay later) — each with its own amount box,
+ * all starting empty. The cashier splits the net total across them; Credit is the part the customer pays later.
+ * Without `onCreditChange` (paying off an existing credit bill) there is no Credit row and paying part of it is fine.
+ */
+export function PaymentGrid({
+  due,
+  lines,
+  onChange,
+  credit,
+  onCreditChange,
+}: {
+  due: number;
+  lines: PaymentLine[];
+  onChange: (lines: PaymentLine[]) => void;
+  credit?: number;
+  onCreditChange?: (amount: number) => void;
+}) {
+  const withCredit = !!onCreditChange;
+  credit = credit ?? 0;
+  const amountOf = (m: SettlementMethod) => lines.filter((l) => l.method === m).reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  const paid = sumPayments(lines);
+  const remaining = Math.round((due - paid - credit) * 100) / 100;
+
+  /** Rebuild the lines from one amount per method (zero amounts dropped). */
+  const setAmount = (method: SettlementMethod, amount: number) =>
+    onChange(SETTLEMENT_METHODS.map((m) => ({ method: m, amount: m === method ? amount : amountOf(m) })).filter((l) => l.amount > 0));
+
+  const row = (key: string, label: React.ReactNode, amount: number, set: (v: number) => void, credit = false) => (
+    <div key={key} className="flex items-center gap-2">
+      <span className={`w-40 shrink-0 text-sm font-medium ${credit ? 'text-amber-800' : 'text-slate-700'}`}>{label}</span>
+      <div className="relative min-w-0 flex-1">
+        <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400">Rs.</span>
+        <input
+          type="number"
+          min={0}
+          step="0.01"
+          value={amount === 0 ? '' : amount}
+          placeholder="0.00"
+          onChange={(e) => set(Math.max(0, Number(e.target.value) || 0))}
+          className={`${small} w-full pl-9 text-right font-semibold ${credit && amount > 0 ? 'border-amber-300 bg-amber-50 text-amber-800' : ''}`}
+        />
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-2">
+      {SETTLEMENT_METHODS.map((m) => row(m, LABELS[m], amountOf(m), (v) => setAmount(m, v)))}
+      {onCreditChange && row('credit', 'Credit (pay later)', credit, onCreditChange, true)}
+
+      <div className="flex flex-wrap justify-end gap-3 pt-1 text-xs">
+        <span>
+          <span className="text-slate-500">Paid now: </span>
+          <strong className="text-emerald-700">{formatLKR(paid)}</strong>
+        </span>
+        {credit > 0 && (
+          <span>
+            <span className="text-slate-500">On credit: </span>
+            <strong className="text-amber-700">{formatLKR(credit)}</strong>
+          </span>
+        )}
+        {remaining > 0 && !withCredit ? (
+          <span className="font-semibold text-amber-700">Still on credit: {formatLKR(remaining)}</span>
+        ) : remaining > 0 ? (
+          <span className="font-semibold text-rose-600">Not allocated: {formatLKR(remaining)}</span>
+        ) : remaining < 0 ? (
+          <span className="font-semibold text-rose-600">Over by {formatLKR(-remaining)}</span>
+        ) : (
+          <span className="font-semibold text-emerald-700">{withCredit ? 'Balanced ✓' : 'Fully paid ✓'}</span>
+        )}
+      </div>
+    </div>
+  );
+}

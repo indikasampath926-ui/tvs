@@ -66,12 +66,12 @@ export async function createInvoice(input: InvoiceInput) {
           // Items edited on the invoice form: save them to the job card too, so both stay identical.
           items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
           const current = await query<LineItem>(
-            `SELECT item_type AS type, part_id AS partId, description AS name, quantity AS qty, unit_price AS unitPrice, discount
+            `SELECT item_type AS type, part_id AS partId, staff_id AS staffId, description AS name, quantity AS qty, unit_price AS unitPrice, discount
              FROM job_card_items WHERE job_card_id = ? ORDER BY id`,
             [jobCardId],
             conn,
           );
-          const key = (list: LineItem[]) => JSON.stringify(list.map((i) => [i.type, i.partId, i.name, i.qty, Number(i.unitPrice), Number(i.discount) || 0]));
+          const key = (list: LineItem[]) => JSON.stringify(list.map((i) => [i.type, i.partId, i.staffId ?? null, i.name, i.qty, Number(i.unitPrice), Number(i.discount) || 0]));
           if (key(current) !== key(items)) {
             await execute('DELETE FROM job_card_items WHERE job_card_id = ?', [jobCardId], conn);
             await insertItems(conn, 'job_card_items', 'job_card_id', jobCardId, items);
@@ -79,7 +79,7 @@ export async function createInvoice(input: InvoiceInput) {
           }
         } else {
           items = await query<LineItem>(
-            `SELECT item_type AS type, part_id AS partId, description AS name, quantity AS qty, unit_price AS unitPrice, discount
+            `SELECT item_type AS type, part_id AS partId, staff_id AS staffId, description AS name, quantity AS qty, unit_price AS unitPrice, discount
              FROM job_card_items WHERE job_card_id = ? ORDER BY id`,
             [jobCardId],
             conn,

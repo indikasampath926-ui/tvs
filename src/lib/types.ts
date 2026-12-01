@@ -76,6 +76,8 @@ export interface LineItem {
   id?: number;
   type: 'part' | 'labor';
   partId: number | null;
+  /** Labour lines: the staff member (Staff & Payroll) credited with this amount in payroll. */
+  staffId?: number | null;
   name: string;
   qty: number;
   unitPrice: number;
@@ -104,6 +106,12 @@ export interface Bike {
   engineNo: string | null;
   year: string | null;
   mileage: number;
+}
+
+/** Settings → Service Categories: quick picks for a job card description. */
+export interface ServiceCategory {
+  id: number;
+  name: string;
 }
 
 export interface Staff {
@@ -209,6 +217,8 @@ export interface PayrollRow {
   workingDays: number;
   overtimeHours: number;
   commissionBonus: number;
+  /** Labour charges credited to this staff member on invoices issued in the month. */
+  laborEarnings: number;
   advances: number;
   isPaid: boolean;
   paidAt: string | null;

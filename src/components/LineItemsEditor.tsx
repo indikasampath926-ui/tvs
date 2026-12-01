@@ -5,6 +5,8 @@ import { Trash2 } from 'lucide-react';
 import { calcItemsSubtotal, formatLKR, lineTotal } from '@/lib/format';
 import type { LineItem, Part } from '@/lib/types';
 import { PartPicker } from './PartPicker';
+import { LaborSplit } from './LaborSplit';
+import { useLaborStaff } from './useLaborStaff';
 
 const small = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none';
 
@@ -25,9 +27,10 @@ export function LineItemsEditor({
 }) {
   const [partId, setPartId] = useState<number | null>(null);
   const [partQty, setPartQty] = useState(1);
-  const [laborDesc, setLaborDesc] = useState('');
-  const [laborCost, setLaborCost] = useState('');
+  // Bumped to reset the labour panel when all labour is removed from the table.
+  const [laborKey, setLaborKey] = useState(0);
   const qtyRef = useRef<HTMLInputElement>(null);
+  const laborStaff = useLaborStaff();
 
   // Show stock minus what's already on this form, so the picker's "in stock" drops as parts are added.
   // (The database stock itself is only deducted when the invoice is issued.)
@@ -52,13 +55,10 @@ export function LineItemsEditor({
     setPartQty(1);
   };
 
-  const addLabor = () => {
-    const cost = Number(laborCost);
-    if (!laborDesc.trim() || !(cost >= 0) || laborCost === '') return;
-    onChange([...items, { type: 'labor', partId: null, name: laborDesc.trim(), qty: 1, unitPrice: cost }]);
-    setLaborDesc('');
-    setLaborCost('');
-  };
+  const laborLines = items.filter((i) => i.type === 'labor');
+  const laborGross = laborLines.reduce((s, i) => s + i.qty * i.unitPrice, 0);
+  const laborDiscount = laborLines.reduce((s, i) => s + (Number(i.discount) || 0), 0);
+  const laborTotal = calcItemsSubtotal(laborLines);
 
   // Keep each line's discount within its (possibly changed) qty × price.
   const update = (idx: number, patch: Partial<LineItem>) =>
@@ -103,27 +103,13 @@ export function LineItemsEditor({
             + Add Part
           </button>
         </div>
-        <div className="flex flex-wrap gap-2 sm:flex-nowrap">
-          <input
-            value={laborDesc}
-            onChange={(e) => setLaborDesc(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addLabor())}
-            placeholder="Labor / service description…"
-            className={`${small} min-w-0 flex-1`}
-          />
-          <input
-            type="number"
-            min={0}
-            value={laborCost}
-            onChange={(e) => setLaborCost(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addLabor())}
-            placeholder="LKR"
-            className={`${small} w-24`}
-          />
-          <button type="button" onClick={addLabor} className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700">
-            + Add Labor
-          </button>
-        </div>
+        {/* One total labour charge, divided between mechanics by % (each share goes to their payroll). */}
+        <LaborSplit
+          key={laborKey}
+          laborLines={laborLines}
+          staff={laborStaff}
+          onChange={(lines) => onChange([...items.filter((i) => i.type !== 'labor'), ...lines])}
+        />
       </div>
 
       <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -146,10 +132,11 @@ export function LineItemsEditor({
                 </td>
               </tr>
             )}
-            {items.map((item, i) => (
+            {items.map((item, i) =>
+              item.type === 'labor' ? null : (
               <tr key={i}>
                 <td className="px-3 py-2 text-slate-800">
-                  <span className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full ${item.type === 'part' ? 'bg-blue-500' : 'bg-emerald-500'}`} />
+                  <span className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-blue-500`} />
                   {item.name}
                 </td>
                 <td className="px-3 py-1.5">
@@ -162,7 +149,7 @@ export function LineItemsEditor({
                   />
                 </td>
                 <td className="px-3 py-1.5 text-right">
-                  {editablePrices || item.type === 'labor' ? (
+                  {editablePrices ? (
                     <input
                       type="number"
                       min={0}
@@ -196,7 +183,35 @@ export function LineItemsEditor({
                   </button>
                 </td>
               </tr>
-            ))}
+              ),
+            )}
+
+            {/* All labour as one line (as on the bill); each mechanic's share is kept separately for payroll. */}
+            {laborLines.length > 0 && (
+              <tr className="bg-emerald-50/40">
+                <td className="px-3 py-2 text-slate-800">
+                  <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  Labour Charges
+                </td>
+                <td className="px-3 py-2 text-slate-400">1</td>
+                <td className="px-3 py-2 text-right text-slate-500">{formatLKR(laborGross)}</td>
+                <td className="px-3 py-2 text-right text-rose-600">{laborDiscount ? `- ${formatLKR(laborDiscount)}` : ''}</td>
+                <td className="px-3 py-2 text-right font-semibold whitespace-nowrap text-emerald-700">{formatLKR(laborTotal)}</td>
+                <td className="px-2 py-2 text-right">
+                  <button
+                    type="button"
+                    title="Remove all labour"
+                    onClick={() => {
+                      onChange(items.filter((it) => it.type !== 'labor'));
+                      setLaborKey((k) => k + 1);
+                    }}
+                    className="text-rose-500 hover:text-rose-700"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+              </tr>
+            )}
           </tbody>
           {items.length > 0 && (
             <tfoot className="border-t border-slate-200 bg-slate-50">

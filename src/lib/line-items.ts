@@ -29,6 +29,15 @@ export async function sanitizeItems(
     : [];
   const partMap = new Map(parts.map((p) => [p.id, p]));
 
+  // Labour lines may name a staff member; only existing staff are kept (for payroll).
+  const staffIds = raw
+    .filter((r) => r && r.type === 'labor' && r.staffId)
+    .map((r) => Number(r.staffId))
+    .filter(Number.isInteger);
+  const staffSet = new Set(
+    staffIds.length ? (await query<{ id: number }>('SELECT id FROM staff WHERE id IN (?)', [staffIds], db)).map((s) => s.id) : [],
+  );
+
   return raw.map((r): LineItem => {
     const qty = num(r?.qty, 'Quantity', { min: 1, max: 9999, int: true });
     if (r?.type === 'part') {
@@ -40,7 +49,8 @@ export async function sanitizeItems(
     if (r?.type === 'labor') {
       const name = text(r.name, 'Labor description', { required: true, max: 150 });
       const unitPrice = num(r.unitPrice, 'Labor charge', { min: 0 });
-      return { type: 'labor', partId: null, name, qty, unitPrice, discount: lineDiscount(r, qty, unitPrice, name) };
+      const staffId = staffSet.has(Number(r.staffId)) ? Number(r.staffId) : null;
+      return { type: 'labor', partId: null, staffId, name, qty, unitPrice, discount: lineDiscount(r, qty, unitPrice, name) };
     }
     throw new UserError('Invalid line item type.');
   });
@@ -63,8 +73,8 @@ export async function insertItems(
   // Only invoice lines keep a warranty snapshot.
   const withWarranty = table === 'invoice_items';
   await execute(
-    `INSERT INTO ${table} (${fk}, item_type, part_id, description, quantity, unit_price, discount${withWarranty ? ', warranty' : ''}) VALUES ?`,
-    [items.map((i) => [parentId, i.type, i.partId, i.name, i.qty, i.unitPrice, i.discount ?? 0, ...(withWarranty ? [i.warranty ?? null] : [])])],
+    `INSERT INTO ${table} (${fk}, item_type, part_id, staff_id, description, quantity, unit_price, discount${withWarranty ? ', warranty' : ''}) VALUES ?`,
+    [items.map((i) => [parentId, i.type, i.partId, i.staffId ?? null, i.name, i.qty, i.unitPrice, i.discount ?? 0, ...(withWarranty ? [i.warranty ?? null] : [])])],
     conn,
   );
 }

@@ -164,14 +164,18 @@ export async function addPartToJob(jobId: number, partId: number, qty: number | 
   });
 }
 
-export async function addLaborToJob(jobId: number, name: string, price: number | string) {
+/** Labour done by a staff member (credited to their payroll when invoiced). */
+export async function addLaborToJob(jobId: number, staffId: number, price: number | string) {
   return runAction(async () => {
     const job = await assertEditable(id(jobId, 'Job card'));
-    const desc = text(name, 'Labor description', { required: true, max: 150 });
+    const sid = id(staffId, 'Mechanic');
+    const [staff] = await query<{ name: string }>('SELECT full_name AS name FROM staff WHERE id = ?', [sid]);
+    if (!staff) throw new UserError('Selected mechanic not found.');
+    const desc = staff.name;
     const amount = num(price, 'Labor charge', { min: 0 });
     await execute(
-      `INSERT INTO job_card_items (job_card_id, item_type, description, quantity, unit_price) VALUES (?, 'labor', ?, 1, ?)`,
-      [job.id, desc, amount],
+      `INSERT INTO job_card_items (job_card_id, item_type, staff_id, description, quantity, unit_price) VALUES (?, 'labor', ?, ?, 1, ?)`,
+      [job.id, sid, desc, amount],
     );
     await logActivity(undefined, 'Job Cards', `Added labor "${desc}" to ${job.jobNumber}`);
     return `Added labor charge to ${job.jobNumber}`;

@@ -52,6 +52,7 @@ export function PayrollView({ month, rows }: { month: string; rows: PayrollRow[]
                 <th className="px-4 py-3">Staff Member</th>
                 <th className="px-4 py-3">Base Salary</th>
                 <th className="px-4 py-3">OT Pay</th>
+                <th className="px-4 py-3">Labour Earned</th>
                 <th className="px-4 py-3">Job Bonus</th>
                 <th className="px-4 py-3">Advances</th>
                 <th className="px-4 py-3">Net Payable</th>
@@ -60,7 +61,7 @@ export function PayrollView({ month, rows }: { month: string; rows: PayrollRow[]
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {rows.length === 0 && <EmptyRow colSpan={8}>No staff members yet.</EmptyRow>}
+              {rows.length === 0 && <EmptyRow colSpan={9}>No staff members yet.</EmptyRow>}
               {rows.map((s) => {
                 const { otPay, net } = calcNetSalary(s);
                 return (
@@ -74,6 +75,9 @@ export function PayrollView({ month, rows }: { month: string; rows: PayrollRow[]
                     <td className="px-4 py-3.5 whitespace-nowrap text-slate-700">{formatLKR(s.baseSalary)}</td>
                     <td className="px-4 py-3.5 text-xs whitespace-nowrap text-slate-600">
                       {formatLKR(otPay)} <span className="text-slate-400">({s.overtimeHours}h)</span>
+                    </td>
+                    <td className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700" title="Labour charges credited on invoices issued this month">
+                      + {formatLKR(s.laborEarnings)}
                     </td>
                     <td className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700">+ {formatLKR(s.commissionBonus)}</td>
                     <td className="px-4 py-3.5 whitespace-nowrap text-rose-600">- {formatLKR(s.advances)}</td>
@@ -171,6 +175,7 @@ function Payslip({ row, month, onClose }: { row: PayrollRow; month: string; onCl
         <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs">
           <TotalRow label={`Basic Monthly Salary (${row.workingDays} working days):`} value={formatLKR(row.baseSalary)} className="" />
           <TotalRow label={`Overtime (${row.overtimeHours} hrs @ ${formatLKR(row.overtimeRate)}/hr):`} value={formatLKR(otPay)} className="" />
+          <TotalRow label="Labour Earned (invoiced jobs this month):" value={`+ ${formatLKR(row.laborEarnings)}`} className="text-emerald-700" />
           <TotalRow label="Job Commissions & Bonus:" value={`+ ${formatLKR(row.commissionBonus)}`} className="text-emerald-700" />
           <TotalRow label="Gross Earnings:" value={formatLKR(gross)} className="border-t border-slate-200 pt-1.5 font-medium" />
           <TotalRow label="Less: Salary Advances:" value={`- ${formatLKR(row.advances)}`} className="text-rose-600" />

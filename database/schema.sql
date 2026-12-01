@@ -2,6 +2,7 @@
 -- WARNING: running this file DROPS and recreates every table.
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS service_categories;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS activity_logs;
 DROP TABLE IF EXISTS payroll_records;
@@ -90,6 +91,7 @@ CREATE TABLE quotation_items (
   quotation_id INT NOT NULL,
   item_type    ENUM('part','labor') NOT NULL,
   part_id      INT NULL,
+  staff_id    INT NULL,                               -- labour line: staff member credited in payroll
   description  VARCHAR(150) NOT NULL,
   quantity     INT NOT NULL DEFAULT 1,
   unit_price   DECIMAL(12,2) NOT NULL,
@@ -121,6 +123,7 @@ CREATE TABLE job_card_items (
   job_card_id INT NOT NULL,
   item_type   ENUM('part','labor') NOT NULL,
   part_id     INT NULL,
+  staff_id    INT NULL,                               -- labour line: staff member credited in payroll
   description VARCHAR(150) NOT NULL,
   quantity    INT NOT NULL DEFAULT 1,
   unit_price  DECIMAL(12,2) NOT NULL,
@@ -155,6 +158,7 @@ CREATE TABLE invoice_items (
   invoice_id  INT NOT NULL,
   item_type   ENUM('part','labor') NOT NULL,
   part_id     INT NULL,
+  staff_id    INT NULL,                               -- labour line: staff member credited in payroll
   description VARCHAR(150) NOT NULL,
   quantity    INT NOT NULL DEFAULT 1,
   unit_price  DECIMAL(12,2) NOT NULL,
@@ -214,3 +218,15 @@ CREATE TABLE users (
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
+
+-- Settings → Service Categories: quick picks that fill a job card's description.
+CREATE TABLE service_categories (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  name       VARCHAR(100) NOT NULL UNIQUE,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Starter categories (part of the structure, so they exist even without demo data).
+INSERT INTO service_categories (name) VALUES
+  ('Full Service'), ('Oil Change'), ('Brake Service'), ('Chain & Sprocket'), ('Tyre / Tube Repair'),
+  ('Electrical / Wiring'), ('Battery Check'), ('Carburetor / Injector Cleaning'), ('Engine Repair'), ('Clutch Adjustment');

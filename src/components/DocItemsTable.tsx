@@ -1,8 +1,22 @@
 import { formatLKR, lineTotal } from '@/lib/format';
 import type { LineItem } from '@/lib/types';
 
+/**
+ * The customer sees each spare part, but all labour as one "Labour Charges" line with the total.
+ * (Each labour line — e.g. per mechanic — is still stored separately on the job card / invoice.)
+ */
+function forCustomer(items: LineItem[]): LineItem[] {
+  const parts = items.filter((i) => i.type !== 'labor');
+  const labor = items.filter((i) => i.type === 'labor');
+  if (labor.length === 0) return parts;
+  const gross = labor.reduce((s, i) => s + i.qty * i.unitPrice, 0);
+  const discount = labor.reduce((s, i) => s + (Number(i.discount) || 0), 0);
+  return [...parts, { type: 'labor', partId: null, name: 'Labour Charges', qty: 1, unitPrice: gross, discount }];
+}
+
 /** Item table used on printable quotations and invoices. */
-export function DocItemsTable({ items }: { items: LineItem[] }) {
+export function DocItemsTable({ items: allItems }: { items: LineItem[] }) {
+  const items = forCustomer(allItems);
   return (
     <table className="w-full border-collapse text-left text-xs">
       <thead>

@@ -5,7 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { createJobCard } from '@/actions/jobs';
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
 import { Modal, ModalFooter, formToObject, inputCls, labelCls, useAction } from './ui';
-import type { Bike, Customer, Staff } from '@/lib/types';
+import type { Bike, Customer, ServiceCategory, Staff } from '@/lib/types';
 
 export function NewJobModal({
   open,
@@ -13,6 +13,7 @@ export function NewJobModal({
   customers,
   bikes,
   staff,
+  serviceCategories,
   initialCustomerId,
   initialBikeId,
 }: {
@@ -21,13 +22,15 @@ export function NewJobModal({
   customers: Customer[];
   bikes: Bike[];
   staff: Staff[];
+  /** Settings → Service Categories; picks are added to the description. */
+  serviceCategories: ServiceCategory[];
   initialCustomerId?: number;
   initialBikeId?: number;
 }) {
   if (!open) return null;
   return (
     <Modal open onClose={onClose} title="Open New Workshop Job Card">
-      <NewJobForm {...{ onClose, customers, bikes, staff, initialCustomerId, initialBikeId }} />
+      <NewJobForm {...{ onClose, customers, bikes, staff, serviceCategories, initialCustomerId, initialBikeId }} />
     </Modal>
   );
 }
@@ -37,6 +40,7 @@ function NewJobForm({
   customers,
   bikes,
   staff,
+  serviceCategories,
   initialCustomerId,
   initialBikeId,
 }: Omit<Parameters<typeof NewJobModal>[0], 'open'>) {
@@ -44,7 +48,17 @@ function NewJobForm({
   const [isNew, setIsNew] = useState(() => bikes.length === 0);
   const [sel, setSel] = useState(() => defaultSelection(bikes, customers, initialCustomerId, initialBikeId));
   const [odometer, setOdometer] = useState(() => bikes.find((b) => b.id === sel.bikeId)?.mileage ?? 0);
+  const [description, setDescription] = useState('');
   const { pending, run } = useAction();
+
+  /** Each picked category goes on its own line of the description (once); the rest stays freely editable. */
+  const addCategory = (name: string) => {
+    if (!name) return;
+    setDescription((d) => {
+      if (d.split('\n').some((l) => l.trim() === name)) return d;
+      return d.trim() ? `${d.replace(/\s+$/, '')}\n${name}` : name;
+    });
+  };
 
   const switchMode = (toNew: boolean) => {
     setIsNew(toNew);
@@ -63,9 +77,8 @@ function NewJobForm({
           newBike: isNew
             ? { plateNumber: f.plateNumber, makeModel: f.makeModel, year: f.year, chassisNo: f.chassisNo, engineNo: f.engineNo }
             : undefined,
-          mechanicId: Number(f.mechanicId),
           odometerIn: odometer,
-          reportedIssues: f.reportedIssues,
+          reportedIssues: description,
         }),
       onClose,
     );
@@ -149,26 +162,32 @@ function NewJobForm({
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label className={labelCls}>Assign Mechanic</label>
-          <select name="mechanicId" defaultValue="" className={inputCls}>
-            <option value="">
-              Select mechanic
-            </option>
-            {staff.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.role})
+          <label className={labelCls}>Odometer Reading (km)</label>
+          <input type="number" min={0} value={odometer} onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Service Category</label>
+          {/* Always shows the placeholder: each pick is added to the description below. */}
+          <select value="" onChange={(e) => addCategory(e.target.value)} className={inputCls}>
+            <option value="">{serviceCategories.length ? 'Select to add to description…' : 'No categories — add them in Settings'}</option>
+            {serviceCategories.map((c) => (
+              <option key={c.id} value={c.name}>
+                {description.split('\n').some((l) => l.trim() === c.name) ? `✓ ${c.name}` : c.name}
               </option>
             ))}
           </select>
         </div>
-        <div>
-          <label className={labelCls}>Odometer Reading (km)</label>
-          <input type="number" min={0} value={odometer} onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
-        </div>
       </div>
       <div>
         <label className={labelCls}>Description</label>
-        <textarea name="reportedIssues" rows={3} placeholder="Describe service requirements, noises, oil leak, brake wear…" className={inputCls} />
+        <textarea
+          name="reportedIssues"
+          rows={4}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Pick service categories above, or type service requirements, noises, oil leak, brake wear…"
+          className={inputCls}
+        />
       </div>
       <ModalFooter onCancel={onClose} submitLabel="Open Job Card" pending={pending} disabled={!isNew && (!sel.customerId || !sel.bikeId)} />
     </form>

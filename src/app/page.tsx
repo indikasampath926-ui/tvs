@@ -1,53 +1,90 @@
 import Link from 'next/link';
-import { Clock, PackageOpen, TrendingUp, TriangleAlert, Wrench } from 'lucide-react';
-import { getDashboardTotals, getJobCards, getNavCounts, getParts } from '@/lib/data';
-import { formatLKR } from '@/lib/format';
+import { CalendarDays, Clock, PackageOpen, TrendingUp, TriangleAlert, Wrench } from 'lucide-react';
+import { getDashboardPeriods, getDashboardTotals, getJobCards, getNavCounts, getParts, type PeriodFigures } from '@/lib/data';
+import { currentMonth, formatLKR, isoDate, monthLabel } from '@/lib/format';
 import { JobStatusBadge, Plate, cardCls, theadRowCls } from '@/components/ui';
 
+const TONES = {
+  blue: { icon: 'bg-blue-50 text-blue-600', value: 'text-slate-900', hover: 'hover:border-blue-300' },
+  rose: { icon: 'bg-rose-50 text-rose-600', value: 'text-rose-600', hover: 'hover:border-rose-300' },
+  amber: { icon: 'bg-amber-50 text-amber-600', value: 'text-amber-700', hover: 'hover:border-amber-300' },
+  emerald: { icon: 'bg-emerald-50 text-emerald-600', value: 'text-emerald-700', hover: 'hover:border-emerald-300' },
+} as const;
+
+type Kpi = { href: string; label: string; value: string; sub: string; icon: typeof Wrench; tone: keyof typeof TONES };
+
+/** One row of four dashboard cards. */
+function KpiRow({ kpis }: { kpis: Kpi[] }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {kpis.map((k) => {
+        const t = TONES[k.tone];
+        const Icon = k.icon;
+        return (
+          <Link key={k.label} href={k.href} className={`${cardCls} p-4 transition-colors ${t.hover}`}>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">{k.label}</span>
+              <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${t.icon}`}>
+                <Icon className="h-4 w-4" />
+              </div>
+            </div>
+            <p className={`mt-2 truncate text-xl font-bold sm:text-2xl ${t.value}`}>{k.value}</p>
+            <p className="mt-1 text-xs text-slate-500">{k.sub}</p>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Job cards opened, parts sold, new credit and money received in a period. */
+function periodKpis(p: PeriodFigures, when: string): Kpi[] {
+  return [
+    { href: '/job-cards', label: `Job Cards Opened ${when}`, value: String(p.jobs), sub: 'New job cards', icon: Wrench, tone: 'blue' },
+    { href: '/inventory', label: `Parts Sold ${when}`, value: String(p.partsSold), sub: 'Spare-part units on invoices', icon: PackageOpen, tone: 'rose' },
+    { href: '/billing', label: `Credit Given ${when}`, value: formatLKR(p.credit), sub: 'Still unpaid on bills issued', icon: Clock, tone: 'amber' },
+    { href: '/billing', label: `Collected ${when}`, value: formatLKR(p.collected), sub: 'Cash, card & bank received', icon: TrendingUp, tone: 'emerald' },
+  ];
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <h3 className="-mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wider text-slate-500 uppercase">
+      <CalendarDays className="h-3.5 w-3.5" />
+      {children}
+    </h3>
+  );
+}
+
 export default async function DashboardPage() {
-  const [activeJobs, parts, totals, counts] = await Promise.all([
+  const todayStr = isoDate();
+  const monthStr = currentMonth();
+  const [activeJobs, parts, totals, counts, period] = await Promise.all([
     getJobCards({ activeOnly: true }),
     getParts(),
     getDashboardTotals(),
     getNavCounts(),
+    getDashboardPeriods(todayStr, monthStr),
   ]);
   const lowStock = parts.filter((p) => p.stock <= p.minStock);
   const ready = activeJobs.filter((j) => j.status === 'Ready for Pickup').length;
 
-  const kpis = [
+  const kpis: Kpi[] = [
     { href: '/job-cards', label: 'Active Job Cards', value: String(activeJobs.length), sub: `${ready} ready for pickup`, icon: Wrench, tone: 'blue' },
     { href: '/inventory', label: 'Low Stock Alerts', value: String(lowStock.length), sub: 'Parts at or below min level', icon: TriangleAlert, tone: 'rose' },
-    { href: '/billing?tab=credit', label: 'Unpaid Credit Balance', value: formatLKR(totals.outstanding), sub: `Across ${counts.creditInvoices} credit invoices`, icon: Clock, tone: 'amber' },
+    { href: '/billing', label: 'Unpaid Credit Balance', value: formatLKR(totals.outstanding), sub: `Across ${counts.creditInvoices} credit invoices`, icon: Clock, tone: 'amber' },
     { href: '/billing', label: 'Collected Revenue', value: formatLKR(totals.collected), sub: 'Confirmed cash/card receipts', icon: TrendingUp, tone: 'emerald' },
-  ] as const;
-
-  const tones = {
-    blue: { icon: 'bg-blue-50 text-blue-600', value: 'text-slate-900', hover: 'hover:border-blue-300' },
-    rose: { icon: 'bg-rose-50 text-rose-600', value: 'text-rose-600', hover: 'hover:border-rose-300' },
-    amber: { icon: 'bg-amber-50 text-amber-600', value: 'text-amber-700', hover: 'hover:border-amber-300' },
-    emerald: { icon: 'bg-emerald-50 text-emerald-600', value: 'text-emerald-700', hover: 'hover:border-emerald-300' },
-  };
+  ];
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {kpis.map((k) => {
-          const t = tones[k.tone];
-          const Icon = k.icon;
-          return (
-            <Link key={k.label} href={k.href} className={`${cardCls} p-4 transition-colors ${t.hover}`}>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-500">{k.label}</span>
-                <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${t.icon}`}>
-                  <Icon className="h-4 w-4" />
-                </div>
-              </div>
-              <p className={`mt-2 truncate text-xl font-bold sm:text-2xl ${t.value}`}>{k.value}</p>
-              <p className="mt-1 text-xs text-slate-500">{k.sub}</p>
-            </Link>
-          );
-        })}
-      </div>
+      <KpiRow kpis={kpis} />
+
+      <SectionTitle>Today — {todayStr}</SectionTitle>
+      <KpiRow kpis={periodKpis(period.today, 'Today')} />
+
+      <SectionTitle>This Month — {monthLabel(monthStr)}</SectionTitle>
+      <KpiRow kpis={periodKpis(period.month, 'This Month')} />
 
       <div className={`${cardCls} overflow-hidden`}>
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">

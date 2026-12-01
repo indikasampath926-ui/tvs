@@ -12,6 +12,7 @@ import {
   Menu,
   Package,
   Receipt,
+  Tags,
   UserCog,
   Users,
   Wrench,
@@ -41,14 +42,14 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     section: 'Workshop Operations',
     items: [
       { href: '/customers', label: 'Bike Registration', icon: Users, title: 'Customer & Bike Registration', subtitle: '' },
-      { href: '/job-cards', label: 'Job Cards & Repairs', icon: ClipboardList, title: 'Job Cards & Workshop Repairs', subtitle: '', badge: 'activeJobs', badgeClass: 'bg-blue-500/20 text-blue-300' },
+      { href: '/job-cards', label: 'Job Cards & POS', icon: ClipboardList, title: 'Job Cards & POS', subtitle: '', badge: 'activeJobs', badgeClass: 'bg-blue-500/20 text-blue-300' },
       { href: '/quotations', label: 'Quotations & Estimates', icon: FileSpreadsheet, title: 'Quotations & Repair Estimates', subtitle: 'Create itemized estimates and convert directly into job cards' },
     ],
   },
   {
     section: 'Finance & Stock',
     items: [
-      { href: '/billing', label: 'Billing & Credit Ledger', icon: Receipt, title: 'Billing, POS & Credit Ledger', subtitle: '', badge: 'creditInvoices', badgeClass: 'bg-amber-500/20 text-amber-300' },
+      { href: '/billing', label: 'Credit Ledger', icon: Receipt, title: 'Credit Ledger', subtitle: '', badge: 'creditInvoices', badgeClass: 'bg-amber-500/20 text-amber-300' },
       { href: '/inventory', label: 'Spare Parts', icon: Package, title: 'Spare Parts Inventory', subtitle: '', badge: 'lowStock', badgeClass: 'bg-rose-500/20 text-rose-300' },
     ],
   },
@@ -62,6 +63,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     section: 'Settings',
     items: [
       { href: '/settings/users', label: 'System Users', icon: UserCog, title: 'Settings — System Users', subtitle: '' },
+      { href: '/settings/service-categories', label: 'Service Categories', icon: Tags, title: 'Settings — Service Categories', subtitle: '' },
       { href: '/settings/activity-log', label: 'Activity History', icon: History, title: 'Settings — Activity History', subtitle: '' },
     ],
   },

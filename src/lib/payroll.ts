@@ -3,12 +3,37 @@ export interface SalaryInput {
   overtimeHours: number;
   overtimeRate: number;
   commissionBonus: number;
+  /** Labour charges credited to this staff member on invoices issued in the month. */
+  laborEarnings?: number;
   advances: number;
 }
 
 export function calcNetSalary(s: SalaryInput) {
   const otPay = (Number(s.overtimeHours) || 0) * (Number(s.overtimeRate) || 0);
-  const gross = (Number(s.baseSalary) || 0) + otPay + (Number(s.commissionBonus) || 0);
+  const gross = (Number(s.baseSalary) || 0) + otPay + (Number(s.commissionBonus) || 0) + (Number(s.laborEarnings) || 0);
   const net = Math.max(0, gross - (Number(s.advances) || 0));
   return { otPay, gross, net };
 }
+
+/**
+ * SQL: labour charges credited to staff `s` in a month (YYYY-MM — takes TWO ? parameters, both the month).
+ *  - labour on invoices, counted in the invoice's month;
+ *  - labour on job cards not invoiced yet, counted in the month the job card was opened.
+ * A labour line belongs to its chosen mechanic, or (older lines with none) to the job card's assigned mechanic.
+ * Each line counts its own amount after its line discount (a bill-level discount doesn't reduce it).
+ */
+export const LABOR_EARNINGS_SQL = `(COALESCE((
+  SELECT SUM(GREATEST(ii.quantity * ii.unit_price - ii.discount, 0))
+  FROM invoice_items ii
+  JOIN invoices i ON i.id = ii.invoice_id
+  LEFT JOIN job_cards j ON j.id = i.job_card_id
+  WHERE ii.item_type = 'labor' AND COALESCE(ii.staff_id, j.mechanic_id) = s.id
+    AND DATE_FORMAT(i.invoice_date, '%Y-%m') = ?
+), 0) + COALESCE((
+  SELECT SUM(GREATEST(ji.quantity * ji.unit_price - ji.discount, 0))
+  FROM job_card_items ji
+  JOIN job_cards j ON j.id = ji.job_card_id
+  LEFT JOIN invoices i ON i.job_card_id = j.id
+  WHERE i.id IS NULL AND ji.item_type = 'labor' AND COALESCE(ji.staff_id, j.mechanic_id) = s.id
+    AND DATE_FORMAT(j.created_at, '%Y-%m') = ?
+), 0))`;

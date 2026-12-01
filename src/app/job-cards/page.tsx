@@ -1,4 +1,4 @@
-import { getBikes, getCustomers, getInvoices, getJobCards, getParts, getStaff } from '@/lib/data';
+import { getBikes, getCustomers, getInvoices, getJobCards, getParts, getServiceCategories, getStaff } from '@/lib/data';
 import { JobCardsView } from './JobCardsView';
 
 export default async function JobCardsPage({
@@ -7,15 +7,16 @@ export default async function JobCardsPage({
   searchParams: Promise<{ new?: string; customer?: string; bike?: string }>;
 }) {
   const sp = await searchParams;
-  const [jobs, customers, bikes, staff, parts, invoices] = await Promise.all([
+  const [jobs, customers, bikes, staff, parts, invoices, serviceCategories] = await Promise.all([
     getJobCards(),
     getCustomers(),
     getBikes(),
     getStaff(),
     getParts(),
     getInvoices({ jobOnly: true }),
+    getServiceCategories(),
   ]);
   const newJob = sp.new ? { customerId: Number(sp.customer) || undefined, bikeId: Number(sp.bike) || undefined } : null;
 
-  return <JobCardsView jobs={jobs} customers={customers} bikes={bikes} staff={staff} parts={parts} invoices={invoices} newJob={newJob} />;
+  return <JobCardsView jobs={jobs} customers={customers} bikes={bikes} staff={staff} parts={parts} invoices={invoices} serviceCategories={serviceCategories} newJob={newJob} />;
 }

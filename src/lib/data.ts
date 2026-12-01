@@ -1,5 +1,6 @@
 // Server-side read queries. Only import from Server Components / Server Actions.
 import { query } from './db';
+import { LABOR_EARNINGS_SQL } from './payroll';
 import type {
   ActivityLog,
   Bike,
@@ -12,11 +13,12 @@ import type {
   Payment,
   PayrollRow,
   Quotation,
+  ServiceCategory,
   Staff,
   SystemUser,
 } from './types';
 
-const ITEM_COLUMNS = `id, item_type AS type, part_id AS partId, description AS name, quantity AS qty, unit_price AS unitPrice, discount`;
+const ITEM_COLUMNS = `id, item_type AS type, part_id AS partId, staff_id AS staffId, description AS name, quantity AS qty, unit_price AS unitPrice, discount`;
 
 async function itemsByParent(table: string, fk: string, ids: number[], extraColumns = '') {
   const map = new Map<number, LineItem[]>();
@@ -56,6 +58,29 @@ export async function getDashboardTotals() {
   return { outstanding: Number(row.outstanding), collected: Number(row.collected), billed: Number(row.billed) };
 }
 
+export type PeriodFigures = { jobs: number; partsSold: number; credit: number; collected: number };
+
+/** Dashboard "Today" / "This month" figures. `today` = YYYY-MM-DD, `month` = YYYY-MM (Sri Lanka dates). */
+export async function getDashboardPeriods(today: string, month: string): Promise<{ today: PeriodFigures; month: PeriodFigures }> {
+  const figures = async (dayExpr: (col: string) => string, value: string): Promise<PeriodFigures> => {
+    const [row] = await query<PeriodFigures>(
+      `SELECT
+         (SELECT COUNT(*) FROM job_cards WHERE ${dayExpr('created_at')} = ?) AS jobs,
+         (SELECT COALESCE(SUM(ii.quantity), 0) FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
+            WHERE ii.item_type = 'part' AND ${dayExpr('i.invoice_date')} = ?) AS partsSold,
+         (SELECT COALESCE(SUM(GREATEST(total_amount - paid_amount, 0)), 0) FROM invoices WHERE ${dayExpr('invoice_date')} = ?) AS credit,
+         (SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE ${dayExpr('payment_date')} = ?) AS collected`,
+      [value, value, value, value],
+    );
+    return { jobs: Number(row.jobs), partsSold: Number(row.partsSold), credit: Number(row.credit), collected: Number(row.collected) };
+  };
+  const [d, m] = await Promise.all([
+    figures((c) => `DATE(${c})`, today),
+    figures((c) => `DATE_FORMAT(${c}, '%Y-%m')`, month),
+  ]);
+  return { today: d, month: m };
+}
+
 // ---------------------------------------------------------------- customers & bikes
 
 export async function getCustomers(): Promise<Customer[]> {
@@ -90,6 +115,10 @@ export async function getJobCountsByCustomer(): Promise<Record<number, number>> 
 }
 
 // ---------------------------------------------------------------- staff & inventory
+
+export async function getServiceCategories(): Promise<ServiceCategory[]> {
+  return query<ServiceCategory>('SELECT id, name FROM service_categories ORDER BY name');
+}
 
 export async function getStaff(): Promise<Staff[]> {
   return query<Staff>(`
@@ -208,12 +237,13 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
             COALESCE(p.overtime_hours, 0) AS overtimeHours,
             COALESCE(p.commission_bonus, 0) AS commissionBonus,
             COALESCE(p.advances_deducted, 0) AS advances,
+            ${LABOR_EARNINGS_SQL} AS laborEarnings,
             COALESCE(p.is_paid, 0) AS isPaid, p.paid_at AS paidAt
      FROM staff s
      LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
      WHERE s.is_active = 1
      ORDER BY s.id`,
-    [month],
+    [month, month, month],
   );
   return rows.map((r) => ({ ...r, isPaid: Boolean(r.isPaid) }));
 }
