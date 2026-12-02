@@ -17,6 +17,7 @@ export function LineItemsEditor({
   onChange,
   editablePrices = false,
   showStockAfterItems = false,
+  partsOnly = false,
 }: {
   parts: Part[];
   items: LineItem[];
@@ -24,6 +25,8 @@ export function LineItemsEditor({
   editablePrices?: boolean;
   /** Invoices: the picker's "in stock" drops by the parts already on this form. Off for quotations, which never use stock. */
   showStockAfterItems?: boolean;
+  /** Parts Sales: spare parts only, no labour section. */
+  partsOnly?: boolean;
 }) {
   const [partId, setPartId] = useState<number | null>(null);
   const [partQty, setPartQty] = useState(1);
@@ -104,12 +107,14 @@ export function LineItemsEditor({
           </button>
         </div>
         {/* One total labour charge, divided between mechanics by % (each share goes to their payroll). */}
-        <LaborSplit
-          key={laborKey}
-          laborLines={laborLines}
-          staff={laborStaff}
-          onChange={(lines) => onChange([...items.filter((i) => i.type !== 'labor'), ...lines])}
-        />
+        {!partsOnly && (
+          <LaborSplit
+            key={laborKey}
+            laborLines={laborLines}
+            staff={laborStaff}
+            onChange={(lines) => onChange([...items.filter((i) => i.type !== 'labor'), ...lines])}
+          />
+        )}
       </div>
 
       <div className="overflow-hidden rounded-lg border border-slate-200">

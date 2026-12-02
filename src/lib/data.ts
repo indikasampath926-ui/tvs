@@ -1,6 +1,6 @@
 // Server-side read queries. Only import from Server Components / Server Actions.
 import { query } from './db';
-import { LABOR_EARNINGS_SQL } from './payroll';
+import { ADVANCES_SQL, LABOR_EARNINGS_SQL } from './payroll';
 import type {
   ActivityLog,
   Bike,
@@ -12,7 +12,11 @@ import type {
   Part,
   Payment,
   PayrollRow,
+  AttendanceRow,
+  AttendanceSummary,
   Quotation,
+  SalaryAdvance,
+  ServiceReminder,
   ServiceCategory,
   Staff,
   SystemUser,
@@ -41,12 +45,35 @@ export async function getNavCounts(): Promise<NavCounts> {
     SELECT
       (SELECT COUNT(*) FROM job_cards WHERE status <> 'Completed') AS activeJobs,
       (SELECT COUNT(*) FROM invoices WHERE total_amount > paid_amount) AS creditInvoices,
-      (SELECT COUNT(*) FROM inventory_parts WHERE stock_qty <= min_stock_alert) AS lowStock`);
+      (SELECT COUNT(*) FROM inventory_parts WHERE stock_qty <= min_stock_alert) AS lowStock,
+      (SELECT COUNT(*) FROM service_reminders WHERE status = 'Pending' AND reminder_date <= CURDATE()) AS dueReminders`);
   return {
     activeJobs: Number(row.activeJobs),
     creditInvoices: Number(row.creditInvoices),
     lowStock: Number(row.lowStock),
+    dueReminders: Number(row.dueReminders),
   };
+}
+
+/** Service reminders with bike & owner details. `dueOnly` = pending and dated today or earlier (for the 🔔). */
+export async function getServiceReminders({ dueOnly = false } = {}): Promise<ServiceReminder[]> {
+  return query<ServiceReminder>(`
+    SELECT r.id, r.bike_id AS bikeId, b.customer_id AS customerId, r.reminder_date AS reminderDate, r.note, r.status,
+           r.done_at AS doneAt, b.plate_number AS plateNumber, b.make_model AS makeModel, b.current_mileage AS mileage,
+           c.full_name AS customerName, c.phone AS customerPhone
+    FROM service_reminders r
+    JOIN bikes b ON b.id = r.bike_id
+    JOIN customers c ON c.id = b.customer_id
+    ${dueOnly ? "WHERE r.status = 'Pending' AND r.reminder_date <= CURDATE()" : ''}
+    ORDER BY r.status = 'Done', r.reminder_date, r.id`);
+}
+
+/** Unpaid credit per customer: { [customerId]: { amount, bills } } — for warnings when opening a job card. */
+export async function getCreditByCustomer(): Promise<Record<number, { amount: number; bills: number }>> {
+  const rows = await query<{ customerId: number; amount: number; bills: number }>(`
+    SELECT customer_id AS customerId, SUM(total_amount - paid_amount) AS amount, COUNT(*) AS bills
+    FROM invoices WHERE total_amount > paid_amount GROUP BY customer_id`);
+  return Object.fromEntries(rows.map((r) => [r.customerId, { amount: Number(r.amount), bills: Number(r.bills) }]));
 }
 
 export async function getDashboardTotals() {
@@ -187,7 +214,7 @@ export async function getQuotations(): Promise<Quotation[]> {
 
 // ---------------------------------------------------------------- invoices
 
-export async function getInvoices(opts: { customerId?: number; jobOnly?: boolean } = {}): Promise<Invoice[]> {
+export async function getInvoices(opts: { customerId?: number; jobOnly?: boolean; partsSales?: boolean } = {}): Promise<Invoice[]> {
   const where: string[] = [];
   const params: unknown[] = [];
   if (opts.customerId) {
@@ -195,16 +222,19 @@ export async function getInvoices(opts: { customerId?: number; jobOnly?: boolean
     params.push(opts.customerId);
   }
   if (opts.jobOnly) where.push('inv.job_card_id IS NOT NULL');
+  if (opts.partsSales) where.push('inv.is_parts_sale = 1');
   const rows = await query<Omit<Invoice, 'items' | 'payments'>>(
     `SELECT inv.id, inv.invoice_number AS invoiceNumber, inv.job_card_id AS jobCardId, j.job_number AS jobNumber,
             inv.customer_id AS customerId, inv.bike_id AS bikeId, inv.invoice_date AS date, inv.due_date AS dueDate,
             inv.payment_method AS paymentMethod, inv.status, inv.subtotal, inv.discount,
             inv.total_amount AS totalAmount, inv.paid_amount AS paidAmount,
-            c.full_name AS customerName, c.phone AS customerPhone,
-            b.plate_number AS plateNumber, b.make_model AS makeModel
+            COALESCE(c.full_name, NULLIF(inv.guest_name, ''), 'Walk-in customer') AS customerName,
+            COALESCE(c.phone, inv.guest_phone, '') AS customerPhone,
+            COALESCE(b.plate_number, '') AS plateNumber, COALESCE(b.make_model, '') AS makeModel,
+            inv.is_parts_sale AS isPartsSale, inv.next_service_km AS nextServiceKm
      FROM invoices inv
-     JOIN customers c ON c.id = inv.customer_id
-     JOIN bikes b ON b.id = inv.bike_id
+     LEFT JOIN customers c ON c.id = inv.customer_id
+     LEFT JOIN bikes b ON b.id = inv.bike_id
      LEFT JOIN job_cards j ON j.id = inv.job_card_id
      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
      ORDER BY inv.created_at DESC, inv.id DESC`,
@@ -224,7 +254,39 @@ export async function getInvoices(opts: { customerId?: number; jobOnly?: boolean
       payments.get(invoiceId)!.push(p);
     }
   }
-  return rows.map((r) => ({ ...r, items: items.get(r.id) ?? [], payments: payments.get(r.id) ?? [] }));
+  return rows.map((r) => ({ ...r, isPartsSale: Boolean(r.isPartsSale), items: items.get(r.id) ?? [], payments: payments.get(r.id) ?? [] }));
+}
+
+// ---------------------------------------------------------------- attendance
+
+/** Every active staff member with their attendance on `date` (YYYY-MM-DD). */
+export async function getAttendanceDay(date: string): Promise<AttendanceRow[]> {
+  return query<AttendanceRow>(
+    `SELECT s.id AS staffId, s.full_name AS name, s.role, a.status,
+            TIME_FORMAT(a.check_in, '%H:%i') AS checkIn, TIME_FORMAT(a.check_out, '%H:%i') AS checkOut, a.note
+     FROM staff s LEFT JOIN staff_attendance a ON a.staff_id = s.id AND a.att_date = ?
+     WHERE s.is_active = 1 ORDER BY s.id`,
+    [date],
+  );
+}
+
+/** Present / Half Day / Absent / Leave counts per active staff member for a month (YYYY-MM). */
+export async function getAttendanceMonth(month: string): Promise<AttendanceSummary[]> {
+  const rows = await query<AttendanceSummary & { leaveDays: number }>(
+    `SELECT s.id AS staffId, s.full_name AS name,
+            COALESCE(SUM(a.status = 'Present'), 0) AS present,
+            COALESCE(SUM(a.status = 'Half Day'), 0) AS halfDay,
+            COALESCE(SUM(a.status = 'Absent'), 0) AS absent,
+            COALESCE(SUM(a.status = 'Leave'), 0) AS leaveDays
+     FROM staff s
+     LEFT JOIN staff_attendance a ON a.staff_id = s.id AND DATE_FORMAT(a.att_date, '%Y-%m') = ?
+     WHERE s.is_active = 1 GROUP BY s.id, s.full_name ORDER BY s.id`,
+    [month],
+  );
+  return rows.map((r) => {
+    const present = Number(r.present), halfDay = Number(r.halfDay);
+    return { staffId: r.staffId, name: r.name, present, halfDay, absent: Number(r.absent), leave: Number(r.leaveDays), daysWorked: present + halfDay / 2 };
+  });
 }
 
 // ---------------------------------------------------------------- payroll
@@ -233,19 +295,33 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
   const rows = await query<Omit<PayrollRow, 'isPaid'> & { isPaid: number }>(
     `SELECT s.id AS staffId, s.full_name AS name, s.role, s.phone,
             s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate,
-            COALESCE(p.working_days, 26) AS workingDays,
+            -- Typed on the payslip, else days worked from Staff Attendance (Present + ½ Half Day), else 26.
+            COALESCE(p.working_days, (
+              SELECT ROUND(SUM(a.status = 'Present') + SUM(a.status = 'Half Day') / 2)
+              FROM staff_attendance a WHERE a.staff_id = s.id AND DATE_FORMAT(a.att_date, '%Y-%m') = ?
+              HAVING COUNT(*) > 0
+            ), 26) AS workingDays,
             COALESCE(p.overtime_hours, 0) AS overtimeHours,
             COALESCE(p.commission_bonus, 0) AS commissionBonus,
-            COALESCE(p.advances_deducted, 0) AS advances,
+            ${ADVANCES_SQL} AS advances, COALESCE(p.advances_deducted, 0) AS typedAdvance,
             ${LABOR_EARNINGS_SQL} AS laborEarnings,
             COALESCE(p.is_paid, 0) AS isPaid, p.paid_at AS paidAt
      FROM staff s
      LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
      WHERE s.is_active = 1
      ORDER BY s.id`,
-    [month, month, month],
+    [month, month, month, month, month],
   );
-  return rows.map((r) => ({ ...r, isPaid: Boolean(r.isPaid) }));
+  return rows.map((r) => ({ ...r, advances: Number(r.advances), typedAdvance: Number(r.typedAdvance), isPaid: Boolean(r.isPaid) }));
+}
+
+/** Every dated salary advance in a month (YYYY-MM), oldest first. */
+export async function getSalaryAdvances(month: string): Promise<SalaryAdvance[]> {
+  return query<SalaryAdvance>(
+    `SELECT id, staff_id AS staffId, adv_date AS date, amount, note
+     FROM salary_advances WHERE DATE_FORMAT(adv_date, '%Y-%m') = ? ORDER BY adv_date, id`,
+    [month],
+  );
 }
 
 // ---------------------------------------------------------------- system users

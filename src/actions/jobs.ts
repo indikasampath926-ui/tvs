@@ -4,6 +4,7 @@ import { execute, logActivity, nextDocNumber, query, withTransaction } from '@/l
 import { UserError, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
 import { CURRENT_USER } from '@/lib/config';
+import { completeBikeReminders } from '@/lib/reminders';
 import { isoDate } from '@/lib/format';
 import { JOB_STATUSES, type JobStatus } from '@/lib/types';
 
@@ -118,6 +119,8 @@ export async function createJobCard(input: NewJobInput) {
         );
       }
       await execute('UPDATE bikes SET current_mileage = GREATEST(current_mileage, ?) WHERE id = ?', [odometerIn, bikeId], conn);
+      // The bike is in for service, so any pending service reminder for it is fulfilled.
+      await completeBikeReminders(conn, bikeId, jobNumber, plate);
       await logActivity(conn, 'Job Cards', `Opened Job Card ${jobNumber} for ${plate}${mechName ? `, assigned to ${mechName}` : ' (no mechanic assigned yet)'}`, CURRENT_USER.name);
       return `Job Card ${jobNumber} created`;
     });

@@ -9,6 +9,7 @@ import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, 
 import { GARAGE } from '@/lib/config';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Bike, Customer, LineItem, Part, Quotation, Staff } from '@/lib/types';
+import { PlateInput } from '@/components/PlateInput';
 
 const STATUS_CLS: Record<Quotation['status'], string> = {
   Pending: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -153,7 +154,7 @@ export function QuotationsView({ quotations, customers, bikes, parts, staff }: P
                 <ConvertSection title="New Motorcycle Details">
                   <div>
                     <label className={labelCls}>Registration Plate No *</label>
-                    <input required name="plate" defaultValue={convert.plateNumber} placeholder="e.g. WP BGH-5512" className={`${inputCls} uppercase`} />
+                    <PlateInput required name="plate" defaultValue={convert.plateNumber} />
                   </div>
                   <div>
                     <label className={labelCls}>Make &amp; Model</label>
@@ -347,20 +348,7 @@ function CreateQuotationForm({
         </div>
         <div>
           <label className={labelCls}>Bike Plate No</label>
-          <input
-            list="quote-plates"
-            value={who.plate}
-            onChange={(e) => setPlate(e.target.value)}
-            placeholder="Optional"
-            className={`${inputCls} uppercase`}
-          />
-          <datalist id="quote-plates">
-            {bikes.map((b) => (
-              <option key={b.id} value={b.plateNumber}>
-                {b.makeModel}
-              </option>
-            ))}
-          </datalist>
+          <PlateInput value={who.plate} onChange={setPlate} />
           {matchedBike && (
             <p className="mt-1 text-[11px] text-emerald-600">✓ Registered bike{matchedOwner ? ` — ${matchedOwner.name}` : ''}</p>
           )}

@@ -5,7 +5,7 @@ import type { LineItem } from '@/lib/types';
  * The customer sees each spare part, but all labour as one "Labour Charges" line with the total.
  * (Each labour line — e.g. per mechanic — is still stored separately on the job card / invoice.)
  */
-function forCustomer(items: LineItem[]): LineItem[] {
+export function forCustomer(items: LineItem[]): LineItem[] {
   const parts = items.filter((i) => i.type !== 'labor');
   const labor = items.filter((i) => i.type === 'labor');
   if (labor.length === 0) return parts;

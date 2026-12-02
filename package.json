@@ -12,6 +12,8 @@
     "db:migrate": "node scripts/migrate-db.mjs"
   },
   "dependencies": {
+    "html-to-image": "^1.11.13",
+    "jspdf": "^4.2.1",
     "lucide-react": "^1.83.0",
     "mysql2": "^3.24.6",
     "next": "^16.4.6",

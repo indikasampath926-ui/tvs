@@ -1,46 +1,56 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, TriangleAlert } from 'lucide-react';
+import { formatLKR } from '@/lib/format';
 import { createJobCard } from '@/actions/jobs';
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
 import { Modal, ModalFooter, formToObject, inputCls, labelCls, useAction } from './ui';
 import type { Bike, Customer, ServiceCategory, Staff } from '@/lib/types';
+import { PlateInput } from './PlateInput';
 
 export function NewJobModal({
   open,
   onClose,
+  onCreated,
   customers,
   bikes,
   staff,
   serviceCategories,
+  creditByCustomer,
   initialCustomerId,
   initialBikeId,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Called after the job card is saved (not on Cancel). */
+  onCreated?: () => void;
   customers: Customer[];
   bikes: Bike[];
   staff: Staff[];
   /** Settings → Service Categories; picks are added to the description. */
   serviceCategories: ServiceCategory[];
+  /** Unpaid credit per customer — a red warning shows when their bike is picked. */
+  creditByCustomer?: Record<number, { amount: number; bills: number }>;
   initialCustomerId?: number;
   initialBikeId?: number;
 }) {
   if (!open) return null;
   return (
     <Modal open onClose={onClose} title="Open New Workshop Job Card">
-      <NewJobForm {...{ onClose, customers, bikes, staff, serviceCategories, initialCustomerId, initialBikeId }} />
+      <NewJobForm {...{ onClose, onCreated, customers, bikes, staff, serviceCategories, creditByCustomer, initialCustomerId, initialBikeId }} />
     </Modal>
   );
 }
 
 function NewJobForm({
   onClose,
+  onCreated,
   customers,
   bikes,
   staff,
   serviceCategories,
+  creditByCustomer,
   initialCustomerId,
   initialBikeId,
 }: Omit<Parameters<typeof NewJobModal>[0], 'open'>) {
@@ -49,6 +59,9 @@ function NewJobForm({
   const [sel, setSel] = useState(() => defaultSelection(bikes, customers, initialCustomerId, initialBikeId));
   const [odometer, setOdometer] = useState(() => bikes.find((b) => b.id === sel.bikeId)?.mileage ?? 0);
   const [description, setDescription] = useState('');
+  // Unpaid credit of the selected bike's owner (shown as a red note).
+  const credit = sel.customerId ? creditByCustomer?.[sel.customerId] : undefined;
+  const owner = customers.find((c) => c.id === sel.customerId);
   const { pending, run } = useAction();
 
   /** Each picked category goes on its own line of the description (once); the rest stays freely editable. */
@@ -80,7 +93,10 @@ function NewJobForm({
           odometerIn: odometer,
           reportedIssues: description,
         }),
-      onClose,
+      () => {
+        onClose();
+        onCreated?.();
+      },
     );
   };
 
@@ -98,6 +114,13 @@ function NewJobForm({
           }}
           onNewBike={() => switchMode(true)}
         />
+      )}
+      {!isNew && sel.bikeId > 0 && credit && (
+        <p className="-mt-2 flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          <TriangleAlert className="h-4 w-4 shrink-0" />
+          {owner?.name ?? 'This customer'} has unpaid credit of <strong>{formatLKR(credit.amount)}</strong> on {credit.bills} bill
+          {credit.bills === 1 ? '' : 's'}.
+        </p>
       )}
 
       {isNew && (
@@ -119,7 +142,7 @@ function NewJobForm({
           >
             <div>
               <label className={labelCls}>Registration Plate No *</label>
-              <input required name="plateNumber" placeholder="e.g. WP BGH-5512" className={`${inputCls} uppercase`} />
+              <PlateInput required name="plateNumber" />
             </div>
             <div>
               <label className={labelCls}>Make & Model</label>

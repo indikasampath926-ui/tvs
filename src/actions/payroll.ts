@@ -1,9 +1,9 @@
 'use server';
 
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
-import { UserError, id, monthStr, num, runAction, text } from '@/lib/action-utils';
+import { UserError, dateStr, id, monthStr, num, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
-import { LABOR_EARNINGS_SQL, calcNetSalary } from '@/lib/payroll';
+import { ADVANCES_SQL, LABOR_EARNINGS_SQL, calcNetSalary } from '@/lib/payroll';
 
 export interface StaffInput {
   name: string;
@@ -17,7 +17,8 @@ export interface PayrollInput {
   workingDays: number | string;
   overtimeHours: number | string;
   commissionBonus: number | string;
-  advances: number | string;
+  /** Not edited here any more — advances are recorded date-wise (addSalaryAdvance). */
+  advances?: number | string;
 }
 
 export async function addStaff(input: StaffInput) {
@@ -58,14 +59,14 @@ export async function savePayroll(staffId: number, month: string, input: Payroll
       `INSERT INTO payroll_records (staff_id, payroll_month, working_days, overtime_hours, commission_bonus, advances_deducted)
        VALUES (?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE working_days = VALUES(working_days), overtime_hours = VALUES(overtime_hours),
-         commission_bonus = VALUES(commission_bonus), advances_deducted = VALUES(advances_deducted)`,
+         commission_bonus = VALUES(commission_bonus)`,
       [
         s.id,
         m,
         num(input.workingDays || 0, 'Working days', { min: 0, max: 31, int: true }),
         num(input.overtimeHours || 0, 'Overtime hours', { min: 0, max: 744 }),
         num(input.commissionBonus || 0, 'Commission / bonus', { min: 0 }),
-        num(input.advances || 0, 'Advances', { min: 0 }),
+        0, // new record: no earlier typed advance; dated advances are added separately
       ],
     );
     await logActivity(undefined, 'Payroll', `Updated ${monthLabel(m)} payroll figures for ${s.name}`);
@@ -89,11 +90,11 @@ export async function markSalaryPaid(staffId: number, month: string) {
       }>(
         `SELECT s.full_name AS name, s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate,
                 p.overtime_hours AS overtimeHours, p.commission_bonus AS commissionBonus,
-                p.advances_deducted AS advances, p.is_paid AS isPaid,
+                ${ADVANCES_SQL} AS advances, p.is_paid AS isPaid,
                 ${LABOR_EARNINGS_SQL} AS laborEarnings
          FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
          WHERE s.id = ? FOR UPDATE`,
-        [m, m, m, id(staffId, 'Staff member')],
+        [m, m, m, m, id(staffId, 'Staff member')],
         conn,
       );
       if (!row) throw new UserError('Staff member not found.');
@@ -105,7 +106,7 @@ export async function markSalaryPaid(staffId: number, month: string) {
         overtimeHours: row.overtimeHours ?? 0,
         commissionBonus: row.commissionBonus ?? 0,
         laborEarnings: Number(row.laborEarnings) || 0,
-        advances: row.advances ?? 0,
+        advances: Number(row.advances) || 0,
       });
       await execute(
         `INSERT INTO payroll_records (staff_id, payroll_month, net_payable, is_paid, paid_at)
@@ -117,5 +118,48 @@ export async function markSalaryPaid(staffId: number, month: string) {
       await logActivity(conn, 'Payroll', `Processed ${monthLabel(m)} salary payout of ${formatLKR(net)} to ${row.name}`);
       return `Salary marked as paid for ${row.name}`;
     });
+  });
+}
+
+/** The month's payroll is paid → its advances are locked. */
+async function assertMonthOpen(staffId: number, date: string, name: string) {
+  const [p] = await query<{ isPaid: number }>(
+    'SELECT is_paid AS isPaid FROM payroll_records WHERE staff_id = ? AND payroll_month = ?',
+    [staffId, date.slice(0, 7)],
+  );
+  if (p?.isPaid) throw new UserError(`${name}'s salary for ${monthLabel(date.slice(0, 7))} is already paid — advances for that month are locked.`);
+}
+
+/** Record a salary advance on a date; it is deducted in that month's payroll. */
+export async function addSalaryAdvance(staffId: number, date: string, amount: number | string, note?: string) {
+  return runAction(async () => {
+    const s = await getStaffMember(staffId);
+    const day = dateStr(date, 'Advance date');
+    const amt = num(amount, 'Advance amount', { min: 1 });
+    await assertMonthOpen(s.id, day, s.name);
+    await execute('INSERT INTO salary_advances (staff_id, adv_date, amount, note) VALUES (?, ?, ?, ?)', [
+      s.id,
+      day,
+      amt,
+      text(note, 'Note', { max: 255 }) || null,
+    ]);
+    await logActivity(undefined, 'Payroll', `Recorded salary advance of ${formatLKR(amt)} to ${s.name} on ${day}`);
+    return `Advance of ${formatLKR(amt)} recorded for ${s.name}`;
+  });
+}
+
+export async function deleteSalaryAdvance(advanceId: number) {
+  return runAction(async () => {
+    const aid = id(advanceId, 'Advance');
+    const [a] = await query<{ staffId: number; name: string; date: string; amount: number }>(
+      `SELECT sa.staff_id AS staffId, s.full_name AS name, sa.adv_date AS date, sa.amount
+       FROM salary_advances sa JOIN staff s ON s.id = sa.staff_id WHERE sa.id = ?`,
+      [aid],
+    );
+    if (!a) throw new UserError('Advance not found.');
+    await assertMonthOpen(a.staffId, a.date, a.name);
+    await execute('DELETE FROM salary_advances WHERE id = ?', [aid]);
+    await logActivity(undefined, 'Payroll', `Deleted salary advance of ${formatLKR(a.amount)} to ${a.name} on ${a.date}`);
+    return 'Advance deleted';
   });
 }

@@ -28,6 +28,135 @@ function cleanPayments(raw: unknown, max: number, { required = false } = {}): Pa
 
 const describe = (lines: PaymentLine[]) => lines.map((l) => `${l.method} ${formatLKR(l.amount)}`).join(' + ');
 
+/**
+ * Shared by job card invoices and Parts Sales: snapshot warranties, work out totals & payment status,
+ * save the invoice, its lines and payments, and deduct the billed parts from stock.
+ */
+async function issueBill(
+  conn: Parameters<typeof insertItems>[0],
+  bill: {
+    jobCardId: number | null;
+    customerId: number | null;
+    bikeId: number | null;
+    guestName?: string | null;
+    guestPhone?: string | null;
+    isPartsSale?: boolean;
+    nextServiceKm?: number | null;
+    items: LineItem[];
+    discount: number;
+    payments: unknown;
+    dueDate?: string;
+  },
+) {
+  let items = bill.items;
+  // Snapshot each part's current warranty onto the invoice line.
+  const partIds = items.filter((i) => i.type === 'part' && i.partId).map((i) => i.partId);
+  if (partIds.length) {
+    const w = await query<{ id: number; warranty: string | null }>('SELECT id, warranty FROM inventory_parts WHERE id IN (?)', [partIds], conn);
+    const byId = new Map(w.map((r) => [r.id, r.warranty]));
+    items = items.map((i) => (i.type === 'part' && i.partId ? { ...i, warranty: byId.get(i.partId) ?? null } : i));
+  }
+
+  const subtotal = calcItemsSubtotal(items);
+  if (bill.discount > subtotal) throw new UserError('Discount cannot exceed the subtotal.');
+  const total = round2(subtotal - bill.discount);
+  const payments = cleanPayments(bill.payments ?? [], total);
+  const paid = round2(payments.reduce((s, p) => s + p.amount, 0));
+  const balance = round2(total - paid);
+  if (balance > 0 && !bill.customerId) throw new UserError('Credit needs a registered customer — pick one, or take the full amount now.');
+  const method: PaymentMethod = balance > 0 ? 'Credit' : payments.length === 1 ? payments[0].method : 'Split';
+  const status = balance <= 0 ? 'Paid' : paid > 0 ? 'Partial Credit' : 'Unpaid Credit';
+  const dueDate = balance > 0 ? dateStr(bill.dueDate || isoDate(14), 'Credit due date') : isoDate();
+
+  const invoiceNumber = await nextDocNumber(conn, 'invoices', 'invoice_number', `INV-${isoDate().slice(0, 4)}-`);
+  const res = await execute(
+    `INSERT INTO invoices (invoice_number, job_card_id, customer_id, bike_id, guest_name, guest_phone, is_parts_sale, next_service_km,
+                           invoice_date, due_date, subtotal, discount, total_amount, paid_amount, payment_method, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      invoiceNumber, bill.jobCardId, bill.customerId, bill.bikeId, bill.guestName || null, bill.guestPhone || null, bill.isPartsSale ? 1 : 0, bill.nextServiceKm ?? null,
+      isoDate(), dueDate, subtotal, bill.discount, total, paid, method, status,
+    ],
+    conn,
+  );
+  await insertItems(conn, 'invoice_items', 'invoice_id', res.insertId, items);
+
+  if (payments.length) {
+    const note = balance > 0 ? 'Advance on credit bill' : 'Payment at invoicing';
+    await execute(
+      'INSERT INTO invoice_payments (invoice_id, payment_date, amount, payment_method, note) VALUES ?',
+      [payments.map((p) => [res.insertId, isoDate(), p.amount, p.method, note])],
+      conn,
+    );
+  }
+
+  // Deduct stock for every billed part, then warn about anything that dropped to its reorder level.
+  const partItems = items.filter((i) => i.type === 'part' && i.partId);
+  for (const item of partItems) {
+    await execute('UPDATE inventory_parts SET stock_qty = GREATEST(stock_qty - ?, 0) WHERE id = ?', [item.qty, item.partId], conn);
+  }
+  if (partItems.length) {
+    const low = await query<{ name: string; stock: number }>(
+      'SELECT part_name AS name, stock_qty AS stock FROM inventory_parts WHERE id IN (?) AND stock_qty <= min_stock_alert',
+      [partItems.map((i) => i.partId)],
+      conn,
+    );
+    for (const p of low) {
+      await logActivity(conn, 'Inventory', `Low stock warning triggered for ${p.name} (${p.stock} left)`, 'System');
+    }
+  }
+  return { invoiceNumber, total, status, payments, balance };
+}
+
+export interface PartsSaleInput {
+  /** A registered customer (needed for credit) — or leave 0 and type a walk-in name/phone. */
+  customerId?: number;
+  name?: string;
+  phone?: string;
+  items: LineItem[];
+  discount: number | string;
+  payments: PaymentLine[];
+}
+
+/** Counter sale of spare parts — no job card or bike. Stock is deducted; unpaid balance goes on the customer's credit. */
+export async function createPartsSale(input: PartsSaleInput) {
+  return runAction(async () => {
+    const discount = num(input.discount || 0, 'Discount', { min: 0 });
+    const customerId = input.customerId ? id(input.customerId, 'Customer') : null;
+    const guestName = text(input.name, 'Customer name', { max: 120 });
+    const guestPhone = text(input.phone, 'Phone', { max: 20 });
+
+    return withTransaction(async (conn) => {
+      let who = guestName || 'walk-in customer';
+      if (customerId) {
+        const [c] = await query<{ name: string }>('SELECT full_name AS name FROM customers WHERE id = ?', [customerId], conn);
+        if (!c) throw new UserError('Customer not found.');
+        who = c.name;
+      }
+      const items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
+      if (items.some((i) => i.type !== 'part')) throw new UserError('A parts sale can only contain spare parts.');
+
+      const { invoiceNumber, total, status, payments, balance } = await issueBill(conn, {
+        jobCardId: null,
+        customerId,
+        bikeId: null,
+        guestName: customerId ? null : guestName,
+        guestPhone: customerId ? null : guestPhone,
+        isPartsSale: true,
+        items,
+        discount,
+        payments: input.payments,
+      });
+      await logActivity(
+        conn,
+        'Parts Sales',
+        `Sold parts on ${invoiceNumber} to ${who} (${items.reduce((s, i) => s + i.qty, 0)} items, ${formatLKR(total)} • ${status}${payments.length ? ` • Paid ${describe(payments)}` : ''}${balance > 0 ? ` • Balance ${formatLKR(balance)}` : ''})`,
+      );
+      return `Parts sale ${invoiceNumber} saved`;
+    });
+  });
+}
+
 export interface InvoiceInput {
   jobCardId?: number | null;
   customerId: number;
@@ -37,6 +166,10 @@ export interface InvoiceInput {
   /** Money received now, possibly split across methods. Empty = full credit. */
   payments: PaymentLine[];
   dueDate?: string;
+  /** Optional next-service date (YYYY-MM-DD) — creates a service reminder for the bike. */
+  reminderDate?: string;
+  /** Optional odometer reading (km) for the next service — printed on the bill. */
+  nextServiceKm?: number | string;
 }
 
 export async function createInvoice(input: InvoiceInput) {
@@ -44,6 +177,8 @@ export async function createInvoice(input: InvoiceInput) {
     const discount = num(input.discount || 0, 'Discount', { min: 0 });
     let customerId = id(input.customerId, 'Customer');
     let bikeId = id(input.bikeId, 'Motorcycle');
+    const reminderDate = input.reminderDate ? dateStr(input.reminderDate, 'Service reminder date') : null;
+    const nextServiceKm = input.nextServiceKm ? num(input.nextServiceKm, 'Next service km', { min: 1, int: true }) : null;
 
     return withTransaction(async (conn) => {
       let items: LineItem[];
@@ -92,61 +227,24 @@ export async function createInvoice(input: InvoiceInput) {
         items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
       }
 
-      // Snapshot each part's current warranty onto the invoice line.
-      const partIds = items.filter((i) => i.type === 'part' && i.partId).map((i) => i.partId);
-      if (partIds.length) {
-        const w = await query<{ id: number; warranty: string | null }>('SELECT id, warranty FROM inventory_parts WHERE id IN (?)', [partIds], conn);
-        const byId = new Map(w.map((r) => [r.id, r.warranty]));
-        items = items.map((i) => (i.type === 'part' && i.partId ? { ...i, warranty: byId.get(i.partId) ?? null } : i));
-      }
-
-      const subtotal = calcItemsSubtotal(items);
-      if (discount > subtotal) throw new UserError('Discount cannot exceed the subtotal.');
-      const total = round2(subtotal - discount);
-      const payments = cleanPayments(input.payments ?? [], total);
-      const paid = round2(payments.reduce((s, p) => s + p.amount, 0));
-      const balance = round2(total - paid);
-      const method: PaymentMethod = balance > 0 ? 'Credit' : payments.length === 1 ? payments[0].method : 'Split';
-      const status = balance <= 0 ? 'Paid' : paid > 0 ? 'Partial Credit' : 'Unpaid Credit';
-      const dueDate = balance > 0 ? dateStr(input.dueDate || isoDate(14), 'Credit due date') : isoDate();
-
-      const invoiceNumber = await nextDocNumber(conn, 'invoices', 'invoice_number', `INV-${isoDate().slice(0, 4)}-`);
-      const res = await execute(
-        `INSERT INTO invoices (invoice_number, job_card_id, customer_id, bike_id, invoice_date, due_date,
-                               subtotal, discount, total_amount, paid_amount, payment_method, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [invoiceNumber, jobCardId, customerId, bikeId, isoDate(), dueDate, subtotal, discount, total, paid, method, status],
-        conn,
-      );
-      await insertItems(conn, 'invoice_items', 'invoice_id', res.insertId, items);
-
-      if (payments.length) {
-        const note = balance > 0 ? 'Advance on credit bill' : 'Payment at invoicing';
-        await execute(
-          'INSERT INTO invoice_payments (invoice_id, payment_date, amount, payment_method, note) VALUES ?',
-          [payments.map((p) => [res.insertId, isoDate(), p.amount, p.method, note])],
-          conn,
-        );
-      }
-
-      // Deduct stock for every billed part, then warn about anything that dropped to its reorder level.
-      const partItems = items.filter((i) => i.type === 'part' && i.partId);
-      for (const item of partItems) {
-        await execute('UPDATE inventory_parts SET stock_qty = GREATEST(stock_qty - ?, 0) WHERE id = ?', [item.qty, item.partId], conn);
-      }
-      if (partItems.length) {
-        const low = await query<{ name: string; stock: number }>(
-          'SELECT part_name AS name, stock_qty AS stock FROM inventory_parts WHERE id IN (?) AND stock_qty <= min_stock_alert',
-          [partItems.map((i) => i.partId)],
-          conn,
-        );
-        for (const p of low) {
-          await logActivity(conn, 'Inventory', `Low stock warning triggered for ${p.name} (${p.stock} left)`, 'System');
-        }
-      }
+      const { invoiceNumber, total, status, payments, balance } = await issueBill(conn, {
+        jobCardId,
+        customerId,
+        bikeId,
+        items,
+        discount,
+        payments: input.payments,
+        dueDate: input.dueDate,
+        nextServiceKm,
+      });
 
       if (jobCardId) {
         await execute(`UPDATE job_cards SET status = 'Completed' WHERE id = ?`, [jobCardId], conn);
+      }
+
+      // Next service reminder for this bike (shown under the 🔔 on that date).
+      if (reminderDate) {
+        await execute('INSERT INTO service_reminders (bike_id, reminder_date, note) VALUES (?, ?, ?)', [bikeId, reminderDate, `Set on ${invoiceNumber}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`], conn);
       }
 
       const [cust] = await query<{ name: string }>('SELECT full_name AS name FROM customers WHERE id = ?', [customerId], conn);
@@ -166,8 +264,9 @@ export async function recordCreditPayment(invoiceId: number, input: { payments: 
 
     return withTransaction(async (conn) => {
       const [inv] = await query<{ id: number; num: string; total: number; paid: number; customer: string }>(
-        `SELECT i.id, i.invoice_number AS num, i.total_amount AS total, i.paid_amount AS paid, c.full_name AS customer
-         FROM invoices i JOIN customers c ON c.id = i.customer_id WHERE i.id = ? FOR UPDATE`,
+        `SELECT i.id, i.invoice_number AS num, i.total_amount AS total, i.paid_amount AS paid,
+                COALESCE(c.full_name, NULLIF(i.guest_name, ''), 'walk-in customer') AS customer
+         FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id WHERE i.id = ? FOR UPDATE`,
         [id(invoiceId, 'Invoice')],
         conn,
       );

@@ -71,6 +71,27 @@ const MIGRATIONS = [
     needed: (col) => col && col.nullable === 'NO',
     sql: `ALTER TABLE quotations MODIFY customer_id INT NULL`,
   },
+  // Parts Sales: counter sales of spare parts — no bike, customer optional (walk-in name/phone typed instead).
+  ...['customer_id', 'bike_id'].map((column) => ({
+    name: `invoices.${column} nullable`,
+    table: 'invoices',
+    column,
+    needed: (col) => col && col.nullable === 'NO',
+    sql: `ALTER TABLE invoices MODIFY ${column} INT NULL`,
+  })),
+  ...[
+    ['guest_name', 'VARCHAR(120) NULL AFTER bike_id'],
+    ['guest_phone', 'VARCHAR(20) NULL AFTER guest_name'],
+    ['is_parts_sale', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER guest_phone'],
+    // Odometer reading at which the bike is due for its next service (printed on the bill).
+    ['next_service_km', 'INT NULL AFTER is_parts_sale'],
+  ].map(([column, def]) => ({
+    name: `invoices.${column}`,
+    table: 'invoices',
+    column,
+    needed: (col) => !col,
+    sql: `ALTER TABLE invoices ADD COLUMN ${column} ${def}`,
+  })),
   // Labour lines record which staff member did the work, so it can be added to their payroll.
   ...['job_card_items', 'quotation_items', 'invoice_items'].map((table) => ({
     name: `${table}.staff_id`,
@@ -110,6 +131,43 @@ const NEW_TABLES = {
     updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
   ) ENGINE=InnoDB`,
   // Settings → Service Categories: quick picks for a job card's description.
+  // Salary advances, recorded date-wise; a month's advances are deducted in that month's payroll.
+  salary_advances: `CREATE TABLE IF NOT EXISTS salary_advances (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    staff_id   INT NOT NULL,
+    adv_date   DATE NOT NULL,
+    amount     DECIMAL(12,2) NOT NULL,
+    note       VARCHAR(255) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_advances_staff_date (staff_id, adv_date),
+    CONSTRAINT fk_advances_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`,
+  // Staff attendance: one row per staff member per day.
+  staff_attendance: `CREATE TABLE IF NOT EXISTS staff_attendance (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    staff_id   INT NOT NULL,
+    att_date   DATE NOT NULL,
+    status     ENUM('Present','Half Day','Absent','Leave') NOT NULL,
+    check_in   TIME NULL,
+    check_out  TIME NULL,
+    note       VARCHAR(255) NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_attendance_staff_day (staff_id, att_date),
+    INDEX idx_attendance_date (att_date),
+    CONSTRAINT fk_attendance_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`,
+  // Service reminders: "bring the bike in for service on this date" — shown under the 🔔 when due.
+  service_reminders: `CREATE TABLE IF NOT EXISTS service_reminders (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    bike_id       INT NOT NULL,
+    reminder_date DATE NOT NULL,
+    note          VARCHAR(255) NULL,
+    status        ENUM('Pending','Done') NOT NULL DEFAULT 'Pending',
+    done_at       DATETIME NULL,
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_reminder_due (status, reminder_date),
+    CONSTRAINT fk_reminders_bike FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`,
   service_categories: `CREATE TABLE IF NOT EXISTS service_categories (
     id         INT AUTO_INCREMENT PRIMARY KEY,
     name       VARCHAR(100) NOT NULL UNIQUE,

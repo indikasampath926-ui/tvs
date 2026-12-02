@@ -20,7 +20,9 @@ export async function runAction(fn: () => Promise<string>): Promise<ActionResult
       return { ok: false, error: 'Cannot reach the MySQL database. Check your .env.local settings.' };
     }
     console.error(err);
-    return { ok: false, error: 'Something went wrong. Check the server logs for details.' };
+    // Locally (next dev) show the real reason to speed up fixing; the live site keeps the generic message.
+    const detail = process.env.NODE_ENV !== 'production' && err instanceof Error ? ` (${err.message})` : '';
+    return { ok: false, error: `Something went wrong. Check the server logs for details.${detail}` };
   }
 }
 

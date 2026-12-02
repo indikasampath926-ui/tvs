@@ -1,0 +1,254 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { PackageOpen, Printer, Search, ShoppingCart, TrendingUp } from 'lucide-react';
+import { createPartsSale } from '@/actions/billing';
+import { InvoicePrintModal, invoiceBalance } from '@/components/InvoicePrint';
+import { LineItemsEditor } from '@/components/LineItemsEditor';
+import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
+import { SearchSelect } from '@/components/SearchSelect';
+import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
+import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
+import type { Customer, Invoice, LineItem, Part, PaymentLine } from '@/lib/types';
+
+const STATUS_CLS: Record<Invoice['status'], string> = {
+  Paid: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  'Partial Credit': 'border-amber-200 bg-amber-50 text-amber-800',
+  'Unpaid Credit': 'border-rose-200 bg-rose-50 text-rose-700',
+};
+
+export function PartsSalesView({ sales, customers, parts }: { sales: Invoice[]; customers: Customer[]; parts: Part[] }) {
+  const [q, setQ] = useState('');
+  const [newOpen, setNewOpen] = useState(false);
+  const [receipt, setReceipt] = useState<Invoice | null>(null);
+  // Id of the newest sale when "Complete Sale" was clicked; the receipt opens once a newer one arrives.
+  const [waitingAfter, setWaitingAfter] = useState<number | null>(null);
+  const today = isoDate();
+  const month = today.slice(0, 7);
+
+  const stats = useMemo(() => {
+    const units = (list: Invoice[]) => list.reduce((s, i) => s + i.items.reduce((u, it) => u + it.qty, 0), 0);
+    const todays = sales.filter((s) => s.date === today);
+    const months = sales.filter((s) => s.date.startsWith(month));
+    return {
+      todayTotal: todays.reduce((s, i) => s + i.totalAmount, 0),
+      todayUnits: units(todays),
+      monthTotal: months.reduce((s, i) => s + i.totalAmount, 0),
+      monthUnits: units(months),
+    };
+  }, [sales, today, month]);
+
+  const shown = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    if (!s) return sales;
+    return sales.filter(
+      (i) =>
+        [i.invoiceNumber, i.customerName, i.customerPhone].some((v) => v.toLowerCase().includes(s)) ||
+        i.items.some((it) => it.name.toLowerCase().includes(s)),
+    );
+  }, [sales, q]);
+
+  // Right after a sale is saved, open its receipt as soon as the new sale shows up in the list.
+  const latest = sales[0];
+  useEffect(() => {
+    if (waitingAfter !== null && latest && latest.id !== waitingAfter) {
+      setReceipt(latest);
+      setWaitingAfter(null);
+    }
+  }, [waitingAfter, latest]);
+
+  const card = (label: string, value: string, sub: string, Icon: typeof TrendingUp, tone: string) => (
+    <div className={`${cardCls} p-4`}>
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium text-slate-500">{label}</span>
+        <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${tone}`}>
+          <Icon className="h-4 w-4" />
+        </div>
+      </div>
+      <p className="mt-2 truncate text-xl font-bold text-slate-900 sm:text-2xl">{value}</p>
+      <p className="mt-1 text-xs text-slate-500">{sub}</p>
+    </div>
+  );
+
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {card('Parts Sales Today', formatLKR(stats.todayTotal), `${stats.todayUnits} parts sold`, TrendingUp, 'bg-emerald-50 text-emerald-600')}
+        {card('Parts Sales This Month', formatLKR(stats.monthTotal), `${stats.monthUnits} parts sold`, PackageOpen, 'bg-blue-50 text-blue-600')}
+      </div>
+
+      <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center`}>
+        <div className="relative">
+          <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Sale #, customer, phone, part…" className={`${inputCls} w-64 py-1.5 pl-8 text-xs`} />
+        </div>
+        <button onClick={() => setNewOpen(true)} className={`${btn('primary')} self-start sm:self-auto`}>
+          <ShoppingCart className="h-4 w-4" /> New Sale
+        </button>
+      </div>
+
+      <div className={`${cardCls} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className={theadRowCls}>
+                <th className="px-4 py-3">Sale #</th>
+                <th className="px-4 py-3">Date</th>
+                <th className="px-4 py-3">Customer</th>
+                <th className="px-4 py-3">Parts</th>
+                <th className="px-4 py-3 text-right">Total</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Receipt</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-sm">
+              {shown.length === 0 && <EmptyRow colSpan={7}>{q ? 'No sales match your search.' : 'No parts sales yet — click “New Sale”.'}</EmptyRow>}
+              {shown.map((s) => {
+                const bal = invoiceBalance(s);
+                return (
+                  <tr key={s.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 font-semibold whitespace-nowrap text-slate-900">{s.invoiceNumber}</td>
+                    <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-600">{s.date}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-slate-900">{s.customerName}</div>
+                      {s.customerPhone && <div className="text-xs text-slate-500">{s.customerPhone}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {s.items.slice(0, 2).map((it, i) => (
+                        <div key={i}>
+                          {it.qty} × {it.name}
+                        </div>
+                      ))}
+                      {s.items.length > 2 && <div className="text-slate-400">+ {s.items.length - 2} more</div>}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-900">
+                      {formatLKR(s.totalAmount)}
+                      {bal > 0 && <div className="text-[11px] font-medium text-amber-700">Credit {formatLKR(bal)}</div>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge cls={STATUS_CLS[s.status]}>{s.status}</Badge>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button onClick={() => setReceipt(s)} className={btn('secondary', 'sm')}>
+                        <Printer className="h-3.5 w-3.5" /> Print
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <Modal open={newOpen} onClose={() => setNewOpen(false)} title="New Spare Parts Sale" size="max-w-3xl">
+        {newOpen && (
+          <NewSaleForm
+            customers={customers}
+            parts={parts}
+            onClose={() => setNewOpen(false)}
+            onSaved={() => {
+              setNewOpen(false);
+              setReceipt(null);
+              setWaitingAfter(sales[0]?.id ?? 0);
+            }}
+          />
+        )}
+      </Modal>
+      <InvoicePrintModal invoice={receipt} onClose={() => setReceipt(null)} />
+    </>
+  );
+}
+
+function NewSaleForm({ customers, parts, onClose, onSaved }: { customers: Customer[]; parts: Part[]; onClose: () => void; onSaved: () => void }) {
+  const [customerId, setCustomerId] = useState(0);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [items, setItems] = useState<LineItem[]>([]);
+  const [discount, setDiscount] = useState(0);
+  const [paymentLines, setPaymentLines] = useState<PaymentLine[]>([]);
+  const [credit, setCredit] = useState(0);
+  const { pending, run } = useAction();
+
+  const customerOptions = useMemo(() => customers.map((c) => ({ value: c.id, label: c.name, hint: c.phone })), [customers]);
+  const subtotal = calcItemsSubtotal(items);
+  const net = Math.max(0, subtotal - discount);
+  const paid = sumPayments(paymentLines);
+  // Credit is only allowed for a registered customer.
+  const creditNow = customerId ? credit : 0;
+  const balanced = Math.round((paid + creditNow) * 100) === Math.round(net * 100);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(
+          () =>
+            createPartsSale({
+              customerId: customerId || undefined,
+              name,
+              phone,
+              items,
+              discount,
+              payments: paymentLines.filter((p) => p.amount > 0),
+            }),
+          onSaved,
+        );
+      }}
+      className="space-y-4 p-6"
+    >
+      <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div>
+          <label className={labelCls}>Registered Customer</label>
+          <SearchSelect
+            options={customerOptions}
+            value={customerId}
+            onChange={(v) => {
+              setCustomerId(v);
+              if (!v) setCredit(0);
+            }}
+            clearable
+            placeholder="Walk-in (optional — pick to allow credit)"
+            emptyText="No customer with that name or phone"
+          />
+        </div>
+        {!customerId && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Customer Name</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Optional" className={inputCls} />
+            </div>
+            <div>
+              <label className={labelCls}>Phone</label>
+              <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} placeholder="Optional" className={inputCls} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems partsOnly />
+
+      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr]">
+        <div>
+          <label className={labelCls}>Bill Discount (LKR)</label>
+          <input type="number" min={0} max={subtotal} value={discount} onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))} className={inputCls} />
+          <p className="mt-3 text-xs text-slate-500">Net Total</p>
+          <p className="text-lg font-bold text-slate-900">{formatLKR(net)}</p>
+        </div>
+        <div>
+          <label className={labelCls}>Payment</label>
+          {customerId ? (
+            <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} credit={credit} onCreditChange={setCredit} />
+          ) : (
+            <>
+              <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} />
+              <p className="mt-1 text-[11px] text-slate-500">Walk-in sales are paid in full. Pick a registered customer above to sell on credit.</p>
+            </>
+          )}
+        </div>
+      </div>
+
+      <ModalFooter onCancel={onClose} submitLabel="Complete Sale" pending={pending} disabled={items.length === 0 || !balanced} variant="success" />
+    </form>
+  );
+}

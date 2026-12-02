@@ -5,6 +5,8 @@ import { UserError, id, num, runAction, text } from '@/lib/action-utils';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import { insertItems, sanitizeItems } from '@/lib/line-items';
 import { cleanBike, cleanCustomer } from '@/lib/registration';
+import { PLATE_HINT, formatPlate, isValidPlate } from '@/lib/plate';
+import { completeBikeReminders } from '@/lib/reminders';
 import type { LineItem } from '@/lib/types';
 
 /** Everything typed on the quotation form is optional. */
@@ -28,7 +30,8 @@ const plateKey = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function prepareQuotation(input: QuotationInput) {
   const name = text(input.name, 'Customer name', { max: 120 });
   const phone = text(input.phone, 'Phone', { max: 20 });
-  const plate = text(input.plate, 'Bike plate', { max: 25 }).toUpperCase();
+  const plate = formatPlate(text(input.plate, 'Bike plate', { max: 25 }));
+  if (plate && !isValidPlate(plate)) throw new UserError(`Bike plate "${plate}" is not valid. ${PLATE_HINT}`);
   const model = text(input.model, 'Make & model', { max: 100 });
   const discount = num(input.discount || 0, 'Discount', { min: 0 });
   const validDays = num(input.validDays || 7, 'Validity', { min: 1, max: 365, int: true });
@@ -202,6 +205,9 @@ export async function convertQuotationToJob(quotationId: number, mechanicId?: nu
       );
       // The quotation discount is pre-filled on the invoice form via job_cards.quotation_id.
       await execute(`UPDATE quotations SET status = 'Converted' WHERE id = ?`, [q.id], conn);
+      // The bike is in for service, so any pending service reminder for it is fulfilled.
+      const [bikeRow] = await query<{ plate: string }>('SELECT plate_number AS plate FROM bikes WHERE id = ?', [q.bikeId], conn);
+      await completeBikeReminders(conn, q.bikeId!, jobNumber, bikeRow?.plate ?? '');
       await logActivity(conn, 'Quotations', `Converted Quotation ${q.num} into Job Card ${jobNumber}`);
       return `Converted ${q.num} to Job Card ${jobNumber}`;
     });

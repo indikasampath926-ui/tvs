@@ -8,7 +8,11 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     // Activity History moved under Settings.
-    return [{ source: '/activity-log', destination: '/settings/activity-log', permanent: true }];
+    return [
+      { source: '/activity-log', destination: '/settings/activity-log', permanent: true },
+      // Staff Attendance moved under Staff & Payroll.
+      { source: '/attendance', destination: '/payroll/attendance', permanent: true },
+    ];
   },
 };
 

@@ -5,6 +5,12 @@ import { UserError, id, runAction, text } from '@/lib/action-utils';
 import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
 import { CURRENT_USER } from '@/lib/config';
 
+/** Service reminder chosen when the bike is registered (if any). */
+async function addReminder(conn: Parameters<typeof execute>[2], bikeId: number, date: string | null) {
+  if (!date) return;
+  await execute('INSERT INTO service_reminders (bike_id, reminder_date) VALUES (?, ?)', [bikeId, date], conn);
+}
+
 export async function registerCustomer(customer: CustomerInput, bike: BikeInput) {
   return runAction(async () => {
     const c = cleanCustomer(customer);
@@ -17,12 +23,13 @@ export async function registerCustomer(customer: CustomerInput, bike: BikeInput)
         [code, c.name, c.phone, c.nic, c.address],
         conn,
       );
-      await execute(
+      const bikeRes = await execute(
         `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, current_mileage)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [res.insertId, b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, b.mileage],
         conn,
       );
+      await addReminder(conn, bikeRes.insertId, b.reminderDate);
       await logActivity(conn, 'Customers', `Registered new customer ${c.name} (${code}) with bike ${b.plateNumber}`, CURRENT_USER.name);
       return `Registered ${c.name} (${b.plateNumber})`;
     });
@@ -56,12 +63,13 @@ export async function addBike(customerId: number, bike: BikeInput) {
     const [cust] = await query<{ name: string }>('SELECT full_name AS name FROM customers WHERE id = ?', [cid]);
     if (!cust) throw new UserError('Customer not found.');
     return withTransaction(async (conn) => {
-      await execute(
+      const bikeRes = await execute(
         `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, current_mileage)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [cid, b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, b.mileage],
         conn,
       );
+      await addReminder(conn, bikeRes.insertId, b.reminderDate);
       await logActivity(conn, 'Customers', `Added motorcycle ${b.plateNumber} (${b.makeModel}) to ${cust.name}`, CURRENT_USER.name);
       return `Added ${b.plateNumber} to ${cust.name}`;
     });

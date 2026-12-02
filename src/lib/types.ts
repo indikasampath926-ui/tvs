@@ -189,8 +189,14 @@ export interface Invoice {
   invoiceNumber: string;
   jobCardId: number | null;
   jobNumber: string | null;
-  customerId: number;
-  bikeId: number;
+  /** null for a walk-in parts sale. */
+  customerId: number | null;
+  /** null for a parts sale (no bike). */
+  bikeId: number | null;
+  /** Counter sale of spare parts (Parts Sales page). */
+  isPartsSale: boolean;
+  /** Odometer reading (km) for the next service, if given when invoicing. */
+  nextServiceKm: number | null;
   date: string;
   dueDate: string;
   paymentMethod: PaymentMethod;
@@ -207,6 +213,41 @@ export interface Invoice {
   payments: Payment[];
 }
 
+export const ATTENDANCE_STATUSES = ['Present', 'Half Day', 'Absent', 'Leave'] as const;
+export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
+
+/** One staff member's attendance for a day (status null = not marked yet). */
+export interface AttendanceRow {
+  staffId: number;
+  name: string;
+  role: string;
+  status: AttendanceStatus | null;
+  checkIn: string | null;
+  checkOut: string | null;
+  note: string | null;
+}
+
+/** Attendance totals for a staff member over a month. */
+export interface AttendanceSummary {
+  staffId: number;
+  name: string;
+  present: number;
+  halfDay: number;
+  absent: number;
+  leave: number;
+  /** Present + ½ × Half Day. */
+  daysWorked: number;
+}
+
+/** A salary advance given on a date (deducted in that month's payroll). */
+export interface SalaryAdvance {
+  id: number;
+  staffId: number;
+  date: string;
+  amount: number;
+  note: string | null;
+}
+
 export interface PayrollRow {
   staffId: number;
   name: string;
@@ -219,7 +260,10 @@ export interface PayrollRow {
   commissionBonus: number;
   /** Labour charges credited to this staff member on invoices issued in the month. */
   laborEarnings: number;
+  /** Total advances for the month (typedAdvance + dated advances). */
   advances: number;
+  /** Amount typed on the payslip before date-wise advances existed. */
+  typedAdvance: number;
   isPaid: boolean;
   paidAt: string | null;
 }
@@ -236,4 +280,22 @@ export interface NavCounts {
   activeJobs: number;
   creditInvoices: number;
   lowStock: number;
+  /** Pending service reminders whose date is today or earlier. */
+  dueReminders: number;
+}
+
+/** A "bring the bike in for service on this date" reminder. */
+export interface ServiceReminder {
+  id: number;
+  bikeId: number;
+  customerId: number;
+  reminderDate: string;
+  note: string | null;
+  status: 'Pending' | 'Done';
+  doneAt: string | null;
+  plateNumber: string;
+  makeModel: string;
+  mileage: number;
+  customerName: string;
+  customerPhone: string;
 }

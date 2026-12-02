@@ -5,7 +5,9 @@ import { useMemo, useState } from 'react';
 import { Bike as BikeIcon, ChevronLeft, ChevronRight, Search, UserPlus, Wrench } from 'lucide-react';
 import { addBike, registerCustomer } from '@/actions/customers';
 import { Modal, ModalFooter, Plate, btn, cardCls, formToObject, inputCls, labelCls, useAction } from '@/components/ui';
+import { isoDate } from '@/lib/format';
 import type { Bike, Customer } from '@/lib/types';
+import { PlateInput } from '@/components/PlateInput';
 
 const PAGE_SIZE = 6;
 
@@ -159,7 +161,7 @@ function BikeFields() {
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div>
         <label className={labelCls}>Registration Plate No *</label>
-        <input required name="plateNumber" placeholder="e.g. WP BGH-5512" className={`${inputCls} uppercase`} />
+        <PlateInput required name="plateNumber" />
       </div>
       <div>
         <label className={labelCls}>Make & Model *</label>
@@ -168,6 +170,11 @@ function BikeFields() {
       <div>
         <label className={labelCls}>Current Odometer (km) *</label>
         <input required type="number" min={0} name="mileage" placeholder="e.g. 15400" className={inputCls} />
+      </div>
+      <div>
+        <label className={labelCls}>Service Reminder</label>
+        {/* Optional: the 🔔 shows this bike on the chosen date (Service Reminders page lists them all). */}
+        <input type="date" name="reminderDate" min={isoDate()} className={inputCls} />
       </div>
       <div>
         <label className={labelCls}>Model Year</label>
@@ -186,7 +193,7 @@ function BikeFields() {
 }
 
 function bikeFrom(f: Record<string, string>) {
-  return { plateNumber: f.plateNumber, makeModel: f.makeModel, mileage: f.mileage, year: f.year, chassisNo: f.chassisNo, engineNo: f.engineNo };
+  return { plateNumber: f.plateNumber, makeModel: f.makeModel, mileage: f.mileage, year: f.year, chassisNo: f.chassisNo, engineNo: f.engineNo, reminderDate: f.reminderDate };
 }
 
 function RegisterForm({ onClose }: { onClose: () => void }) {

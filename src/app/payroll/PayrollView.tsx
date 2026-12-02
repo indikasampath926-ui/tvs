@@ -2,16 +2,16 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Printer, UserPlus } from 'lucide-react';
-import { addStaff, markSalaryPaid, savePayroll } from '@/actions/payroll';
+import { Plus, Printer, Trash2, UserPlus } from 'lucide-react';
+import { addSalaryAdvance, addStaff, deleteSalaryAdvance, markSalaryPaid, savePayroll } from '@/actions/payroll';
 import { TotalRow } from '@/components/DocItemsTable';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { GARAGE } from '@/lib/config';
-import { formatDateTime, formatLKR, monthLabel } from '@/lib/format';
+import { formatDateTime, formatLKR, isoDate, monthLabel } from '@/lib/format';
 import { calcNetSalary } from '@/lib/payroll';
-import { STAFF_DESIGNATIONS, type PayrollRow } from '@/lib/types';
+import { STAFF_DESIGNATIONS, type PayrollRow, type SalaryAdvance } from '@/lib/types';
 
-export function PayrollView({ month, rows }: { month: string; rows: PayrollRow[] }) {
+export function PayrollView({ month, rows, advances }: { month: string; rows: PayrollRow[]; advances: SalaryAdvance[] }) {
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
   const [slipId, setSlipId] = useState<number | null>(null);
@@ -118,13 +118,13 @@ export function PayrollView({ month, rows }: { month: string; rows: PayrollRow[]
           </button>
         }
       >
-        {slip && <Payslip row={slip} month={month} onClose={() => setSlipId(null)} />}
+        {slip && <Payslip row={slip} month={month} advances={advances.filter((a) => a.staffId === slip.staffId)} onClose={() => setSlipId(null)} />}
       </Modal>
     </>
   );
 }
 
-function Payslip({ row, month, onClose }: { row: PayrollRow; month: string; onClose: () => void }) {
+function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: string; advances: SalaryAdvance[]; onClose: () => void }) {
   const { pending, run } = useAction();
   const { otPay, gross, net } = calcNetSalary(row);
   return (
@@ -135,7 +135,7 @@ function Payslip({ row, month, onClose }: { row: PayrollRow; month: string; onCl
           onSubmit={(e) => {
             e.preventDefault();
             const f = formToObject(e.currentTarget);
-            run(() => savePayroll(row.staffId, month, { workingDays: f.workingDays, overtimeHours: f.overtimeHours, commissionBonus: f.commissionBonus, advances: f.advances }));
+            run(() => savePayroll(row.staffId, month, { workingDays: f.workingDays, overtimeHours: f.overtimeHours, commissionBonus: f.commissionBonus }));
           }}
           className="no-print space-y-3 rounded-lg border border-slate-200 p-4"
         >
@@ -152,14 +152,12 @@ function Payslip({ row, month, onClose }: { row: PayrollRow; month: string; onCl
               <label className={labelCls}>Job Commission / Bonus (LKR)</label>
               <input type="number" min={0} name="commissionBonus" defaultValue={row.commissionBonus} className={inputCls} />
             </div>
-            <div>
-              <label className={labelCls}>Salary Advances Deducted (LKR)</label>
-              <input type="number" min={0} name="advances" defaultValue={row.advances} className={inputCls} />
-            </div>
           </div>
           <ModalFooter onCancel={onClose} submitLabel="Update Calculations" pending={pending} />
         </form>
       )}
+
+      <AdvancesPanel row={row} month={month} advances={advances} />
 
       <div id="printable-area" className="space-y-4">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3">
@@ -179,9 +177,93 @@ function Payslip({ row, month, onClose }: { row: PayrollRow; month: string; onCl
           <TotalRow label="Job Commissions & Bonus:" value={`+ ${formatLKR(row.commissionBonus)}`} className="text-emerald-700" />
           <TotalRow label="Gross Earnings:" value={formatLKR(gross)} className="border-t border-slate-200 pt-1.5 font-medium" />
           <TotalRow label="Less: Salary Advances:" value={`- ${formatLKR(row.advances)}`} className="text-rose-600" />
+          {(advances.length > 0 || row.typedAdvance > 0) && (
+            <div className="space-y-0.5 pl-3 text-[11px] text-slate-500">
+              {row.typedAdvance > 0 && <TotalRow label="• Earlier entry" value={formatLKR(row.typedAdvance)} />}
+              {advances.map((a) => (
+                <TotalRow key={a.id} label={`• ${a.date}${a.note ? ` — ${a.note}` : ''}`} value={formatLKR(a.amount)} />
+              ))}
+            </div>
+          )}
           <TotalRow label="Net Take-Home Salary:" value={formatLKR(net)} className="border-t border-slate-200 pt-2 text-sm font-bold text-slate-900" />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Date-wise salary advances for this staff member and month: list + add (locked once the salary is paid). */
+function AdvancesPanel({ row, month, advances }: { row: PayrollRow; month: string; advances: SalaryAdvance[] }) {
+  const { pending, run } = useAction();
+  const today = isoDate();
+  const first = `${month}-01`;
+  const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const [date, setDate] = useState(today.startsWith(month) ? today : first);
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const small = `${inputCls} py-1.5 text-xs`;
+
+  return (
+    <div className="no-print space-y-2 rounded-lg border border-rose-100 bg-rose-50/30 p-4">
+      <div className="flex items-center justify-between">
+        <h4 className="text-xs font-semibold tracking-wider text-rose-700 uppercase">Salary Advances — {monthLabel(month)}</h4>
+        <span className="text-xs font-bold text-rose-700">Total: {formatLKR(row.advances)}</span>
+      </div>
+      {advances.length === 0 && row.typedAdvance === 0 && <p className="text-xs text-slate-400">No advances this month.</p>}
+      {(advances.length > 0 || row.typedAdvance > 0) && (
+        <div className="divide-y divide-rose-100 rounded-lg border border-rose-100 bg-white text-xs">
+          {row.typedAdvance > 0 && (
+            <div className="flex items-center justify-between px-3 py-1.5 text-slate-500">
+              <span>Earlier entry (typed on the payslip)</span>
+              <span className="font-semibold">{formatLKR(row.typedAdvance)}</span>
+            </div>
+          )}
+          {advances.map((a) => (
+            <div key={a.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <span className="text-slate-700">
+                <strong>{a.date}</strong>
+                {a.note && <span className="text-slate-500"> — {a.note}</span>}
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="font-semibold text-rose-700">{formatLKR(a.amount)}</span>
+                {!row.isPaid && (
+                  <button
+                    type="button"
+                    title="Delete advance"
+                    disabled={pending}
+                    onClick={() => confirm(`Delete the ${formatLKR(a.amount)} advance on ${a.date}?`) && run(() => deleteSalaryAdvance(a.id))}
+                    className="text-rose-400 hover:text-rose-700"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {!row.isPaid && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(
+              () => addSalaryAdvance(row.staffId, date, amount, note),
+              () => {
+                setAmount('');
+                setNote('');
+              },
+            );
+          }}
+          className="grid grid-cols-1 gap-2 sm:grid-cols-[140px_120px_1fr_auto]"
+        >
+          <input type="date" required min={first} max={last} value={date} onChange={(e) => setDate(e.target.value)} className={small} />
+          <input type="number" required min={1} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount (LKR)" className={small} />
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={255} placeholder="Note (optional)" className={small} />
+          <button type="submit" disabled={pending || !amount} className={btn('danger', 'sm')}>
+            <Plus className="h-3.5 w-3.5" /> Add Advance
+          </button>
+        </form>
+      )}
     </div>
   );
 }

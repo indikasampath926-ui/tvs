@@ -3,6 +3,7 @@
 import { Printer } from 'lucide-react';
 import { DocItemsTable, TotalRow } from './DocItemsTable';
 import { Modal, btn } from './ui';
+import { WhatsAppShareButton } from './WhatsAppShare';
 import { GARAGE } from '@/lib/config';
 import { formatLKR } from '@/lib/format';
 import { printDocument } from '@/lib/print';
@@ -26,9 +27,12 @@ export function InvoicePrintModal({ invoice, onClose }: { invoice: Invoice | nul
       title={`Invoice ${invoice?.invoiceNumber ?? ''}`}
       size="max-w-2xl"
       actions={
-        <button onClick={() => printDocument('A5')} className={btn('primary', 'sm')}>
-          <Printer className="h-3.5 w-3.5" /> Print Invoice (A5)
-        </button>
+        <>
+          {invoice && <WhatsAppShareButton invoice={invoice} />}
+          <button onClick={() => printDocument('A5')} className={btn('primary', 'sm')}>
+            <Printer className="h-3.5 w-3.5" /> Print Invoice (A5)
+          </button>
+        </>
       }
     >
       {invoice && <InvoiceDocument inv={invoice} />}
@@ -60,12 +64,20 @@ export function InvoiceDocument({ inv }: { inv: Invoice }) {
           <p className="mt-0.5 text-sm font-bold text-slate-900">{inv.customerName}</p>
           <p className="text-slate-600">{inv.customerPhone}</p>
         </div>
-        <div className="text-right">
-          <span className="text-[10px] font-semibold text-slate-400 uppercase">Vehicle</span>
-          <p className="mt-0.5 text-sm font-bold text-slate-900">
-            {inv.plateNumber} ({inv.makeModel})
-          </p>
-        </div>
+        {inv.plateNumber ? (
+          <div className="text-right">
+            <span className="text-[10px] font-semibold text-slate-400 uppercase">Vehicle</span>
+            <p className="mt-0.5 text-sm font-bold text-slate-900">
+              {inv.plateNumber} ({inv.makeModel})
+            </p>
+            {inv.nextServiceKm && <p className="text-xs font-semibold text-blue-700">Next service at {inv.nextServiceKm.toLocaleString()} km</p>}
+          </div>
+        ) : (
+          <div className="text-right">
+            <span className="text-[10px] font-semibold text-slate-400 uppercase">Sale</span>
+            <p className="mt-0.5 text-sm font-bold text-slate-900">Spare Parts</p>
+          </div>
+        )}
       </div>
       <DocItemsTable items={inv.items} />
       <div className="flex justify-end">

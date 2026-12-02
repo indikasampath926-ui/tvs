@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   BadgeDollarSign,
+  BellRing,
   ClipboardList,
   FileSpreadsheet,
   History,
@@ -12,6 +13,7 @@ import {
   Menu,
   Package,
   Receipt,
+  ShoppingCart,
   Tags,
   UserCog,
   Users,
@@ -20,6 +22,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { CURRENT_USER } from '@/lib/config';
+import { ReminderBell } from './ReminderBell';
 import type { NavCounts } from '@/lib/types';
 
 type NavItem = {
@@ -41,6 +44,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   {
     section: 'Workshop Operations',
     items: [
+      { href: '/reminders', label: 'Service Reminders', icon: BellRing, title: 'Service Reminders', subtitle: '', badge: 'dueReminders', badgeClass: 'bg-rose-500/20 text-rose-300' },
       { href: '/customers', label: 'Bike Registration', icon: Users, title: 'Customer & Bike Registration', subtitle: '' },
       { href: '/job-cards', label: 'Job Cards & POS', icon: ClipboardList, title: 'Job Cards & POS', subtitle: '', badge: 'activeJobs', badgeClass: 'bg-blue-500/20 text-blue-300' },
       { href: '/quotations', label: 'Quotations & Estimates', icon: FileSpreadsheet, title: 'Quotations & Repair Estimates', subtitle: 'Create itemized estimates and convert directly into job cards' },
@@ -49,6 +53,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   {
     section: 'Finance & Stock',
     items: [
+      { href: '/parts-sales', label: 'Parts Sales', icon: ShoppingCart, title: 'Spare Parts Sales', subtitle: '' },
       { href: '/billing', label: 'Credit Ledger', icon: Receipt, title: 'Credit Ledger', subtitle: '', badge: 'creditInvoices', badgeClass: 'bg-amber-500/20 text-amber-300' },
       { href: '/inventory', label: 'Spare Parts', icon: Package, title: 'Spare Parts Inventory', subtitle: '', badge: 'lowStock', badgeClass: 'bg-rose-500/20 text-rose-300' },
     ],
@@ -192,6 +197,7 @@ export function AppShell({ counts, children }: { counts: NavCounts | null; child
               {counts ? 'MySQL Connected' : 'Database Offline'}
             </span>
             <LiveClock />
+            <ReminderBell count={counts?.dueReminders ?? 0} />
           </div>
         </header>
 

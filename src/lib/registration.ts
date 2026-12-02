@@ -1,4 +1,5 @@
-import { num, text } from './action-utils';
+import { UserError, dateStr, num, text } from './action-utils';
+import { PLATE_HINT, formatPlate, isValidPlate } from './plate';
 
 export interface BikeInput {
   plateNumber: string;
@@ -7,6 +8,8 @@ export interface BikeInput {
   chassisNo?: string;
   engineNo?: string;
   year?: string;
+  /** Optional next-service date (YYYY-MM-DD) — creates a service reminder. */
+  reminderDate?: string;
 }
 
 export interface CustomerInput {
@@ -18,13 +21,16 @@ export interface CustomerInput {
 
 /** Validates and normalises motorcycle details from a form (server side). Only the plate is required when `quick` is set. */
 export function cleanBike(b: BikeInput, { quick = false } = {}) {
+  const plateNumber = formatPlate(text(b.plateNumber, 'Registration plate', { required: true, max: 25 }));
+  if (!isValidPlate(plateNumber)) throw new UserError(`Registration plate "${plateNumber}" is not valid. ${PLATE_HINT}`);
   return {
-    plateNumber: text(b.plateNumber, 'Registration plate', { required: true, max: 25 }).toUpperCase(),
+    plateNumber,
     makeModel: text(b.makeModel, 'Make & model', { required: !quick, max: 100 }),
     mileage: num(b.mileage || 0, 'Odometer', { min: 0, int: true }),
     chassisNo: text(b.chassisNo, 'Chassis number', { max: 50 }).toUpperCase() || null,
     engineNo: text(b.engineNo, 'Engine number', { max: 50 }).toUpperCase() || null,
     year: text(b.year, 'Year', { max: 4 }) || null,
+    reminderDate: b.reminderDate ? dateStr(b.reminderDate, 'Service reminder date') : null,
   };
 }
 

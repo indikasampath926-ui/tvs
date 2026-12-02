@@ -21,6 +21,8 @@ type Props = {
   parts: Part[];
   invoices: Invoice[];
   serviceCategories: ServiceCategory[];
+  /** Unpaid credit per customer, warned about when opening a job card. */
+  creditByCustomer: Record<number, { amount: number; bills: number }>;
   newJob: { customerId?: number; bikeId?: number } | null;
 };
 
@@ -32,9 +34,9 @@ const STATUS_SELECT_CLS: Record<JobStatus, string> = {
   Completed: 'bg-slate-100 text-slate-500 border-slate-200',
 };
 
-export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, serviceCategories, newJob }: Props) {
+export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, serviceCategories, creditByCustomer, newJob }: Props) {
   const router = useRouter();
-  const [filter, setFilter] = useState<'All' | JobStatus>('All');
+  const [filter, setFilter] = useState<'All' | JobStatus>('Pending');
   const [q, setQ] = useState('');
   const [newOpen, setNewOpen] = useState(!!newJob);
   const [detailsId, setDetailsId] = useState<number | null>(null);
@@ -74,7 +76,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
     <>
       <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 xl:flex-row xl:items-center`}>
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 xl:pb-0">
-          {(['All', ...JOB_STATUSES] as const).map((st) => (
+          {([...JOB_STATUSES, 'All'] as const).map((st) => (
             <button
               key={st}
               onClick={() => setFilter(st)}
@@ -202,10 +204,15 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
         key={newJobKey ?? 'manual'}
         open={newOpen}
         onClose={closeNew}
+        onCreated={() => {
+          setFilter('Pending');
+          setQ('');
+        }}
         customers={customers}
         bikes={bikes}
         staff={staff}
         serviceCategories={serviceCategories}
+        creditByCustomer={creditByCustomer}
         initialCustomerId={newJob?.customerId}
         initialBikeId={newJob?.bikeId}
       />

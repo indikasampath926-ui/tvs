@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { createInvoice } from '@/actions/billing';
-import { calcItemsSubtotal, formatLKR } from '@/lib/format';
+import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Bike, Customer, JobCard, LineItem, Part, PaymentLine } from '@/lib/types';
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
 import { LineItemsEditor } from './LineItemsEditor';
@@ -37,6 +37,11 @@ function InvoiceForm({ onClose, onCreated, job, customers, bikes, parts }: Omit<
   // Every amount box (Cash, Card, Bank Transfer, Credit) starts empty; the cashier splits the total across them.
   const [paymentLines, setPaymentLines] = useState<PaymentLine[]>([]);
   const [credit, setCredit] = useState(0);
+  const [wantReminder, setWantReminder] = useState(false);
+  const [reminderDate, setReminderDate] = useState('');
+  const [nextServiceKm, setNextServiceKm] = useState('');
+  // Bike's latest odometer reading, as a hint for the next-service km.
+  const currentKm = bikes.find((b) => b.id === sel.bikeId)?.mileage ?? 0;
   const { pending, run } = useAction();
 
   const subtotal = calcItemsSubtotal(items);
@@ -56,6 +61,8 @@ function InvoiceForm({ onClose, onCreated, job, customers, bikes, parts }: Omit<
           items,
           discount,
           payments: payments.filter((p) => p.amount > 0),
+          reminderDate: wantReminder && reminderDate ? reminderDate : undefined,
+          nextServiceKm: nextServiceKm || undefined,
         }),
       () => {
         onClose();
@@ -74,6 +81,48 @@ function InvoiceForm({ onClose, onCreated, job, customers, bikes, parts }: Omit<
         disabled={!!job}
         onChange={(customerId, bikeId) => setSel({ customerId, bikeId })}
       />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          {/* Optional: tick to set a date — the 🔔 shows this bike on that day (Service Reminders page lists them all). */}
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={wantReminder}
+              onChange={(e) => {
+                setWantReminder(e.target.checked);
+                if (!e.target.checked) setReminderDate('');
+              }}
+              className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+            />
+            Set next service reminder
+          </label>
+          {wantReminder && (
+            <input
+              type="date"
+              required
+              autoFocus
+              min={isoDate()}
+              value={reminderDate}
+              onChange={(e) => setReminderDate(e.target.value)}
+              className={`${inputCls} mt-2`}
+            />
+          )}
+        </div>
+        <div>
+          <label className={labelCls}>Next Service (km)</label>
+          {/* Optional: printed on the bill and in the WhatsApp message. */}
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={nextServiceKm}
+            onChange={(e) => setNextServiceKm(e.target.value)}
+            placeholder={currentKm ? `e.g. ${(Math.ceil((currentKm + 2000) / 500) * 500).toLocaleString()}` : 'e.g. 25000'}
+            className={inputCls}
+          />
+          {currentKm > 0 && <p className="mt-0.5 text-[10px] text-slate-400">Current odometer: {currentKm.toLocaleString()} km</p>}
+        </div>
+      </div>
 
       <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems />
       {job && <p className="-mt-2 text-[11px] text-slate-500">Changes to items here are also saved to {job.jobNumber}.</p>}

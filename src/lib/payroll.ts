@@ -37,3 +37,12 @@ export const LABOR_EARNINGS_SQL = `(COALESCE((
   WHERE i.id IS NULL AND ji.item_type = 'labor' AND COALESCE(ji.staff_id, j.mechanic_id) = s.id
     AND DATE_FORMAT(j.created_at, '%Y-%m') = ?
 ), 0))`;
+
+/**
+ * SQL: salary advances deducted for staff `s` in a month (one ? parameter, the month YYYY-MM):
+ * the amount typed on the payslip earlier (payroll_records p) + every dated advance in that month.
+ */
+export const ADVANCES_SQL = `(COALESCE(p.advances_deducted, 0) + COALESCE((
+  SELECT SUM(sa.amount) FROM salary_advances sa
+  WHERE sa.staff_id = s.id AND DATE_FORMAT(sa.adv_date, '%Y-%m') = ?
+), 0))`;

@@ -2,6 +2,9 @@
 -- WARNING: running this file DROPS and recreates every table.
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS salary_advances;
+DROP TABLE IF EXISTS staff_attendance;
+DROP TABLE IF EXISTS service_reminders;
 DROP TABLE IF EXISTS service_categories;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS activity_logs;
@@ -136,8 +139,12 @@ CREATE TABLE invoices (
   id             INT AUTO_INCREMENT PRIMARY KEY,
   invoice_number VARCHAR(25) NOT NULL UNIQUE,          -- INV-2026-140
   job_card_id    INT NULL UNIQUE,                      -- a job card can be invoiced once
-  customer_id    INT NOT NULL,
-  bike_id        INT NOT NULL,
+  customer_id    INT NULL,                             -- NULL for a walk-in parts sale
+  bike_id        INT NULL,                             -- NULL for a parts sale (no bike)
+  guest_name     VARCHAR(120) NULL,                    -- walk-in customer (parts sale)
+  guest_phone    VARCHAR(20)  NULL,
+  is_parts_sale  TINYINT(1) NOT NULL DEFAULT 0,        -- counter sale of spare parts (Parts Sales page)
+  next_service_km INT NULL,                            -- odometer reading for the next service (printed on the bill)
   invoice_date   DATE NOT NULL,
   due_date       DATE NOT NULL,
   subtotal       DECIMAL(12,2) NOT NULL,
@@ -230,3 +237,43 @@ CREATE TABLE service_categories (
 INSERT INTO service_categories (name) VALUES
   ('Full Service'), ('Oil Change'), ('Brake Service'), ('Chain & Sprocket'), ('Tyre / Tube Repair'),
   ('Electrical / Wiring'), ('Battery Check'), ('Carburetor / Injector Cleaning'), ('Engine Repair'), ('Clutch Adjustment');
+
+-- Service reminders: "bring the bike in for service on this date" — shown under the 🔔 when due.
+CREATE TABLE service_reminders (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  bike_id       INT NOT NULL,
+  reminder_date DATE NOT NULL,
+  note          VARCHAR(255) NULL,
+  status        ENUM('Pending','Done') NOT NULL DEFAULT 'Pending',
+  done_at       DATETIME NULL,
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_reminder_due (status, reminder_date),
+  CONSTRAINT fk_reminders_bike FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Staff attendance: one row per staff member per day.
+CREATE TABLE staff_attendance (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  staff_id   INT NOT NULL,
+  att_date   DATE NOT NULL,
+  status     ENUM('Present','Half Day','Absent','Leave') NOT NULL,
+  check_in   TIME NULL,
+  check_out  TIME NULL,
+  note       VARCHAR(255) NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_attendance_staff_day (staff_id, att_date),
+  INDEX idx_attendance_date (att_date),
+  CONSTRAINT fk_attendance_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Salary advances, recorded date-wise; a month's advances are deducted in that month's payroll.
+CREATE TABLE salary_advances (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  staff_id   INT NOT NULL,
+  adv_date   DATE NOT NULL,
+  amount     DECIMAL(12,2) NOT NULL,
+  note       VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_advances_staff_date (staff_id, adv_date),
+  CONSTRAINT fk_advances_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
