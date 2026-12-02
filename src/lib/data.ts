@@ -14,7 +14,11 @@ import type {
   PayrollRow,
   AttendanceRow,
   AttendanceSummary,
+  Expense,
+  PurchaseInvoice,
+  PurchaseItem,
   Quotation,
+  Supplier,
   SalaryAdvance,
   ServiceReminder,
   ServiceCategory,
@@ -343,4 +347,59 @@ export async function getActivityLogs(module?: string, limit = 300): Promise<Act
      ORDER BY created_at DESC, id DESC LIMIT ?`,
     module ? [module, limit] : [limit],
   );
+}
+
+// ---------------------------------------------------------------- suppliers, purchases & cash book
+
+export async function getSuppliers(): Promise<Supplier[]> {
+  return query<Supplier>('SELECT id, name, phone, address FROM suppliers ORDER BY name');
+}
+
+/**
+ * Supplier invoices, newest first.
+ * `month` (YYYY-MM): those dated or paid in the month, plus any credit/cheque bill not Done yet (whatever its date).
+ */
+export async function getPurchaseInvoices({ month, creditOnly = false }: { month?: string; creditOnly?: boolean } = {}): Promise<PurchaseInvoice[]> {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (creditOnly) where.push("pi.payment_type IN ('Credit', 'Cheque')");
+  if (month) {
+    where.push("(DATE_FORMAT(pi.bill_date, '%Y-%m') = ? OR DATE_FORMAT(pi.paid_date, '%Y-%m') = ? OR (pi.payment_type <> 'Cash' AND pi.status <> 'Done'))");
+    params.push(month, month);
+  }
+  const rows = await query<Omit<PurchaseInvoice, 'items'>>(
+    `SELECT pi.id, pi.supplier_id AS supplierId, s.name AS supplierName, s.phone AS supplierPhone, pi.bill_no AS billNo,
+            pi.bill_date AS billDate, pi.total, pi.payment_type AS paymentType, pi.due_date AS dueDate,
+            pi.cheque_no AS chequeNo, pi.cheque_bank AS chequeBank, pi.status, pi.paid_date AS paidDate, pi.note
+     FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id
+     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+     ORDER BY pi.bill_date DESC, pi.id DESC`,
+    params,
+  );
+  const ids = rows.map((r) => r.id);
+  const items = new Map<number, PurchaseItem[]>();
+  if (ids.length) {
+    const lines = await query<PurchaseItem & { purchaseId: number }>(
+      `SELECT purchase_id AS purchaseId, part_id AS partId, description AS name, quantity AS qty, unit_cost AS unitCost
+       FROM purchase_invoice_items WHERE purchase_id IN (?) ORDER BY id`,
+      [ids],
+    );
+    for (const { purchaseId, ...l } of lines) {
+      if (!items.has(purchaseId)) items.set(purchaseId, []);
+      items.get(purchaseId)!.push({ ...l, unitCost: Number(l.unitCost) });
+    }
+  }
+  return rows.map((r) => ({ ...r, total: Number(r.total), items: items.get(r.id) ?? [] }));
+}
+
+/** Cash Book expenses: everything dated or paid in the month (YYYY-MM), plus due payments not Done yet. */
+export async function getExpenses(month: string): Promise<Expense[]> {
+  const rows = await query<Expense>(
+    `SELECT id, exp_date AS date, description, amount, pay_type AS payType, due_date AS dueDate, status, paid_date AS paidDate
+     FROM expenses
+     WHERE DATE_FORMAT(exp_date, '%Y-%m') = ? OR DATE_FORMAT(paid_date, '%Y-%m') = ? OR (pay_type = 'Due' AND status <> 'Done')
+     ORDER BY exp_date DESC, id DESC`,
+    [month, month],
+  );
+  return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
 }

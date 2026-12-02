@@ -131,6 +131,56 @@ const NEW_TABLES = {
     updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
   ) ENGINE=InnoDB`,
   // Settings → Service Categories: quick picks for a job card's description.
+  // Settings → Suppliers (who spare parts are bought from).
+  suppliers: `CREATE TABLE IF NOT EXISTS suppliers (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    name       VARCHAR(120) NOT NULL UNIQUE,
+    phone      VARCHAR(20) NULL,
+    address    VARCHAR(255) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
+  // Supplier invoices (spare-part purchases). Credit/cheque ones show in the Cash Book until Done.
+  purchase_invoices: `CREATE TABLE IF NOT EXISTS purchase_invoices (
+    id           INT AUTO_INCREMENT PRIMARY KEY,
+    supplier_id  INT NOT NULL,
+    bill_no      VARCHAR(50) NULL,
+    bill_date    DATE NOT NULL,
+    total        DECIMAL(12,2) NOT NULL,
+    payment_type ENUM('Cash','Credit','Cheque') NOT NULL,
+    due_date     DATE NULL,
+    cheque_no    VARCHAR(50) NULL,
+    cheque_bank  VARCHAR(80) NULL,
+    status       ENUM('Pending','In Progress','Done') NOT NULL DEFAULT 'Pending',
+    paid_date    DATE NULL,
+    note         VARCHAR(255) NULL,
+    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_purchase_status (status, due_date),
+    CONSTRAINT fk_purchase_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id)
+  ) ENGINE=InnoDB`,
+  purchase_invoice_items: `CREATE TABLE IF NOT EXISTS purchase_invoice_items (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    purchase_id INT NOT NULL,
+    part_id     INT NULL,
+    description VARCHAR(150) NOT NULL,
+    quantity    INT NOT NULL,
+    unit_cost   DECIMAL(12,2) NOT NULL,
+    CONSTRAINT fk_pitems_purchase FOREIGN KEY (purchase_id) REFERENCES purchase_invoices(id) ON DELETE CASCADE,
+    CONSTRAINT fk_pitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB`,
+  // Cash Book: daily expenses — paid in cash now, or due to be paid later.
+  expenses: `CREATE TABLE IF NOT EXISTS expenses (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    exp_date    DATE NOT NULL,
+    description VARCHAR(200) NOT NULL,
+    amount      DECIMAL(12,2) NOT NULL,
+    pay_type    ENUM('Cash','Due') NOT NULL,
+    due_date    DATE NULL,
+    status      ENUM('Pending','In Progress','Done') NOT NULL DEFAULT 'Done',
+    paid_date   DATE NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_expenses_date (exp_date),
+    INDEX idx_expenses_status (pay_type, status)
+  ) ENGINE=InnoDB`,
   // Salary advances, recorded date-wise; a month's advances are deducted in that month's payroll.
   salary_advances: `CREATE TABLE IF NOT EXISTS salary_advances (
     id         INT AUTO_INCREMENT PRIMARY KEY,

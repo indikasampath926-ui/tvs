@@ -2,6 +2,10 @@
 -- WARNING: running this file DROPS and recreates every table.
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS expenses;
+DROP TABLE IF EXISTS purchase_invoice_items;
+DROP TABLE IF EXISTS purchase_invoices;
+DROP TABLE IF EXISTS suppliers;
 DROP TABLE IF EXISTS salary_advances;
 DROP TABLE IF EXISTS staff_attendance;
 DROP TABLE IF EXISTS service_reminders;
@@ -276,4 +280,58 @@ CREATE TABLE salary_advances (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_advances_staff_date (staff_id, adv_date),
   CONSTRAINT fk_advances_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Settings → Suppliers (who spare parts are bought from).
+CREATE TABLE suppliers (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  name       VARCHAR(120) NOT NULL UNIQUE,
+  phone      VARCHAR(20) NULL,
+  address    VARCHAR(255) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Supplier invoices (spare-part purchases). Credit/cheque ones show in the Cash Book until Done.
+CREATE TABLE purchase_invoices (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  supplier_id  INT NOT NULL,
+  bill_no      VARCHAR(50) NULL,
+  bill_date    DATE NOT NULL,
+  total        DECIMAL(12,2) NOT NULL,
+  payment_type ENUM('Cash','Credit','Cheque') NOT NULL,
+  due_date     DATE NULL,
+  cheque_no    VARCHAR(50) NULL,
+  cheque_bank  VARCHAR(80) NULL,
+  status       ENUM('Pending','In Progress','Done') NOT NULL DEFAULT 'Pending',
+  paid_date    DATE NULL,
+  note         VARCHAR(255) NULL,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_purchase_status (status, due_date),
+  CONSTRAINT fk_purchase_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE purchase_invoice_items (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  purchase_id INT NOT NULL,
+  part_id     INT NULL,
+  description VARCHAR(150) NOT NULL,
+  quantity    INT NOT NULL,
+  unit_cost   DECIMAL(12,2) NOT NULL,
+  CONSTRAINT fk_pitems_purchase FOREIGN KEY (purchase_id) REFERENCES purchase_invoices(id) ON DELETE CASCADE,
+  CONSTRAINT fk_pitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Cash Book: daily expenses — paid in cash now, or due to be paid later.
+CREATE TABLE expenses (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  exp_date    DATE NOT NULL,
+  description VARCHAR(200) NOT NULL,
+  amount      DECIMAL(12,2) NOT NULL,
+  pay_type    ENUM('Cash','Due') NOT NULL,
+  due_date    DATE NULL,
+  status      ENUM('Pending','In Progress','Done') NOT NULL DEFAULT 'Done',
+  paid_date   DATE NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_expenses_date (exp_date),
+  INDEX idx_expenses_status (pay_type, status)
 ) ENGINE=InnoDB;

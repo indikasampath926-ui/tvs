@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import {
   BadgeDollarSign,
   BellRing,
+  BookOpen,
   ClipboardList,
   FileSpreadsheet,
   History,
@@ -15,6 +16,7 @@ import {
   Receipt,
   ShoppingCart,
   Tags,
+  Truck,
   UserCog,
   Users,
   Wrench,
@@ -54,6 +56,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     section: 'Finance & Stock',
     items: [
       { href: '/parts-sales', label: 'Parts Sales', icon: ShoppingCart, title: 'Spare Parts Sales', subtitle: '' },
+      { href: '/cash-book', label: 'Cash Book', icon: BookOpen, title: 'Cash Book — Daily Expenses', subtitle: '' },
       { href: '/billing', label: 'Credit Ledger', icon: Receipt, title: 'Credit Ledger', subtitle: '', badge: 'creditInvoices', badgeClass: 'bg-amber-500/20 text-amber-300' },
       { href: '/inventory', label: 'Spare Parts', icon: Package, title: 'Spare Parts Inventory', subtitle: '', badge: 'lowStock', badgeClass: 'bg-rose-500/20 text-rose-300' },
     ],
@@ -69,6 +72,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     items: [
       { href: '/settings/users', label: 'System Users', icon: UserCog, title: 'Settings — System Users', subtitle: '' },
       { href: '/settings/service-categories', label: 'Service Categories', icon: Tags, title: 'Settings — Service Categories', subtitle: '' },
+      { href: '/settings/suppliers', label: 'Suppliers', icon: Truck, title: 'Settings — Suppliers', subtitle: '' },
       { href: '/settings/activity-log', label: 'Activity History', icon: History, title: 'Settings — Activity History', subtitle: '' },
     ],
   },

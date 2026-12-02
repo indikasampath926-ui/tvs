@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { History, Tags, UserCog } from 'lucide-react';
+import { History, Tags, Truck, UserCog } from 'lucide-react';
 
 const TABS = [
   { href: '/settings/users', label: 'System Users', icon: UserCog },
   { href: '/settings/service-categories', label: 'Service Categories', icon: Tags },
+  { href: '/settings/suppliers', label: 'Suppliers', icon: Truck },
   { href: '/settings/activity-log', label: 'Activity History', icon: History },
 ];
 

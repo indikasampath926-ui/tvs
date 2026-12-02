@@ -299,3 +299,59 @@ export interface ServiceReminder {
   customerName: string;
   customerPhone: string;
 }
+
+// ---------------------------------------------------------------- suppliers, purchases & cash book
+
+/** Settings → Suppliers. */
+export interface Supplier {
+  id: number;
+  name: string;
+  phone: string | null;
+  address: string | null;
+}
+
+/** Progress of a payment the workshop still has to make (due expense, supplier credit/cheque). */
+export const PAY_STATUSES = ['Pending', 'In Progress', 'Done'] as const;
+export type PayStatus = (typeof PAY_STATUSES)[number];
+
+export const PURCHASE_PAY_TYPES = ['Cash', 'Credit', 'Cheque'] as const;
+export type PurchasePayType = (typeof PURCHASE_PAY_TYPES)[number];
+
+export interface PurchaseItem {
+  partId: number | null;
+  name: string;
+  qty: number;
+  unitCost: number;
+}
+
+/** A supplier's invoice for spare parts bought (stock was added when it was saved). */
+export interface PurchaseInvoice {
+  id: number;
+  supplierId: number;
+  supplierName: string;
+  supplierPhone: string | null;
+  billNo: string | null;
+  billDate: string;
+  total: number;
+  paymentType: PurchasePayType;
+  /** Credit: date to pay by. Cheque: the date on the cheque. */
+  dueDate: string | null;
+  chequeNo: string | null;
+  chequeBank: string | null;
+  status: PayStatus;
+  paidDate: string | null;
+  note: string | null;
+  items: PurchaseItem[];
+}
+
+/** Cash Book entry: a daily expense paid in cash now, or due to be paid later. */
+export interface Expense {
+  id: number;
+  date: string;
+  description: string;
+  amount: number;
+  payType: 'Cash' | 'Due';
+  dueDate: string | null;
+  status: PayStatus;
+  paidDate: string | null;
+}
