@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { formatLKR, lineTotal } from '@/lib/format';
+import { lineTotal } from '@/lib/format';
 import type { LineItem } from '@/lib/types';
 import type { LaborStaff } from './useLaborStaff';
 
@@ -63,6 +63,16 @@ export function LaborSplit({
     if (lines) onChange(lines);
   };
 
+  // Mechanics with a fixed % (Staff & Payroll) always use it — also for labour already on the job when the staff list loads.
+  useEffect(() => {
+    const synced = shares.map((x) => {
+      const fixed = staff.find((s) => s.id === x.staffId)?.laborPct;
+      return fixed !== null && fixed !== undefined && fixed !== x.pct ? { ...x, pct: fixed } : x;
+    });
+    if (synced.some((x, i) => x !== shares[i])) apply(total, synced);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [staff]);
+
   const setShare = (idx: number, patch: Partial<Share>) => apply(total, shares.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
   const addMechanic = () => apply(total, [...shares, { staffId: 0, pct: Math.max(0, round2(100 - pctSum)) }]);
   const splitEqually = () => {
@@ -89,10 +99,19 @@ export function LaborSplit({
       </div>
 
       {shares.map((x, i) => {
-        const amount = x.staffId ? round2((totalNum * x.pct) / 100) : 0;
+        // A fixed % set in Staff & Payroll can't be changed here.
+        const fixed = staff.find((s) => s.id === x.staffId)?.laborPct ?? null;
         return (
           <div key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-            <select value={x.staffId} onChange={(e) => setShare(i, { staffId: Number(e.target.value) })} className={`${small} min-w-0 flex-1`}>
+            <select
+              value={x.staffId}
+              onChange={(e) => {
+                const sid = Number(e.target.value);
+                const pct = staff.find((s) => s.id === sid)?.laborPct;
+                setShare(i, pct !== null && pct !== undefined ? { staffId: sid, pct } : { staffId: sid });
+              }}
+              className={`${small} min-w-0 flex-1`}
+            >
               <option value={0}>Select mechanic…</option>
               {staff.map((s) => (
                 <option key={s.id} value={s.id} disabled={s.id !== x.staffId && shares.some((o) => o.staffId === s.id)}>
@@ -100,19 +119,20 @@ export function LaborSplit({
                 </option>
               ))}
             </select>
-            <div className="relative w-20">
+            <div className="relative w-20" title={fixed !== null ? 'Fixed in Staff & Payroll' : 'Share of the labour charge'}>
               <input
                 type="number"
                 min={0}
                 max={100}
                 step="0.01"
-                value={x.pct}
-                onChange={(e) => setShare(i, { pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
-                className={`${small} w-full pr-6 text-right`}
+                value={fixed !== null ? '' : x.pct}
+                placeholder={fixed !== null ? 'Fixed' : undefined}
+                readOnly={fixed !== null}
+                onChange={(e) => fixed === null && setShare(i, { pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
+                className={`${small} w-full pr-6 text-right ${fixed !== null ? 'cursor-not-allowed bg-slate-100 font-semibold text-slate-600' : ''}`}
               />
-              <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-slate-400">%</span>
+              <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-slate-400">{fixed !== null ? '🔒' : '%'}</span>
             </div>
-            <span className="w-24 text-right text-xs font-semibold whitespace-nowrap text-slate-700">{formatLKR(amount)}</span>
             <button
               type="button"
               title="Remove mechanic"
@@ -138,13 +158,8 @@ export function LaborSplit({
             </button>
           )}
         </div>
-        {over ? (
-          <span className="font-semibold text-rose-600">Total is {pctSum}% — reduce to 100%</span>
-        ) : pctSum < 100 && totalNum > 0 ? (
-          <span className="font-semibold text-amber-700">{round2(100 - pctSum)}% not given to a mechanic</span>
-        ) : totalNum > 0 ? (
-          <span className="font-semibold text-emerald-700">100% assigned ✓</span>
-        ) : null}
+        {/* Only the over-100% problem is shown (it stops the labour from updating). */}
+        {over && <span className="font-semibold text-rose-600">Total is over 100% — reduce the mechanics&apos; %</span>}
       </div>
     </div>
   );

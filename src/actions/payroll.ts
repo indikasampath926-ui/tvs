@@ -11,6 +11,8 @@ export interface StaffInput {
   phone?: string;
   baseSalary: number | string;
   overtimeRate: number | string;
+  /** Fixed share (%) of a job's labour charge; empty = typed on each invoice. */
+  laborPct?: number | string | null;
 }
 
 export interface PayrollInput {
@@ -25,15 +27,33 @@ export async function addStaff(input: StaffInput) {
   return runAction(async () => {
     const name = text(input.name, 'Full name', { required: true, max: 120 });
     const role = text(input.role, 'Role', { required: true, max: 60 });
-    await execute('INSERT INTO staff (full_name, role, phone, base_salary, overtime_rate) VALUES (?, ?, ?, ?, ?)', [
+    await execute('INSERT INTO staff (full_name, role, phone, base_salary, overtime_rate, labor_share_pct) VALUES (?, ?, ?, ?, ?, ?)', [
       name,
       role,
       text(input.phone, 'Phone', { max: 20 }) || null,
       num(input.baseSalary, 'Base salary', { min: 0 }),
       num(input.overtimeRate || 0, 'Overtime rate', { min: 0 }),
+      cleanPct(input.laborPct),
     ]);
     await logActivity(undefined, 'Payroll', `Added new staff member ${name} (${role})`);
     return `Added ${name} to staff payroll`;
+  });
+}
+
+/** Fixed labour % (0–100, up to 2 decimals) or null when left empty. */
+function cleanPct(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  return Math.round(num(v, 'Fixed labour %', { min: 0, max: 100 }) * 100) / 100;
+}
+
+/** Set (or clear) a staff member's fixed share of the labour charge. */
+export async function setStaffLaborPct(staffId: number, pct: number | string | null) {
+  return runAction(async () => {
+    const s = await getStaffMember(staffId);
+    const value = cleanPct(pct);
+    await execute('UPDATE staff SET labor_share_pct = ? WHERE id = ?', [value, s.id]);
+    await logActivity(undefined, 'Payroll', value === null ? 'Cleared fixed labour % for ' + s.name : 'Set fixed labour % for ' + s.name + ' to ' + value + '%');
+    return value === null ? 'Fixed labour % cleared for ' + s.name : s.name + ' now gets ' + value + '% of the labour charge';
   });
 }
 

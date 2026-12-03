@@ -57,6 +57,7 @@ CREATE TABLE staff (
   phone         VARCHAR(20),
   base_salary   DECIMAL(12,2) NOT NULL,
   overtime_rate DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  labor_share_pct DECIMAL(5,2) NULL,                 -- fixed % of a job's labour charge (NULL = typed per invoice)
   is_active     TINYINT(1) NOT NULL DEFAULT 1,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
@@ -149,6 +150,7 @@ CREATE TABLE invoices (
   guest_phone    VARCHAR(20)  NULL,
   is_parts_sale  TINYINT(1) NOT NULL DEFAULT 0,        -- counter sale of spare parts (Parts Sales page)
   next_service_km INT NULL,                            -- odometer reading for the next service (printed on the bill)
+  cashier_name   VARCHAR(80) NULL,                     -- who took the money for a parts sale (printed on the receipt)
   invoice_date   DATE NOT NULL,
   due_date       DATE NOT NULL,
   subtotal       DECIMAL(12,2) NOT NULL,
@@ -297,6 +299,9 @@ CREATE TABLE purchase_invoices (
   supplier_id  INT NOT NULL,
   bill_no      VARCHAR(50) NULL,
   bill_date    DATE NOT NULL,
+  credit_days  INT NULL,                               -- credit period (days); due_date = bill_date + this
+  delivery_date DATE NULL,
+  order_no     VARCHAR(50) NULL,                       -- CO no on the supplier bill
   total        DECIMAL(12,2) NOT NULL,
   payment_type ENUM('Cash','Credit','Cheque') NOT NULL,
   due_date     DATE NULL,
@@ -316,7 +321,8 @@ CREATE TABLE purchase_invoice_items (
   part_id     INT NULL,
   description VARCHAR(150) NOT NULL,
   quantity    INT NOT NULL,
-  unit_cost   DECIMAL(12,2) NOT NULL,
+  unit_cost   DECIMAL(12,2) NOT NULL,                  -- unit price on the supplier bill
+  discount    DECIMAL(12,2) NOT NULL DEFAULT 0.00,     -- line discount (LKR); value = qty × unit_cost − discount
   CONSTRAINT fk_pitems_purchase FOREIGN KEY (purchase_id) REFERENCES purchase_invoices(id) ON DELETE CASCADE,
   CONSTRAINT fk_pitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;

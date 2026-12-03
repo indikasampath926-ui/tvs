@@ -29,7 +29,7 @@ export function InvoicePrintModal({ invoice, onClose }: { invoice: Invoice | nul
       actions={
         <>
           {invoice && <WhatsAppShareButton invoice={invoice} />}
-          <button onClick={() => printDocument('A5')} className={btn('primary', 'sm')}>
+          <button onClick={() => printDocument('A5', onClose)} className={btn('primary', 'sm')}>
             <Printer className="h-3.5 w-3.5" /> Print Invoice (A5)
           </button>
         </>
@@ -91,6 +91,7 @@ export function InvoiceDocument({ inv }: { inv: Invoice }) {
         <div className="border-t border-slate-300 pt-1">Customer Signature</div>
         <div className="border-t border-slate-300 pt-1">Authorized Signature</div>
       </div>
+      {inv.cashierName && <p className="text-center text-[11px] text-slate-500">Cashier: {inv.cashierName}</p>}
       <p className="text-center text-[11px] text-slate-400">Thank you for servicing with {GARAGE.shortName}!</p>
     </div>
   );

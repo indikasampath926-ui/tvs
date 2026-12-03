@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { PackageOpen, Printer, Search, ShoppingCart, TrendingUp } from 'lucide-react';
 import { createPartsSale } from '@/actions/billing';
@@ -17,7 +18,7 @@ const STATUS_CLS: Record<Invoice['status'], string> = {
   'Unpaid Credit': 'border-rose-200 bg-rose-50 text-rose-700',
 };
 
-export function PartsSalesView({ sales, customers, parts }: { sales: Invoice[]; customers: Customer[]; parts: Part[] }) {
+export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: Invoice[]; customers: Customer[]; parts: Part[]; cashiers: string[] }) {
   const [q, setQ] = useState('');
   const [newOpen, setNewOpen] = useState(false);
   const [receipt, setReceipt] = useState<Invoice | null>(null);
@@ -108,7 +109,10 @@ export function PartsSalesView({ sales, customers, parts }: { sales: Invoice[]; 
                 return (
                   <tr key={s.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 font-semibold whitespace-nowrap text-slate-900">{s.invoiceNumber}</td>
-                    <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-600">{s.date}</td>
+                    <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-600">
+                      {s.date}
+                      {s.cashierName && <div className="text-[11px] text-slate-400">Cashier: {s.cashierName}</div>}
+                    </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-900">{s.customerName}</div>
                       {s.customerPhone && <div className="text-xs text-slate-500">{s.customerPhone}</div>}
@@ -146,6 +150,7 @@ export function PartsSalesView({ sales, customers, parts }: { sales: Invoice[]; 
           <NewSaleForm
             customers={customers}
             parts={parts}
+            cashiers={cashiers}
             onClose={() => setNewOpen(false)}
             onSaved={() => {
               setNewOpen(false);
@@ -160,10 +165,28 @@ export function PartsSalesView({ sales, customers, parts }: { sales: Invoice[]; 
   );
 }
 
-function NewSaleForm({ customers, parts, onClose, onSaved }: { customers: Customer[]; parts: Part[]; onClose: () => void; onSaved: () => void }) {
+function NewSaleForm({
+  customers,
+  parts,
+  cashiers,
+  onClose,
+  onSaved,
+}: {
+  customers: Customer[];
+  parts: Part[];
+  /** Active System Users with the Cashier role. */
+  cashiers: string[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const [customerId, setCustomerId] = useState(0);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  // Last cashier picked on this computer is selected again (if they are still a cashier).
+  const [cashier, setCashier] = useState(() => {
+    const last = typeof window === 'undefined' ? '' : (localStorage.getItem('partsSaleCashier') ?? '');
+    return cashiers.includes(last) ? last : cashiers.length === 1 ? cashiers[0] : '';
+  });
   const [items, setItems] = useState<LineItem[]>([]);
   const [discount, setDiscount] = useState(0);
   const [paymentLines, setPaymentLines] = useState<PaymentLine[]>([]);
@@ -189,6 +212,7 @@ function NewSaleForm({ customers, parts, onClose, onSaved }: { customers: Custom
               name,
               phone,
               items,
+              cashierName: cashier,
               discount,
               payments: paymentLines.filter((p) => p.amount > 0),
             }),
@@ -197,6 +221,34 @@ function NewSaleForm({ customers, parts, onClose, onSaved }: { customers: Custom
       }}
       className="space-y-4 p-6"
     >
+      <div className="max-w-xs">
+        <label className={labelCls}>Cashier Name</label>
+        <select
+          value={cashier}
+          onChange={(e) => {
+            setCashier(e.target.value);
+            localStorage.setItem('partsSaleCashier', e.target.value);
+          }}
+          className={inputCls}
+        >
+          <option value="">Select cashier</option>
+          {cashiers.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        {cashiers.length === 0 && (
+          <p className="mt-1 text-[11px] text-slate-500">
+            No cashiers yet — add a user with the Cashier role in{' '}
+            <Link href="/settings/users" className="text-blue-600 hover:underline">
+              Settings → System Users
+            </Link>
+            .
+          </p>
+        )}
+      </div>
+
       <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <div>
           <label className={labelCls}>Registered Customer</label>

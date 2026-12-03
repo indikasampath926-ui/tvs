@@ -85,12 +85,35 @@ const MIGRATIONS = [
     ['is_parts_sale', 'TINYINT(1) NOT NULL DEFAULT 0 AFTER guest_phone'],
     // Odometer reading at which the bike is due for its next service (printed on the bill).
     ['next_service_km', 'INT NULL AFTER is_parts_sale'],
+    // Who took the money for a parts sale (printed on the receipt).
+    ['cashier_name', 'VARCHAR(80) NULL AFTER next_service_km'],
   ].map(([column, def]) => ({
     name: `invoices.${column}`,
     table: 'invoices',
     column,
     needed: (col) => !col,
     sql: `ALTER TABLE invoices ADD COLUMN ${column} ${def}`,
+  })),
+  {
+    // Fixed share (%) of a job's labour charge for this mechanic; NULL = typed per invoice.
+    name: 'staff.labor_share_pct',
+    table: 'staff',
+    column: 'labor_share_pct',
+    needed: (col) => !col,
+    sql: `ALTER TABLE staff ADD COLUMN labor_share_pct DECIMAL(5,2) NULL AFTER overtime_rate`,
+  },
+  // Supplier invoices laid out like the supplier's bill: credit period, delivery date, CO no, line discounts.
+  ...[
+    ['purchase_invoices', 'credit_days', 'INT NULL AFTER bill_date'],
+    ['purchase_invoices', 'delivery_date', 'DATE NULL AFTER credit_days'],
+    ['purchase_invoices', 'order_no', 'VARCHAR(50) NULL AFTER delivery_date'],
+    ['purchase_invoice_items', 'discount', 'DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER unit_cost'],
+  ].map(([table, column, def]) => ({
+    name: `${table}.${column}`,
+    table,
+    column,
+    needed: (col) => !col,
+    sql: `ALTER TABLE ${table} ADD COLUMN ${column} ${def}`,
   })),
   // Labour lines record which staff member did the work, so it can be added to their payroll.
   ...['job_card_items', 'quotation_items', 'invoice_items'].map((table) => ({

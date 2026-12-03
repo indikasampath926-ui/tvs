@@ -153,7 +153,7 @@ export async function getServiceCategories(): Promise<ServiceCategory[]> {
 
 export async function getStaff(): Promise<Staff[]> {
   return query<Staff>(`
-    SELECT id, full_name AS name, role, phone, base_salary AS baseSalary, overtime_rate AS overtimeRate
+    SELECT id, full_name AS name, role, phone, base_salary AS baseSalary, overtime_rate AS overtimeRate, labor_share_pct AS laborPct
     FROM staff WHERE is_active = 1 ORDER BY id`);
 }
 
@@ -235,7 +235,7 @@ export async function getInvoices(opts: { customerId?: number; jobOnly?: boolean
             COALESCE(c.full_name, NULLIF(inv.guest_name, ''), 'Walk-in customer') AS customerName,
             COALESCE(c.phone, inv.guest_phone, '') AS customerPhone,
             COALESCE(b.plate_number, '') AS plateNumber, COALESCE(b.make_model, '') AS makeModel,
-            inv.is_parts_sale AS isPartsSale, inv.next_service_km AS nextServiceKm
+            inv.is_parts_sale AS isPartsSale, inv.next_service_km AS nextServiceKm, inv.cashier_name AS cashierName
      FROM invoices inv
      LEFT JOIN customers c ON c.id = inv.customer_id
      LEFT JOIN bikes b ON b.id = inv.bike_id
@@ -298,7 +298,7 @@ export async function getAttendanceMonth(month: string): Promise<AttendanceSumma
 export async function getPayroll(month: string): Promise<PayrollRow[]> {
   const rows = await query<Omit<PayrollRow, 'isPaid'> & { isPaid: number }>(
     `SELECT s.id AS staffId, s.full_name AS name, s.role, s.phone,
-            s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate,
+            s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate, s.labor_share_pct AS laborPct,
             -- Typed on the payslip, else days worked from Staff Attendance (Present + ½ Half Day), else 26.
             COALESCE(p.working_days, (
               SELECT ROUND(SUM(a.status = 'Present') + SUM(a.status = 'Half Day') / 2)
@@ -309,14 +309,33 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
             COALESCE(p.commission_bonus, 0) AS commissionBonus,
             ${ADVANCES_SQL} AS advances, COALESCE(p.advances_deducted, 0) AS typedAdvance,
             ${LABOR_EARNINGS_SQL} AS laborEarnings,
+            -- Parts sales this person rang up as cashier in the month (matched by name: "Preethi" also counts "Preethi Abeyrathne").
+            COALESCE((
+              SELECT SUM(ii.quantity) FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
+              WHERE i.is_parts_sale = 1 AND ii.item_type = 'part' AND (i.cashier_name = s.full_name OR i.cashier_name LIKE CONCAT(s.full_name, ' %'))
+                AND DATE_FORMAT(i.invoice_date, '%Y-%m') = ?
+            ), 0) AS partsSold,
+            (SELECT COUNT(*) FROM invoices i
+              WHERE i.is_parts_sale = 1 AND (i.cashier_name = s.full_name OR i.cashier_name LIKE CONCAT(s.full_name, ' %')) AND DATE_FORMAT(i.invoice_date, '%Y-%m') = ?) AS partsSales,
+            (SELECT COALESCE(SUM(i.total_amount), 0) FROM invoices i
+              WHERE i.is_parts_sale = 1 AND (i.cashier_name = s.full_name OR i.cashier_name LIKE CONCAT(s.full_name, ' %')) AND DATE_FORMAT(i.invoice_date, '%Y-%m') = ?) AS partsSalesValue,
             COALESCE(p.is_paid, 0) AS isPaid, p.paid_at AS paidAt
      FROM staff s
      LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
      WHERE s.is_active = 1
      ORDER BY s.id`,
-    [month, month, month, month, month],
+    [month, month, month, month, month, month, month, month],
   );
-  return rows.map((r) => ({ ...r, advances: Number(r.advances), typedAdvance: Number(r.typedAdvance), isPaid: Boolean(r.isPaid) }));
+  return rows.map((r) => ({
+    ...r,
+    laborPct: r.laborPct === null ? null : Number(r.laborPct),
+    advances: Number(r.advances),
+    typedAdvance: Number(r.typedAdvance),
+    partsSold: Number(r.partsSold),
+    partsSales: Number(r.partsSales),
+    partsSalesValue: Number(r.partsSalesValue),
+    isPaid: Boolean(r.isPaid),
+  }));
 }
 
 /** Every dated salary advance in a month (YYYY-MM), oldest first. */
@@ -369,7 +388,7 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
   }
   const rows = await query<Omit<PurchaseInvoice, 'items'>>(
     `SELECT pi.id, pi.supplier_id AS supplierId, s.name AS supplierName, s.phone AS supplierPhone, pi.bill_no AS billNo,
-            pi.bill_date AS billDate, pi.total, pi.payment_type AS paymentType, pi.due_date AS dueDate,
+            pi.bill_date AS billDate, pi.credit_days AS creditDays, pi.delivery_date AS deliveryDate, pi.order_no AS orderNo, pi.total, pi.payment_type AS paymentType, pi.due_date AS dueDate,
             pi.cheque_no AS chequeNo, pi.cheque_bank AS chequeBank, pi.status, pi.paid_date AS paidDate, pi.note
      FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id
      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
@@ -380,13 +399,13 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
   const items = new Map<number, PurchaseItem[]>();
   if (ids.length) {
     const lines = await query<PurchaseItem & { purchaseId: number }>(
-      `SELECT purchase_id AS purchaseId, part_id AS partId, description AS name, quantity AS qty, unit_cost AS unitCost
+      `SELECT purchase_id AS purchaseId, part_id AS partId, description AS name, quantity AS qty, unit_cost AS unitCost, discount
        FROM purchase_invoice_items WHERE purchase_id IN (?) ORDER BY id`,
       [ids],
     );
     for (const { purchaseId, ...l } of lines) {
       if (!items.has(purchaseId)) items.set(purchaseId, []);
-      items.get(purchaseId)!.push({ ...l, unitCost: Number(l.unitCost) });
+      items.get(purchaseId)!.push({ ...l, unitCost: Number(l.unitCost), discount: Number(l.discount) });
     }
   }
   return rows.map((r) => ({ ...r, total: Number(r.total), items: items.get(r.id) ?? [] }));

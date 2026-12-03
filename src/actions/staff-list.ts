@@ -3,7 +3,7 @@
 import { getStaff } from '@/lib/data';
 
 /** Active staff from Staff & Payroll — the names offered in the labour pickers (invoices, quotations, job cards). */
-export async function listLaborStaff(): Promise<{ id: number; name: string; role: string }[]> {
+export async function listLaborStaff(): Promise<{ id: number; name: string; role: string; laborPct: number | null }[]> {
   const staff = await getStaff();
-  return staff.map(({ id, name, role }) => ({ id, name, role }));
+  return staff.map(({ id, name, role, laborPct }) => ({ id, name, role, laborPct: laborPct === null ? null : Number(laborPct) }));
 }

@@ -121,6 +121,8 @@ export interface Staff {
   phone: string | null;
   baseSalary: number;
   overtimeRate: number;
+  /** Fixed share (%) of a job's labour charge; null = typed on each invoice. */
+  laborPct: number | null;
 }
 
 export interface Part {
@@ -197,6 +199,8 @@ export interface Invoice {
   isPartsSale: boolean;
   /** Odometer reading (km) for the next service, if given when invoicing. */
   nextServiceKm: number | null;
+  /** Who took the money (parts sales). */
+  cashierName: string | null;
   date: string;
   dueDate: string;
   paymentMethod: PaymentMethod;
@@ -252,6 +256,8 @@ export interface PayrollRow {
   staffId: number;
   name: string;
   role: string;
+  /** Fixed share (%) of a job's labour charge; null = typed on each invoice. */
+  laborPct: number | null;
   phone: string | null;
   baseSalary: number;
   overtimeRate: number;
@@ -260,6 +266,11 @@ export interface PayrollRow {
   commissionBonus: number;
   /** Labour charges credited to this staff member on invoices issued in the month. */
   laborEarnings: number;
+  /** Parts-sale units / sales this person rang up as cashier in the month (matched by name). */
+  partsSold: number;
+  partsSales: number;
+  /** Total (LKR) of those parts sales. */
+  partsSalesValue: number;
   /** Total advances for the month (typedAdvance + dated advances). */
   advances: number;
   /** Amount typed on the payslip before date-wise advances existed. */
@@ -321,7 +332,10 @@ export interface PurchaseItem {
   partId: number | null;
   name: string;
   qty: number;
+  /** Unit price on the supplier bill. */
   unitCost: number;
+  /** Line discount (LKR); value = qty × unitCost − discount. */
+  discount: number;
 }
 
 /** A supplier's invoice for spare parts bought (stock was added when it was saved). */
@@ -332,6 +346,11 @@ export interface PurchaseInvoice {
   supplierPhone: string | null;
   billNo: string | null;
   billDate: string;
+  /** Credit period in days (due date = bill date + this). */
+  creditDays: number | null;
+  deliveryDate: string | null;
+  /** CO no on the supplier bill. */
+  orderNo: string | null;
   total: number;
   paymentType: PurchasePayType;
   /** Credit: date to pay by. Cheque: the date on the cheque. */

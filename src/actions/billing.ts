@@ -42,6 +42,7 @@ async function issueBill(
     guestPhone?: string | null;
     isPartsSale?: boolean;
     nextServiceKm?: number | null;
+    cashierName?: string | null;
     items: LineItem[];
     discount: number;
     payments: unknown;
@@ -70,11 +71,11 @@ async function issueBill(
 
   const invoiceNumber = await nextDocNumber(conn, 'invoices', 'invoice_number', `INV-${isoDate().slice(0, 4)}-`);
   const res = await execute(
-    `INSERT INTO invoices (invoice_number, job_card_id, customer_id, bike_id, guest_name, guest_phone, is_parts_sale, next_service_km,
+    `INSERT INTO invoices (invoice_number, job_card_id, customer_id, bike_id, guest_name, guest_phone, is_parts_sale, next_service_km, cashier_name,
                            invoice_date, due_date, subtotal, discount, total_amount, paid_amount, payment_method, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      invoiceNumber, bill.jobCardId, bill.customerId, bill.bikeId, bill.guestName || null, bill.guestPhone || null, bill.isPartsSale ? 1 : 0, bill.nextServiceKm ?? null,
+      invoiceNumber, bill.jobCardId, bill.customerId, bill.bikeId, bill.guestName || null, bill.guestPhone || null, bill.isPartsSale ? 1 : 0, bill.nextServiceKm ?? null, bill.cashierName || null,
       isoDate(), dueDate, subtotal, bill.discount, total, paid, method, status,
     ],
     conn,
@@ -116,6 +117,8 @@ export interface PartsSaleInput {
   items: LineItem[];
   discount: number | string;
   payments: PaymentLine[];
+  /** Who took the money (printed on the receipt). */
+  cashierName?: string;
 }
 
 /** Counter sale of spare parts — no job card or bike. Stock is deducted; unpaid balance goes on the customer's credit. */
@@ -125,6 +128,7 @@ export async function createPartsSale(input: PartsSaleInput) {
     const customerId = input.customerId ? id(input.customerId, 'Customer') : null;
     const guestName = text(input.name, 'Customer name', { max: 120 });
     const guestPhone = text(input.phone, 'Phone', { max: 20 });
+    const cashierName = text(input.cashierName, 'Cashier name', { max: 80 });
 
     return withTransaction(async (conn) => {
       let who = guestName || 'walk-in customer';
@@ -142,6 +146,7 @@ export async function createPartsSale(input: PartsSaleInput) {
         bikeId: null,
         guestName: customerId ? null : guestName,
         guestPhone: customerId ? null : guestPhone,
+        cashierName,
         isPartsSale: true,
         items,
         discount,
@@ -150,7 +155,7 @@ export async function createPartsSale(input: PartsSaleInput) {
       await logActivity(
         conn,
         'Parts Sales',
-        `Sold parts on ${invoiceNumber} to ${who} (${items.reduce((s, i) => s + i.qty, 0)} items, ${formatLKR(total)} • ${status}${payments.length ? ` • Paid ${describe(payments)}` : ''}${balance > 0 ? ` • Balance ${formatLKR(balance)}` : ''})`,
+        `Sold parts on ${invoiceNumber} to ${who}${cashierName ? ` (cashier: ${cashierName})` : ''} (${items.reduce((s, i) => s + i.qty, 0)} items, ${formatLKR(total)} • ${status}${payments.length ? ` • Paid ${describe(payments)}` : ''}${balance > 0 ? ` • Balance ${formatLKR(balance)}` : ''})`,
       );
       return `Parts sale ${invoiceNumber} saved`;
     });

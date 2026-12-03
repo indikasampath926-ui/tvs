@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, Printer, Trash2, UserPlus } from 'lucide-react';
-import { addSalaryAdvance, addStaff, deleteSalaryAdvance, markSalaryPaid, savePayroll } from '@/actions/payroll';
+import { addSalaryAdvance, addStaff, deleteSalaryAdvance, markSalaryPaid, savePayroll, setStaffLaborPct } from '@/actions/payroll';
 import { TotalRow } from '@/components/DocItemsTable';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { GARAGE } from '@/lib/config';
@@ -70,6 +70,12 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
                       <div className="font-semibold text-slate-900">{s.name}</div>
                       <div className="text-xs text-slate-500">
                         {s.role} • {s.workingDays} days
+                        {s.laborPct !== null && <span className="ml-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Labour {s.laborPct}%</span>}
+                        {(s.partsSales > 0 || /cashier/i.test(s.role)) && (
+                          <span title={`Parts sales rung up as cashier in ${monthLabel(month)}`} className="ml-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                            Sold {s.partsSold} part{s.partsSold === 1 ? '' : 's'} · {s.partsSales} sale{s.partsSales === 1 ? '' : 's'}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td className="px-4 py-3.5 whitespace-nowrap text-slate-700">{formatLKR(s.baseSalary)}</td>
@@ -91,11 +97,6 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
                       <button onClick={() => setSlipId(s.staffId)} className={btn('secondary', 'sm')}>
                         {s.isPaid ? 'Payslip' : 'Adjust / Payslip'}
                       </button>
-                      {!s.isPaid && (
-                        <button disabled={pending} onClick={() => run(() => markSalaryPaid(s.staffId, month))} className={btn('success', 'sm')}>
-                          Pay Now
-                        </button>
-                      )}
                     </td>
                   </tr>
                 );
@@ -157,6 +158,22 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
         </form>
       )}
 
+      {!row.isPaid && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+          <p className="text-xs text-emerald-900">
+            Net pay for {monthLabel(month)}: <strong>{formatLKR(net)}</strong> — mark it paid once the salary is handed over.
+          </p>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => confirm(`Mark ${row.name}'s ${monthLabel(month)} salary of ${formatLKR(net)} as paid? It will be locked.`) && run(() => markSalaryPaid(row.staffId, month))}
+            className={btn('success', 'sm')}
+          >
+            Mark Salary as Paid
+          </button>
+        </div>
+      )}
+      <LaborPctPanel key={`pct-${row.staffId}`} row={row} />
       <AdvancesPanel row={row} month={month} advances={advances} />
 
       <div id="printable-area" className="space-y-4">
@@ -187,8 +204,47 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
           )}
           <TotalRow label="Net Take-Home Salary:" value={formatLKR(net)} className="border-t border-slate-200 pt-2 text-sm font-bold text-slate-900" />
         </div>
+        {/* Cashier's counter sales this month (information only — not part of the pay). */}
+        {(row.partsSales > 0 || /cashier/i.test(row.role)) && (
+          <div className="space-y-1.5 rounded-lg border border-blue-100 bg-blue-50/50 p-4 text-xs">
+            <p className="text-[10px] font-semibold tracking-wider text-blue-700 uppercase">Parts Sales as Cashier — {monthLabel(month)}</p>
+            <TotalRow label="Parts sold:" value={`${row.partsSold} part${row.partsSold === 1 ? '' : 's'}`} className="font-medium text-slate-800" />
+            <TotalRow label="Sales (bills):" value={`${row.partsSales} sale${row.partsSales === 1 ? '' : 's'}`} className="font-medium text-slate-800" />
+            <TotalRow label="Sales value:" value={formatLKR(row.partsSalesValue)} className="border-t border-blue-100 pt-1.5 font-bold text-blue-800" />
+          </div>
+        )}
       </div>
     </div>
+  );
+}
+
+/** Staff-level setting (not per month): fixed share of a job's labour charge. Locked % on invoices when set. */
+function LaborPctPanel({ row }: { row: PayrollRow }) {
+  const { pending, run } = useAction();
+  const [pct, setPct] = useState(row.laborPct === null ? '' : String(row.laborPct));
+  const saved = row.laborPct === null ? '' : String(row.laborPct);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => setStaffLaborPct(row.staffId, pct === '' ? null : pct));
+      }}
+      className="no-print flex flex-wrap items-end gap-2 rounded-lg border border-emerald-100 bg-emerald-50/40 p-4"
+    >
+      <div className="min-w-40 flex-1">
+        <label className={labelCls}>Fixed Labour %</label>
+        <div className="relative">
+          <input type="number" min={0} max={100} step="0.01" value={pct} onChange={(e) => setPct(e.target.value)} placeholder="Not fixed" className={`${inputCls} pr-7`} />
+          <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-slate-400">%</span>
+        </div>
+        <p className="mt-1 text-[11px] text-slate-500">
+          {pct === '' ? 'Empty: the % is typed on each invoice.' : `On invoices this mechanic always gets ${pct}% of the labour charge (locked).`}
+        </p>
+      </div>
+      <button type="submit" disabled={pending || pct === saved} className={btn('success', 'sm')}>
+        Save %
+      </button>
+    </form>
   );
 }
 
@@ -280,7 +336,7 @@ function AddStaffForm({ onClose }: { onClose: () => void }) {
         e.preventDefault();
         const f = formToObject(e.currentTarget);
         const role = isOther ? f.customRole : designation;
-        run(() => addStaff({ name: f.name, role, phone: f.phone, baseSalary: f.baseSalary, overtimeRate: f.overtimeRate }), onClose);
+        run(() => addStaff({ name: f.name, role, phone: f.phone, baseSalary: f.baseSalary, overtimeRate: f.overtimeRate, laborPct: f.laborPct }), onClose);
       }}
       className="space-y-4 p-6"
     >
@@ -318,6 +374,10 @@ function AddStaffForm({ onClose }: { onClose: () => void }) {
         <div>
           <label className={labelCls}>Overtime Hourly Rate (LKR)</label>
           <input type="number" min={0} name="overtimeRate" defaultValue={350} className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Fixed Labour % (optional)</label>
+          <input type="number" min={0} max={100} step="0.01" name="laborPct" placeholder="Not fixed — typed on each invoice" className={inputCls} />
         </div>
       </div>
       <ModalFooter onCancel={onClose} submitLabel="Save Staff Member" pending={pending} />
