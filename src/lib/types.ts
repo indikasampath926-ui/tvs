@@ -374,3 +374,27 @@ export interface Expense {
   status: PayStatus;
   paidDate: string | null;
 }
+
+// ---------------------------------------------------------------- reports
+
+export interface SalesReport {
+  from: string;
+  to: string;
+  bills: number;
+  jobBills: number;
+  partsSaleBills: number;
+  /** Net total of all bills (after every discount). */
+  totalSales: number;
+  /** Parts and labour after their line discounts (before the bill discount). */
+  partsValue: number;
+  laborValue: number;
+  lineDiscounts: number;
+  billDiscounts: number;
+  /** Money actually received in the period (any bill), by method. */
+  received: { method: string; amount: number }[];
+  receivedTotal: number;
+  /** Still unpaid today on the bills issued in the period. */
+  creditOutstanding: number;
+  days: { date: string; bills: number; sales: number; received: number }[];
+  list: { id: number; number: string; date: string; customer: string; kind: 'Job' | 'Parts sale'; total: number; paid: number; status: string }[];
+}

@@ -20,6 +20,7 @@ import type {
   Quotation,
   Supplier,
   SalaryAdvance,
+  SalesReport,
   ServiceReminder,
   ServiceCategory,
   Staff,
@@ -421,4 +422,80 @@ export async function getExpenses(month: string): Promise<Expense[]> {
     [month, month],
   );
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+}
+
+// ---------------------------------------------------------------- reports
+
+/** Sales & income summary for invoice dates from–to (inclusive, YYYY-MM-DD). */
+export async function getSalesReport(from: string, to: string): Promise<SalesReport> {
+  const [[head], [lines], received, days, list] = await Promise.all([
+    query<{ bills: number; jobBills: number; partsSaleBills: number; totalSales: number; billDiscounts: number; creditOutstanding: number }>(
+      `SELECT COUNT(*) AS bills,
+              COALESCE(SUM(job_card_id IS NOT NULL), 0) AS jobBills,
+              COALESCE(SUM(is_parts_sale = 1), 0) AS partsSaleBills,
+              COALESCE(SUM(total_amount), 0) AS totalSales,
+              COALESCE(SUM(discount), 0) AS billDiscounts,
+              COALESCE(SUM(GREATEST(total_amount - paid_amount, 0)), 0) AS creditOutstanding
+       FROM invoices WHERE invoice_date BETWEEN ? AND ?`,
+      [from, to],
+    ),
+    query<{ partsValue: number; laborValue: number; lineDiscounts: number }>(
+      `SELECT COALESCE(SUM(CASE WHEN ii.item_type = 'part' THEN GREATEST(ii.quantity * ii.unit_price - ii.discount, 0) END), 0) AS partsValue,
+              COALESCE(SUM(CASE WHEN ii.item_type = 'labor' THEN GREATEST(ii.quantity * ii.unit_price - ii.discount, 0) END), 0) AS laborValue,
+              COALESCE(SUM(ii.discount), 0) AS lineDiscounts
+       FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id WHERE i.invoice_date BETWEEN ? AND ?`,
+      [from, to],
+    ),
+    query<{ method: string; amount: number }>(
+      `SELECT payment_method AS method, SUM(amount) AS amount FROM invoice_payments
+       WHERE payment_date BETWEEN ? AND ? GROUP BY payment_method ORDER BY amount DESC`,
+      [from, to],
+    ),
+    query<{ date: string; bills: number; sales: number; received: number }>(
+      `SELECT d.date, COALESCE(s.bills, 0) AS bills, COALESCE(s.sales, 0) AS sales, COALESCE(p.received, 0) AS received
+       FROM (SELECT invoice_date AS date FROM invoices WHERE invoice_date BETWEEN ? AND ?
+             UNION SELECT payment_date FROM invoice_payments WHERE payment_date BETWEEN ? AND ?) d
+       LEFT JOIN (SELECT invoice_date, COUNT(*) AS bills, SUM(total_amount) AS sales FROM invoices
+                  WHERE invoice_date BETWEEN ? AND ? GROUP BY invoice_date) s ON s.invoice_date = d.date
+       LEFT JOIN (SELECT payment_date, SUM(amount) AS received FROM invoice_payments
+                  WHERE payment_date BETWEEN ? AND ? GROUP BY payment_date) p ON p.payment_date = d.date
+       ORDER BY d.date`,
+      [from, to, from, to, from, to, from, to],
+    ),
+    query<{ id: number; number: string; date: string; customer: string; isPartsSale: number; total: number; paid: number; status: string }>(
+      `SELECT inv.id, inv.invoice_number AS number, inv.invoice_date AS date,
+              COALESCE(c.full_name, NULLIF(inv.guest_name, ''), 'Walk-in customer') AS customer,
+              inv.is_parts_sale AS isPartsSale, inv.total_amount AS total, inv.paid_amount AS paid, inv.status
+       FROM invoices inv LEFT JOIN customers c ON c.id = inv.customer_id
+       WHERE inv.invoice_date BETWEEN ? AND ? ORDER BY inv.invoice_date, inv.id`,
+      [from, to],
+    ),
+  ]);
+  const rec = received.map((r) => ({ method: r.method, amount: Number(r.amount) }));
+  return {
+    from,
+    to,
+    bills: Number(head.bills),
+    jobBills: Number(head.jobBills),
+    partsSaleBills: Number(head.partsSaleBills),
+    totalSales: Number(head.totalSales),
+    partsValue: Number(lines.partsValue),
+    laborValue: Number(lines.laborValue),
+    lineDiscounts: Number(lines.lineDiscounts),
+    billDiscounts: Number(head.billDiscounts),
+    received: rec,
+    receivedTotal: rec.reduce((s, r) => s + r.amount, 0),
+    creditOutstanding: Number(head.creditOutstanding),
+    days: days.map((d) => ({ date: d.date, bills: Number(d.bills), sales: Number(d.sales), received: Number(d.received) })),
+    list: list.map((l) => ({
+      id: l.id,
+      number: l.number,
+      date: l.date,
+      customer: l.customer,
+      kind: l.isPartsSale ? 'Parts sale' : 'Job',
+      total: Number(l.total),
+      paid: Number(l.paid),
+      status: l.status,
+    })),
+  };
 }

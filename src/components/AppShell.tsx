@@ -9,15 +9,12 @@ import {
   BookOpen,
   ClipboardList,
   FileSpreadsheet,
-  History,
   LayoutDashboard,
   Menu,
   Package,
   Receipt,
+  Settings as SettingsIcon,
   ShoppingCart,
-  Tags,
-  Truck,
-  UserCog,
   Users,
   Wrench,
   X,
@@ -69,12 +66,8 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   },
   {
     section: 'Settings',
-    items: [
-      { href: '/settings/users', label: 'System Users', icon: UserCog, title: 'Settings — System Users', subtitle: '' },
-      { href: '/settings/service-categories', label: 'Service Categories', icon: Tags, title: 'Settings — Service Categories', subtitle: '' },
-      { href: '/settings/suppliers', label: 'Suppliers', icon: Truck, title: 'Settings — Suppliers', subtitle: '' },
-      { href: '/settings/activity-log', label: 'Activity History', icon: History, title: 'Settings — Activity History', subtitle: '' },
-    ],
+    // One menu item; System Users, Service Categories, Suppliers and Activity History are tabs on the Settings page.
+    items: [{ href: '/settings', label: 'Settings', icon: SettingsIcon, title: 'Settings', subtitle: '' }],
   },
 ];
 
