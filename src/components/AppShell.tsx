@@ -53,7 +53,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     section: 'Finance & Stock',
     items: [
       { href: '/parts-sales', label: 'Parts Sales', icon: ShoppingCart, title: 'Spare Parts Sales', subtitle: '' },
-      { href: '/cash-book', label: 'Cash Book', icon: BookOpen, title: 'Cash Book — Daily Expenses', subtitle: '' },
+      { href: '/cash-book', label: 'Petty Cash Book', icon: BookOpen, title: 'Petty Cash Book', subtitle: '' },
       { href: '/billing', label: 'Credit Ledger', icon: Receipt, title: 'Credit Ledger', subtitle: '', badge: 'creditInvoices', badgeClass: 'bg-amber-500/20 text-amber-300' },
       { href: '/inventory', label: 'Spare Parts', icon: Package, title: 'Spare Parts Inventory', subtitle: '', badge: 'lowStock', badgeClass: 'bg-rose-500/20 text-rose-300' },
     ],

@@ -115,6 +115,14 @@ const MIGRATIONS = [
     needed: (col) => !col,
     sql: `ALTER TABLE ${table} ADD COLUMN ${column} ${def}`,
   })),
+  {
+    // Petty Cash Book: what kind of cash movement (Expense, Bank Deposit, Cash In, ...).
+    name: 'expenses.category',
+    table: 'expenses',
+    column: 'category',
+    needed: (col) => !col,
+    sql: `ALTER TABLE expenses ADD COLUMN category VARCHAR(40) NOT NULL DEFAULT 'Expense' AFTER exp_date`,
+  },
   // Labour lines record which staff member did the work, so it can be added to their payroll.
   ...['job_card_items', 'quotation_items', 'invoice_items'].map((table) => ({
     name: `${table}.staff_id`,
@@ -190,6 +198,15 @@ const NEW_TABLES = {
     CONSTRAINT fk_pitems_purchase FOREIGN KEY (purchase_id) REFERENCES purchase_invoices(id) ON DELETE CASCADE,
     CONSTRAINT fk_pitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
   ) ENGINE=InnoDB`,
+  // Settings → Cash Categories: the kinds of Petty Cash Book entry (direction, expense or not, can be due).
+  cash_categories: `CREATE TABLE IF NOT EXISTS cash_categories (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    name       VARCHAR(40) NOT NULL UNIQUE,
+    flow       ENUM('in','out') NOT NULL DEFAULT 'out',
+    is_expense TINYINT(1) NOT NULL DEFAULT 0,
+    can_be_due TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
   // Cash Book: daily expenses — paid in cash now, or due to be paid later.
   expenses: `CREATE TABLE IF NOT EXISTS expenses (
     id          INT AUTO_INCREMENT PRIMARY KEY,
@@ -250,6 +267,9 @@ const NEW_TABLES = {
 
 /** Starter rows inserted once, right after the table is first created. */
 const NEW_TABLE_SEEDS = {
+  cash_categories: `INSERT INTO cash_categories (name, flow, is_expense, can_be_due) VALUES
+    ('Expense', 'out', 1, 1), ('Bank Deposit', 'out', 0, 0), ('Supplier Payment', 'out', 0, 1),
+    ('Cash In / Top-up', 'in', 0, 0), ('Other', 'out', 0, 1)`,
   service_categories: `INSERT INTO service_categories (name) VALUES
     ('Full Service'), ('Oil Change'), ('Brake Service'), ('Chain & Sprocket'), ('Tyre / Tube Repair'),
     ('Electrical / Wiring'), ('Battery Check'), ('Carburetor / Injector Cleaning'), ('Engine Repair'), ('Clutch Adjustment')`,

@@ -363,10 +363,12 @@ export interface PurchaseInvoice {
   items: PurchaseItem[];
 }
 
-/** Cash Book entry: a daily expense paid in cash now, or due to be paid later. */
+/** Petty Cash Book entry: cash in or out (by category), paid now or due later. */
 export interface Expense {
   id: number;
   date: string;
+  /** Expense, Bank Deposit, Supplier Payment, Cash In / Top-up, Other. */
+  category: string;
   description: string;
   amount: number;
   payType: 'Cash' | 'Due';
@@ -397,4 +399,21 @@ export interface SalesReport {
   creditOutstanding: number;
   days: { date: string; bills: number; sales: number; received: number }[];
   list: { id: number; number: string; date: string; customer: string; kind: 'Job' | 'Parts sale'; total: number; paid: number; status: string }[];
+}
+
+/** Settings → Cash Categories: a kind of Petty Cash Book entry. */
+export interface CashCategory {
+  id: number;
+  name: string;
+  /** 'in' = cash coming into the petty cash; 'out' = cash taken out. */
+  flow: 'in' | 'out';
+  /** Counted in the Expenses card / totals. */
+  isExpense: boolean;
+  /** May be saved as a Due Payment (pay later). */
+  canBeDue: boolean;
+}
+
+/** The category with this name; unknown names (e.g. a deleted category) count as plain cash out. */
+export function findCashCategory(list: CashCategory[], name: string): CashCategory {
+  return list.find((c) => c.name === name) ?? { id: 0, name, flow: 'out', isExpense: false, canBeDue: false };
 }

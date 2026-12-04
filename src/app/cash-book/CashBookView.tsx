@@ -2,20 +2,45 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Banknote, CalendarClock, Clock, Plus, Trash2, Truck } from 'lucide-react';
+import { ArrowDownCircle, Clock, Landmark, Plus, Receipt, Trash2, Truck } from 'lucide-react';
 import { addExpense, deleteExpense, setExpenseStatus } from '@/actions/expenses';
 import { setPurchaseStatus } from '@/actions/purchases';
 import { PayStatusSelect } from '@/components/PayStatusSelect';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { formatLKR, isoDate, monthLabel } from '@/lib/format';
-import type { Expense, PurchaseInvoice } from '@/lib/types';
+import { findCashCategory, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
 
 type Tab = 'cash' | 'due' | 'supplier';
 
-/** One line of money paid out (for the Cash Payments tab). */
-type Outflow = { key: string; date: string; description: string; source: string; amount: number; expenseId?: number };
+const CATEGORY_CLS: Record<string, string> = {
+  Expense: 'border-rose-200 bg-rose-50 text-rose-700',
+  'Bank Deposit': 'border-blue-200 bg-blue-50 text-blue-700',
+  'Supplier Payment': 'border-amber-200 bg-amber-50 text-amber-800',
+  'Cash In / Top-up': 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  Other: 'border-slate-200 bg-slate-50 text-slate-600',
+};
 
-export function CashBookView({ month, expenses, purchases }: { month: string; expenses: Expense[]; purchases: PurchaseInvoice[] }) {
+/** One cash movement in the month (Cash In / Out tab). */
+type Entry = { key: string; date: string; description: string; category: string; cashIn: number; cashOut: number; expenseId?: number };
+
+export function CashBookView({
+  month,
+  expenses,
+  purchases,
+  categories,
+}: {
+  month: string;
+  expenses: Expense[];
+  purchases: PurchaseInvoice[];
+  /** Settings → Cash Categories. */
+  categories: CashCategory[];
+}) {
+  const cashCategory = (name: string) => findCashCategory(categories, name);
+  // Known names keep their colour; new categories: green = cash in, red = expense, grey = other cash out.
+  const categoryCls = (name: string) => {
+    const c = cashCategory(name);
+    return CATEGORY_CLS[name] ?? (c.flow === 'in' ? CATEGORY_CLS['Cash In / Top-up'] : c.isExpense ? CATEGORY_CLS.Expense : CATEGORY_CLS.Other);
+  };
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('cash');
   const [addOpen, setAddOpen] = useState(false);
@@ -23,37 +48,44 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
   const today = isoDate();
   const inMonth = (d: string | null) => !!d && d.startsWith(month);
 
-  // Cash Payments = everything actually paid out in the month, by the date it was paid.
-  const outflows = useMemo<Outflow[]>(() => {
-    const list: Outflow[] = [];
+  // Every petty cash movement in the month, by the date the cash actually moved.
+  const entries = useMemo<Entry[]>(() => {
+    const list: Entry[] = [];
     for (const e of expenses) {
-      if (e.payType === 'Cash' && inMonth(e.date)) list.push({ key: `e${e.id}`, date: e.date, description: e.description, source: 'Cash expense', amount: e.amount, expenseId: e.id });
+      const cat = cashCategory(e.category);
+      const inOut = (amount: number) => (cat.flow === 'in' ? { cashIn: amount, cashOut: 0 } : { cashIn: 0, cashOut: amount });
+      if (e.payType === 'Cash' && inMonth(e.date))
+        list.push({ key: `e${e.id}`, date: e.date, description: e.description, category: cat.name, ...inOut(e.amount), expenseId: e.id });
       if (e.payType === 'Due' && e.status === 'Done' && inMonth(e.paidDate))
-        list.push({ key: `d${e.id}`, date: e.paidDate!, description: e.description, source: 'Due payment settled', amount: e.amount });
+        list.push({ key: `d${e.id}`, date: e.paidDate!, description: `${e.description} (due payment settled)`, category: cat.name, ...inOut(e.amount) });
     }
     for (const p of purchases) {
-      const label = `${p.supplierName}${p.billNo ? ` — bill #${p.billNo}` : ''}`;
-      if (p.paymentType === 'Cash' && inMonth(p.billDate)) list.push({ key: `p${p.id}`, date: p.billDate, description: label, source: 'Supplier (cash)', amount: p.total });
+      const label = `${p.supplierName}${p.billNo ? ` — invoice #${p.billNo}` : ''}`;
+      if (p.paymentType === 'Cash' && inMonth(p.billDate)) list.push({ key: `p${p.id}`, date: p.billDate, description: label, category: 'Supplier Payment', cashIn: 0, cashOut: p.total });
       if (p.paymentType !== 'Cash' && p.status === 'Done' && inMonth(p.paidDate))
-        list.push({ key: `s${p.id}`, date: p.paidDate!, description: label, source: `Supplier ${p.paymentType.toLowerCase()} settled`, amount: p.total });
+        list.push({ key: `s${p.id}`, date: p.paidDate!, description: `${label} (${p.paymentType.toLowerCase()} settled)`, category: 'Supplier Payment', cashIn: 0, cashOut: p.total });
     }
     return list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expenses, purchases, month]);
+  }, [expenses, purchases, month, categories]);
 
   const due = expenses.filter((e) => e.payType === 'Due');
   const supplierBills = purchases.filter((p) => p.paymentType !== 'Cash');
+  const sum = (list: Entry[], k: 'cashIn' | 'cashOut') => list.reduce((s, e) => s + e[k], 0);
 
   const totals = {
-    today: outflows.filter((o) => o.date === today).reduce((s, o) => s + o.amount, 0),
-    month: outflows.reduce((s, o) => s + o.amount, 0),
+    outToday: sum(entries.filter((e) => e.date === today), 'cashOut'),
+    cashIn: sum(entries, 'cashIn'),
+    cashOut: sum(entries, 'cashOut'),
+    expenses: sum(entries.filter((e) => cashCategory(e.category).isExpense), 'cashOut'),
+    deposits: sum(entries.filter((e) => e.category === 'Bank Deposit'), 'cashOut'),
     dueOpen: due.filter((e) => e.status !== 'Done').reduce((s, e) => s + e.amount, 0),
     dueOpenCount: due.filter((e) => e.status !== 'Done').length,
     supplierOpen: supplierBills.filter((p) => p.status !== 'Done').reduce((s, p) => s + p.total, 0),
     supplierOpenCount: supplierBills.filter((p) => p.status !== 'Done').length,
   };
 
-  const card = (label: string, value: string, sub: string, Icon: typeof Banknote, tone: string, onClick?: () => void) => (
+  const card = (label: string, value: string, sub: string, Icon: typeof Receipt, tone: string, onClick?: () => void) => (
     <button type="button" onClick={onClick} className={`${cardCls} p-4 text-left transition-colors hover:border-slate-300`}>
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium text-slate-500">{label}</span>
@@ -67,18 +99,19 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
   );
 
   const tabs: { key: Tab; label: string; count: number }[] = [
-    { key: 'cash', label: 'Cash Payments', count: outflows.length },
+    { key: 'cash', label: 'Cash In / Out', count: entries.length },
     { key: 'due', label: 'Due Payments', count: totals.dueOpenCount },
     { key: 'supplier', label: 'Supplier Bills (Credit / Cheque)', count: totals.supplierOpenCount },
   ];
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {card('Paid Today', formatLKR(totals.today), 'Cash out today', Banknote, 'bg-emerald-50 text-emerald-600', () => setTab('cash'))}
-        {card(`Paid in ${monthLabel(month)}`, formatLKR(totals.month), `${outflows.length} payments`, CalendarClock, 'bg-blue-50 text-blue-600', () => setTab('cash'))}
-        {card('Due Payments', formatLKR(totals.dueOpen), `${totals.dueOpenCount} not done yet`, Clock, 'bg-rose-50 text-rose-600', () => setTab('due'))}
-        {card('Supplier Bills to Pay', formatLKR(totals.supplierOpen), `${totals.supplierOpenCount} credit / cheque bills`, Truck, 'bg-amber-50 text-amber-600', () => setTab('supplier'))}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {card('Cash Out Today', formatLKR(totals.outToday), 'Taken out of petty cash today', ArrowDownCircle, 'bg-slate-100 text-slate-600', () => setTab('cash'))}
+        {card(`Expenses — ${monthLabel(month)}`, formatLKR(totals.expenses), 'Business expenses only', Receipt, 'bg-rose-50 text-rose-600', () => setTab('cash'))}
+        {card(`Bank Deposits — ${monthLabel(month)}`, formatLKR(totals.deposits), 'Cash taken to the bank', Landmark, 'bg-blue-50 text-blue-600', () => setTab('cash'))}
+        {card('Due Payments', formatLKR(totals.dueOpen), `${totals.dueOpenCount} not done yet`, Clock, 'bg-amber-50 text-amber-600', () => setTab('due'))}
+        {card('Supplier Bills to Pay', formatLKR(totals.supplierOpen), `${totals.supplierOpenCount} credit / cheque bills`, Truck, 'bg-orange-50 text-orange-600', () => setTab('supplier'))}
       </div>
 
       <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 lg:flex-row lg:items-center`}>
@@ -100,7 +133,7 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
           />
         </div>
         <button onClick={() => setAddOpen(true)} className={`${btn('primary')} self-start lg:self-auto`}>
-          <Plus className="h-4 w-4" /> Add Expense
+          <Plus className="h-4 w-4" /> Add Entry
         </button>
       </div>
 
@@ -112,25 +145,29 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
                 <tr className={theadRowCls}>
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Description</th>
-                  <th className="px-4 py-3">Type</th>
-                  <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3">Category</th>
+                  <th className="px-4 py-3 text-right">Cash In</th>
+                  <th className="px-4 py-3 text-right">Cash Out</th>
                   <th className="w-10 px-4 py-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {outflows.length === 0 && <EmptyRow colSpan={5}>No payments in {monthLabel(month)}.</EmptyRow>}
-                {outflows.map((o) => (
+                {entries.length === 0 && <EmptyRow colSpan={6}>No petty cash entries in {monthLabel(month)}.</EmptyRow>}
+                {entries.map((o) => (
                   <tr key={o.key} className="hover:bg-slate-50/70">
                     <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{o.date}</td>
                     <td className="px-4 py-2.5 font-medium text-slate-900">{o.description}</td>
-                    <td className="px-4 py-2.5 text-xs text-slate-500">{o.source}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(o.amount)}</td>
+                    <td className="px-4 py-2.5">
+                      <Badge cls={categoryCls(o.category)}>{o.category}</Badge>
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-emerald-700">{o.cashIn ? formatLKR(o.cashIn) : ''}</td>
+                    <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{o.cashOut ? formatLKR(o.cashOut) : ''}</td>
                     <td className="px-4 py-2.5 text-right">
                       {o.expenseId && (
                         <button
                           title="Delete"
                           disabled={pending}
-                          onClick={() => confirm(`Delete "${o.description}" (${formatLKR(o.amount)})?`) && run(() => deleteExpense(o.expenseId!))}
+                          onClick={() => confirm(`Delete "${o.description}"?`) && run(() => deleteExpense(o.expenseId!))}
                           className="text-rose-400 hover:text-rose-700"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -140,13 +177,23 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
                   </tr>
                 ))}
               </tbody>
-              {outflows.length > 0 && (
+              {entries.length > 0 && (
                 <tfoot className="border-t border-slate-200 bg-slate-50 text-sm">
                   <tr>
                     <td colSpan={3} className="px-4 py-2.5 text-right font-semibold text-slate-600">
-                      Total paid in {monthLabel(month)}
+                      Totals for {monthLabel(month)}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-bold text-slate-900">{formatLKR(totals.month)}</td>
+                    <td className="px-4 py-2.5 text-right font-bold text-emerald-700">{formatLKR(totals.cashIn)}</td>
+                    <td className="px-4 py-2.5 text-right font-bold text-slate-900">{formatLKR(totals.cashOut)}</td>
+                    <td />
+                  </tr>
+                  <tr>
+                    <td colSpan={3} className="px-4 pb-2.5 text-right text-xs text-slate-500">
+                      of which expenses {formatLKR(totals.expenses)} • bank deposits {formatLKR(totals.deposits)}
+                    </td>
+                    <td colSpan={2} className="px-4 pb-2.5 text-right text-xs font-semibold text-slate-700">
+                      Net: {formatLKR(totals.cashIn - totals.cashOut)}
+                    </td>
                     <td />
                   </tr>
                 </tfoot>
@@ -160,6 +207,7 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
                 <tr className={theadRowCls}>
                   <th className="px-4 py-3">Added</th>
                   <th className="px-4 py-3">Description</th>
+                  <th className="px-4 py-3">Category</th>
                   <th className="px-4 py-3">Due Date</th>
                   <th className="px-4 py-3 text-right">Amount</th>
                   <th className="px-4 py-3">Status</th>
@@ -167,13 +215,16 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {due.length === 0 && <EmptyRow colSpan={6}>No due payments. Use “Add Expense” → Due Payment.</EmptyRow>}
+                {due.length === 0 && <EmptyRow colSpan={7}>No due payments. Use “Add Entry” → Due Payment.</EmptyRow>}
                 {due.map((e) => {
                   const overdue = e.status !== 'Done' && e.dueDate && e.dueDate < today;
                   return (
                     <tr key={e.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{e.date}</td>
                       <td className="px-4 py-2.5 font-medium text-slate-900">{e.description}</td>
+                      <td className="px-4 py-2.5">
+                        <Badge cls={categoryCls(e.category)}>{e.category}</Badge>
+                      </td>
                       <td className={`px-4 py-2.5 text-xs whitespace-nowrap ${overdue ? 'font-semibold text-rose-600' : 'text-slate-600'}`}>
                         {e.dueDate ?? '—'}
                         {overdue && ' (overdue)'}
@@ -205,7 +256,7 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
               <thead>
                 <tr className={theadRowCls}>
                   <th className="px-4 py-3">Bill Date</th>
-                  <th className="px-4 py-3">Supplier / Bill</th>
+                  <th className="px-4 py-3">Supplier / Invoice</th>
                   <th className="px-4 py-3">Payment</th>
                   <th className="px-4 py-3 text-right">Amount</th>
                   <th className="px-4 py-3">Status</th>
@@ -220,7 +271,7 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
                       <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{p.billDate}</td>
                       <td className="px-4 py-2.5">
                         <div className="font-medium text-slate-900">{p.supplierName}</div>
-                        {p.billNo && <div className="text-xs text-slate-500">Bill #{p.billNo}</div>}
+                        {p.billNo && <div className="text-xs text-slate-500">Invoice #{p.billNo}</div>}
                       </td>
                       <td className="px-4 py-2.5 text-xs">
                         <Badge cls={p.paymentType === 'Cheque' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-amber-200 bg-amber-50 text-amber-800'}>{p.paymentType}</Badge>
@@ -243,14 +294,15 @@ export function CashBookView({ month, expenses, purchases }: { month: string; ex
         </div>
       </div>
 
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Expense" size="max-w-md">
-        {addOpen && <ExpenseForm onClose={() => setAddOpen(false)} onAdded={(t) => setTab(t === 'Due' ? 'due' : 'cash')} />}
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Petty Cash Entry" size="max-w-md">
+        {addOpen && <EntryForm categories={categories} onClose={() => setAddOpen(false)} onAdded={(isDue) => setTab(isDue ? 'due' : 'cash')} />}
       </Modal>
     </>
   );
 }
 
-function ExpenseForm({ onClose, onAdded }: { onClose: () => void; onAdded: (type: 'Cash' | 'Due') => void }) {
+function EntryForm({ categories, onClose, onAdded }: { categories: CashCategory[]; onClose: () => void; onAdded: (isDue: boolean) => void }) {
+  const [category, setCategory] = useState<string>(() => (categories.some((c) => c.name === 'Expense') ? 'Expense' : (categories[0]?.name ?? '')));
   const [payType, setPayType] = useState<'Cash' | 'Due'>('Cash');
   const [date, setDate] = useState(isoDate());
   const [description, setDescription] = useState('');
@@ -258,38 +310,64 @@ function ExpenseForm({ onClose, onAdded }: { onClose: () => void; onAdded: (type
   const [dueDate, setDueDate] = useState('');
   const { pending, run } = useAction();
 
+  const cat = findCashCategory(categories, category);
+  // Only categories set as "can be due" (Settings → Cash Categories) offer Pay later.
+  const canBeDue = cat.flow === 'out' && cat.canBeDue;
+  const isDue = canBeDue && payType === 'Due';
+
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
         run(
-          () => addExpense({ date, description, amount, payType, dueDate: payType === 'Due' ? dueDate : undefined }),
+          () => addExpense({ date, category, description, amount, payType: isDue ? 'Due' : 'Cash', dueDate: isDue ? dueDate : undefined }),
           () => {
-            onAdded(payType);
+            onAdded(isDue);
             onClose();
           },
         );
       }}
       className="space-y-4 p-6"
     >
-      <div className="grid grid-cols-2 gap-2">
-        {(['Cash', 'Due'] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setPayType(t)}
-            className={`rounded-lg border px-3 py-2 text-sm font-semibold transition-colors ${
-              payType === t
-                ? t === 'Cash'
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-rose-600 bg-rose-600 text-white'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            {t === 'Cash' ? 'Cash Payment (paid now)' : 'Due Payment (pay later)'}
-          </button>
-        ))}
+      <div>
+        <label className={labelCls}>Category *</label>
+        <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
+          {categories.map((c) => (
+            <option key={c.id} value={c.name}>
+              {c.name} {c.flow === 'in' ? '(cash in)' : ''}
+            </option>
+          ))}
+        </select>
+        <p className="mt-1 text-[11px] text-slate-500">
+          {cat.flow === 'in' ? 'Cash coming into the petty cash' : cat.isExpense ? 'Cash out — counted as an expense' : 'Cash out — not an expense'}
+          {' · '}
+          <a href="/settings/cash-categories" className="text-blue-600 hover:underline">
+            Manage categories
+          </a>
+        </p>
       </div>
+
+      {canBeDue && (
+        <div className="grid grid-cols-2 gap-2">
+          {(['Cash', 'Due'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setPayType(t)}
+              className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                payType === t
+                  ? t === 'Cash'
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-rose-600 bg-rose-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {t === 'Cash' ? 'Paid now (cash)' : 'Due Payment (pay later)'}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelCls}>Date *</label>
@@ -302,15 +380,22 @@ function ExpenseForm({ onClose, onAdded }: { onClose: () => void; onAdded: (type
       </div>
       <div>
         <label className={labelCls}>Description *</label>
-        <input required value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200} placeholder="e.g. Electricity bill, Tea & lunch, Shop rent" className={inputCls} />
+        <input
+          required
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={200}
+          placeholder={category === 'Bank Deposit' ? 'e.g. Deposit to BOC current account' : category === 'Cash In / Top-up' ? 'e.g. Cash from owner for petty cash' : 'e.g. Electricity bill, Tea & lunch'}
+          className={inputCls}
+        />
       </div>
-      {payType === 'Due' && (
+      {isDue && (
         <div>
           <label className={labelCls}>Pay By (due date)</label>
           <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} />
         </div>
       )}
-      <ModalFooter onCancel={onClose} submitLabel={payType === 'Cash' ? 'Save Cash Payment' : 'Save Due Payment'} pending={pending} disabled={!description.trim() || !amount} />
+      <ModalFooter onCancel={onClose} submitLabel={isDue ? 'Save Due Payment' : `Save ${category === 'Cash In / Top-up' ? 'Cash In' : category}`} pending={pending} disabled={!description.trim() || !amount} />
     </form>
   );
 }

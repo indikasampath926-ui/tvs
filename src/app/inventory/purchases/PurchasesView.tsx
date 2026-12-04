@@ -1,9 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import Link from 'next/link';
-import { FilePlus, Search, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { FilePlus, Plus, Search, Trash2 } from 'lucide-react';
 import { createPurchaseInvoice, setPurchaseStatus } from '@/actions/purchases';
+import { addSupplier } from '@/actions/suppliers';
 import { PartPicker } from '@/components/PartPicker';
 import { PayStatusSelect } from '@/components/PayStatusSelect';
 import { SearchSelect } from '@/components/SearchSelect';
@@ -155,6 +155,20 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
   const [note, setNote] = useState('');
   const { pending, run } = useAction();
 
+  // "+ New" supplier, added without leaving the invoice.
+  const [newSupOpen, setNewSupOpen] = useState(false);
+  const [supName, setSupName] = useState('');
+  const [supPhone, setSupPhone] = useState('');
+  const [supAddress, setSupAddress] = useState('');
+  const [selectSupplier, setSelectSupplier] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selectSupplier) return;
+    const found = suppliers.find((x) => x.name.toLowerCase() === selectSupplier.toLowerCase());
+    if (found) {
+      setSupplierId(found.id);
+      setSelectSupplier(null);
+    }
+  }, [suppliers, selectSupplier]);
   const supplierOptions = useMemo(() => suppliers.map((s) => ({ value: s.id, label: s.name, hint: s.phone ?? undefined })), [suppliers]);
   const total = lines.reduce((s, l) => s + lineValue(l), 0);
   const totalQty = lines.reduce((s, l) => s + l.qty, 0);
@@ -187,16 +201,6 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
   const update = (i: number, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch, discount: Math.min((patch.discount ?? l.discount), (patch.qty ?? l.qty) * (patch.unitCost ?? l.unitCost)) } : l)));
 
-  if (suppliers.length === 0) {
-    return (
-      <div className="space-y-3 p-6 text-sm text-slate-600">
-        <p>No suppliers yet. Add your suppliers first.</p>
-        <Link href="/settings/suppliers" className={btn('primary')}>
-          Go to Settings → Suppliers
-        </Link>
-      </div>
-    );
-  }
 
   const cell = `${inputCls} py-1 text-xs`;
 
@@ -230,7 +234,53 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
         <div className="space-y-3">
           <div>
             <label className={labelCls}>Supplier *</label>
-            <SearchSelect options={supplierOptions} value={supplierId} onChange={setSupplierId} placeholder="Select supplier" emptyText="No supplier with that name" />
+            <div className="flex gap-2">
+              <div className="min-w-0 flex-1">
+                <SearchSelect options={supplierOptions} value={supplierId} onChange={setSupplierId} placeholder="Select supplier" emptyText="No supplier with that name" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setNewSupOpen((v) => !v)}
+                title="Add a new supplier"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 text-sm font-medium whitespace-nowrap text-blue-600 transition-colors hover:bg-blue-100"
+              >
+                <Plus className="h-4 w-4" /> New
+              </button>
+            </div>
+            {newSupOpen && (
+              <div className="mt-2 space-y-2 rounded-lg border border-blue-100 bg-blue-50/40 p-2.5">
+                <input value={supName} onChange={(e) => setSupName(e.target.value)} maxLength={120} placeholder="Supplier name *" className={`${inputCls} py-1.5 text-xs`} />
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={supPhone} onChange={(e) => setSupPhone(e.target.value)} maxLength={20} placeholder="Phone" className={`${inputCls} py-1.5 text-xs`} />
+                  <input value={supAddress} onChange={(e) => setSupAddress(e.target.value)} maxLength={255} placeholder="Address" className={`${inputCls} py-1.5 text-xs`} />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setNewSupOpen(false)} className={btn('secondary', 'sm')}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending || !supName.trim()}
+                    onClick={() =>
+                      run(
+                        () => addSupplier({ name: supName, phone: supPhone, address: supAddress }),
+                        () => {
+                          // The list refreshes after saving; select the new supplier once it appears.
+                          setSelectSupplier(supName.trim());
+                          setNewSupOpen(false);
+                          setSupName('');
+                          setSupPhone('');
+                          setSupAddress('');
+                        },
+                      )
+                    }
+                    className={btn('primary', 'sm')}
+                  >
+                    Save Supplier
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
         <div className="grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2 text-sm">

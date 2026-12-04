@@ -9,6 +9,8 @@ const STATUSES: readonly PayStatus[] = ['Pending', 'In Progress', 'Done'];
 
 export interface ExpenseInput {
   date: string;
+  /** A category from Settings → Cash Categories. */
+  category?: string;
   description: string;
   amount: number | string;
   payType: 'Cash' | 'Due';
@@ -16,20 +18,28 @@ export interface ExpenseInput {
   dueDate?: string;
 }
 
-/** Add a Cash Book entry: Cash = paid now (Done); Due = to pay later (Pending). */
+/** Add a Petty Cash Book entry. Cash = done now; Due = to pay later (Pending), if the category allows it. */
 export async function addExpense(input: ExpenseInput) {
   return runAction(async () => {
     const date = dateStr(input.date, 'Date');
+    const categoryName = text(input.category || 'Expense', 'Category', { required: true, max: 40 });
+    const [cat] = await query<{ name: string; flow: string; canBeDue: number }>(
+      'SELECT name, flow, can_be_due AS canBeDue FROM cash_categories WHERE name = ?',
+      [categoryName],
+    );
+    if (!cat) throw new UserError(`Unknown category "${categoryName}" — add it in Settings → Cash Categories.`);
     const description = text(input.description, 'Description', { required: true, max: 200 });
     const amount = num(input.amount, 'Amount', { min: 0.01 });
-    const payType = oneOf(input.payType, ['Cash', 'Due'] as const, 'payment type');
+    let payType = oneOf(input.payType, ['Cash', 'Due'] as const, 'payment type');
+    if (!cat.canBeDue || cat.flow === 'in') payType = 'Cash';
     const dueDate = payType === 'Due' && input.dueDate ? dateStr(input.dueDate, 'Due date') : null;
     await execute(
-      'INSERT INTO expenses (exp_date, description, amount, pay_type, due_date, status, paid_date) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [date, description, amount, payType, dueDate, payType === 'Cash' ? 'Done' : 'Pending', payType === 'Cash' ? date : null],
+      'INSERT INTO expenses (exp_date, category, description, amount, pay_type, due_date, status, paid_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [date, cat.name, description, amount, payType, dueDate, payType === 'Cash' ? 'Done' : 'Pending', payType === 'Cash' ? date : null],
     );
-    await logActivity(undefined, 'Cash Book', `${payType === 'Cash' ? 'Cash payment' : 'Due payment'}: ${description} ${formatLKR(amount)} (${date})`);
-    return payType === 'Cash' ? 'Cash payment recorded' : 'Due payment added';
+    const kind = cat.flow === 'in' ? `Cash in (${cat.name})` : payType === 'Due' ? `Due — ${cat.name}` : cat.name;
+    await logActivity(undefined, 'Cash Book', `Petty cash — ${kind}: ${description} ${formatLKR(amount)} (${date})`);
+    return cat.flow === 'in' ? 'Cash in recorded' : payType === 'Due' ? 'Due payment added' : `${cat.name} recorded`;
   });
 }
 

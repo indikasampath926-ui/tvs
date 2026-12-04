@@ -3,6 +3,7 @@
 
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS expenses;
+DROP TABLE IF EXISTS cash_categories;
 DROP TABLE IF EXISTS purchase_invoice_items;
 DROP TABLE IF EXISTS purchase_invoices;
 DROP TABLE IF EXISTS suppliers;
@@ -327,10 +328,11 @@ CREATE TABLE purchase_invoice_items (
   CONSTRAINT fk_pitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
--- Cash Book: daily expenses — paid in cash now, or due to be paid later.
+-- Petty Cash Book: cash in / out by category (expenses, bank deposits, ...) — paid now, or due later.
 CREATE TABLE expenses (
   id          INT AUTO_INCREMENT PRIMARY KEY,
   exp_date    DATE NOT NULL,
+  category    VARCHAR(40) NOT NULL DEFAULT 'Expense',  -- Expense, Bank Deposit, Supplier Payment, Cash In / Top-up, Other
   description VARCHAR(200) NOT NULL,
   amount      DECIMAL(12,2) NOT NULL,
   pay_type    ENUM('Cash','Due') NOT NULL,
@@ -341,3 +343,17 @@ CREATE TABLE expenses (
   INDEX idx_expenses_date (exp_date),
   INDEX idx_expenses_status (pay_type, status)
 ) ENGINE=InnoDB;
+
+-- Settings → Cash Categories: the kinds of Petty Cash Book entry (direction, expense or not, can be due).
+CREATE TABLE cash_categories (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  name       VARCHAR(40) NOT NULL UNIQUE,
+  flow       ENUM('in','out') NOT NULL DEFAULT 'out',
+  is_expense TINYINT(1) NOT NULL DEFAULT 0,
+  can_be_due TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+INSERT INTO cash_categories (name, flow, is_expense, can_be_due) VALUES
+  ('Expense', 'out', 1, 1), ('Bank Deposit', 'out', 0, 0), ('Supplier Payment', 'out', 0, 1),
+  ('Cash In / Top-up', 'in', 0, 0), ('Other', 'out', 0, 1);

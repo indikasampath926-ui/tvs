@@ -14,6 +14,7 @@ import type {
   PayrollRow,
   AttendanceRow,
   AttendanceSummary,
+  CashCategory,
   Expense,
   PurchaseInvoice,
   PurchaseItem,
@@ -415,7 +416,7 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
 /** Cash Book expenses: everything dated or paid in the month (YYYY-MM), plus due payments not Done yet. */
 export async function getExpenses(month: string): Promise<Expense[]> {
   const rows = await query<Expense>(
-    `SELECT id, exp_date AS date, description, amount, pay_type AS payType, due_date AS dueDate, status, paid_date AS paidDate
+    `SELECT id, exp_date AS date, category, description, amount, pay_type AS payType, due_date AS dueDate, status, paid_date AS paidDate
      FROM expenses
      WHERE DATE_FORMAT(exp_date, '%Y-%m') = ? OR DATE_FORMAT(paid_date, '%Y-%m') = ? OR (pay_type = 'Due' AND status <> 'Done')
      ORDER BY exp_date DESC, id DESC`,
@@ -498,4 +499,12 @@ export async function getSalesReport(from: string, to: string): Promise<SalesRep
       status: l.status,
     })),
   };
+}
+
+/** Settings → Cash Categories (cash in first, then alphabetical). */
+export async function getCashCategories(): Promise<CashCategory[]> {
+  const rows = await query<{ id: number; name: string; flow: 'in' | 'out'; isExpense: number; canBeDue: number }>(
+    'SELECT id, name, flow, is_expense AS isExpense, can_be_due AS canBeDue FROM cash_categories ORDER BY flow, name',
+  );
+  return rows.map((r) => ({ ...r, isExpense: Boolean(r.isExpense), canBeDue: Boolean(r.canBeDue) }));
 }
