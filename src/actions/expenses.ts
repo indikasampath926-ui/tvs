@@ -2,6 +2,7 @@
 
 import { execute, logActivity, query } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
+import { getCashOpening } from '@/lib/data';
 import { formatLKR } from '@/lib/format';
 import type { PayStatus } from '@/lib/types';
 
@@ -11,6 +12,8 @@ export interface ExpenseInput {
   date: string;
   /** A category from Settings → Cash Categories. */
   category?: string;
+  /** Optional sub category of that category. */
+  subcategory?: string;
   description: string;
   amount: number | string;
   payType: 'Cash' | 'Due';
@@ -18,27 +21,36 @@ export interface ExpenseInput {
   dueDate?: string;
 }
 
-/** Add a Petty Cash Book entry. Cash = done now; Due = to pay later (Pending), if the category allows it. */
+/** Add a Cashbook entry. Cash = done now; Due = to pay later (Pending), if the category allows it. */
 export async function addExpense(input: ExpenseInput) {
   return runAction(async () => {
     const date = dateStr(input.date, 'Date');
     const categoryName = text(input.category || 'Expense', 'Category', { required: true, max: 40 });
-    const [cat] = await query<{ name: string; flow: string; canBeDue: number }>(
-      'SELECT name, flow, can_be_due AS canBeDue FROM cash_categories WHERE name = ?',
+    const [cat] = await query<{ id: number; name: string; flow: string; canBeDue: number }>(
+      'SELECT id, name, flow, can_be_due AS canBeDue FROM cash_categories WHERE name = ?',
       [categoryName],
     );
     if (!cat) throw new UserError(`Unknown category "${categoryName}" — add it in Settings → Cash Categories.`);
-    const description = text(input.description, 'Description', { required: true, max: 200 });
+    const subName = text(input.subcategory ?? '', 'Sub category', { max: 60 });
+    let subcategory: string | null = null;
+    if (subName) {
+      const [sub] = await query<{ name: string }>('SELECT name FROM cash_subcategories WHERE category_id = ? AND name = ?', [cat.id, subName]);
+      if (!sub) throw new UserError(`"${subName}" is not a sub category of ${cat.name}.`);
+      subcategory = sub.name;
+    }
+    // Optional — when left empty the sub category / category name is used.
+    const description = text(input.description, 'Description', { max: 200 }) || subcategory || cat.name;
     const amount = num(input.amount, 'Amount', { min: 0.01 });
     let payType = oneOf(input.payType, ['Cash', 'Due'] as const, 'payment type');
     if (!cat.canBeDue || cat.flow === 'in') payType = 'Cash';
     const dueDate = payType === 'Due' && input.dueDate ? dateStr(input.dueDate, 'Due date') : null;
     await execute(
-      'INSERT INTO expenses (exp_date, category, description, amount, pay_type, due_date, status, paid_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [date, cat.name, description, amount, payType, dueDate, payType === 'Cash' ? 'Done' : 'Pending', payType === 'Cash' ? date : null],
+      'INSERT INTO expenses (exp_date, category, subcategory, description, amount, pay_type, due_date, status, paid_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [date, cat.name, subcategory, description, amount, payType, dueDate, payType === 'Cash' ? 'Done' : 'Pending', payType === 'Cash' ? date : null],
     );
-    const kind = cat.flow === 'in' ? `Cash in (${cat.name})` : payType === 'Due' ? `Due — ${cat.name}` : cat.name;
-    await logActivity(undefined, 'Cash Book', `Petty cash — ${kind}: ${description} ${formatLKR(amount)} (${date})`);
+    const catLabel = subcategory ? `${cat.name} › ${subcategory}` : cat.name;
+    const kind = cat.flow === 'in' ? `Cash in (${catLabel})` : payType === 'Due' ? `Due — ${catLabel}` : catLabel;
+    await logActivity(undefined, 'Cash Book', `Cashbook — ${kind}: ${description} ${formatLKR(amount)} (${date})`);
     return cat.flow === 'in' ? 'Cash in recorded' : payType === 'Due' ? 'Due payment added' : `${cat.name} recorded`;
   });
 }
@@ -64,5 +76,26 @@ export async function deleteExpense(expenseId: number) {
     await execute('DELETE FROM expenses WHERE id = ?', [eid]);
     await logActivity(undefined, 'Cash Book', `Deleted expense "${e.description}" (${formatLKR(e.amount)})`);
     return 'Expense deleted';
+  });
+}
+
+/** Hand Over Cash button: takes out all the cash in hand on the day, so the cashbook balance is 0 afterwards. */
+export async function handOverCash(input: { date: string; note?: string }) {
+  return runAction(async () => {
+    const date = dateStr(input.date, 'Date');
+    const note = text(input.note ?? '', 'Note', { max: 150 });
+    // Closing balance of the day = cash before the next day.
+    const next = new Date(`${date}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    const amount = Math.round((await getCashOpening(next.toISOString().slice(0, 10))) * 100) / 100;
+    if (amount <= 0) throw new UserError('There is no cash in hand to hand over.');
+    await execute(`INSERT IGNORE INTO cash_categories (name, flow, is_expense, can_be_due) VALUES ('Cash Handover', 'out', 0, 0)`);
+    const description = `Cash handed over to owner${note ? ` — ${note}` : ''}`;
+    await execute(
+      `INSERT INTO expenses (exp_date, category, description, amount, pay_type, status, paid_date) VALUES (?, 'Cash Handover', ?, ?, 'Cash', 'Done', ?)`,
+      [date, description, amount, date],
+    );
+    await logActivity(undefined, 'Cash Book', `${description}: ${formatLKR(amount)} (${date})`);
+    return `${formatLKR(amount)} handed over — cash in hand is now 0`;
   });
 }

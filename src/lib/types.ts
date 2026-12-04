@@ -363,12 +363,14 @@ export interface PurchaseInvoice {
   items: PurchaseItem[];
 }
 
-/** Petty Cash Book entry: cash in or out (by category), paid now or due later. */
+/** Cashbook entry: cash in or out (by category), paid now or due later. */
 export interface Expense {
   id: number;
   date: string;
   /** Expense, Bank Deposit, Supplier Payment, Cash In / Top-up, Other. */
   category: string;
+  /** Optional sub category (Settings → Cash Categories). */
+  subcategory: string | null;
   description: string;
   amount: number;
   payType: 'Cash' | 'Due';
@@ -401,19 +403,21 @@ export interface SalesReport {
   list: { id: number; number: string; date: string; customer: string; kind: 'Job' | 'Parts sale'; total: number; paid: number; status: string }[];
 }
 
-/** Settings → Cash Categories: a kind of Petty Cash Book entry. */
+/** Settings → Cash Categories: a kind of Cashbook entry. */
 export interface CashCategory {
   id: number;
   name: string;
-  /** 'in' = cash coming into the petty cash; 'out' = cash taken out. */
+  /** 'in' = cash coming into the cashbook; 'out' = cash taken out. */
   flow: 'in' | 'out';
   /** Counted in the Expenses card / totals. */
   isExpense: boolean;
   /** May be saved as a Due Payment (pay later). */
   canBeDue: boolean;
+  /** Sub categories under it, e.g. Expense → Electricity. */
+  subcategories: { id: number; name: string }[];
 }
 
 /** The category with this name; unknown names (e.g. a deleted category) count as plain cash out. */
 export function findCashCategory(list: CashCategory[], name: string): CashCategory {
-  return list.find((c) => c.name === name) ?? { id: 0, name, flow: 'out', isExpense: false, canBeDue: false };
+  return list.find((c) => c.name === name) ?? { id: 0, name, flow: 'out', isExpense: false, canBeDue: false, subcategories: [] };
 }

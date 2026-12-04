@@ -333,6 +333,7 @@ CREATE TABLE expenses (
   id          INT AUTO_INCREMENT PRIMARY KEY,
   exp_date    DATE NOT NULL,
   category    VARCHAR(40) NOT NULL DEFAULT 'Expense',  -- Expense, Bank Deposit, Supplier Payment, Cash In / Top-up, Other
+  subcategory VARCHAR(60) NULL,                         -- Settings → Cash Categories → sub category (optional)
   description VARCHAR(200) NOT NULL,
   amount      DECIMAL(12,2) NOT NULL,
   pay_type    ENUM('Cash','Due') NOT NULL,
@@ -356,4 +357,14 @@ CREATE TABLE cash_categories (
 
 INSERT INTO cash_categories (name, flow, is_expense, can_be_due) VALUES
   ('Expense', 'out', 1, 1), ('Bank Deposit', 'out', 0, 0), ('Supplier Payment', 'out', 0, 1),
-  ('Cash In / Top-up', 'in', 0, 0), ('Other', 'out', 0, 1);
+  ('Cash In / Top-up', 'in', 0, 0), ('Cash Handover', 'out', 0, 0), ('Other', 'out', 0, 1);
+
+-- Settings → Cash Categories: sub categories under a category (e.g. Expense → Electricity).
+CREATE TABLE cash_subcategories (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  category_id INT NOT NULL,
+  name        VARCHAR(60) NOT NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_cash_sub (category_id, name),
+  CONSTRAINT fk_cash_sub_category FOREIGN KEY (category_id) REFERENCES cash_categories(id) ON DELETE CASCADE
+) ENGINE=InnoDB;

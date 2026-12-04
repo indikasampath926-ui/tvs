@@ -416,7 +416,7 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
 /** Cash Book expenses: everything dated or paid in the month (YYYY-MM), plus due payments not Done yet. */
 export async function getExpenses(month: string): Promise<Expense[]> {
   const rows = await query<Expense>(
-    `SELECT id, exp_date AS date, category, description, amount, pay_type AS payType, due_date AS dueDate, status, paid_date AS paidDate
+    `SELECT id, exp_date AS date, category, subcategory, description, amount, pay_type AS payType, due_date AS dueDate, status, paid_date AS paidDate
      FROM expenses
      WHERE DATE_FORMAT(exp_date, '%Y-%m') = ? OR DATE_FORMAT(paid_date, '%Y-%m') = ? OR (pay_type = 'Due' AND status <> 'Done')
      ORDER BY exp_date DESC, id DESC`,
@@ -506,5 +506,92 @@ export async function getCashCategories(): Promise<CashCategory[]> {
   const rows = await query<{ id: number; name: string; flow: 'in' | 'out'; isExpense: number; canBeDue: number }>(
     'SELECT id, name, flow, is_expense AS isExpense, can_be_due AS canBeDue FROM cash_categories ORDER BY flow, name',
   );
-  return rows.map((r) => ({ ...r, isExpense: Boolean(r.isExpense), canBeDue: Boolean(r.canBeDue) }));
+  const subs = await query<{ id: number; categoryId: number; name: string }>('SELECT id, category_id AS categoryId, name FROM cash_subcategories ORDER BY name');
+  return rows.map((r) => ({
+    ...r,
+    isExpense: Boolean(r.isExpense),
+    canBeDue: Boolean(r.canBeDue),
+    subcategories: subs.filter((s) => s.categoryId === r.id).map(({ id, name }) => ({ id, name })),
+  }));
+}
+
+/** Cash that moved through the workshop outside the cashbook's own entries (shown on the Cashbook automatically). */
+export interface CashMovement {
+  key: string;
+  date: string;
+  description: string;
+  category: 'Customer Payment' | 'Salary Advance' | 'Salary Payment';
+  cashIn: number;
+  cashOut: number;
+}
+
+/** Cash payments from customers, salary advances and salaries paid — in the month (YYYY-MM). */
+export async function getCashMovements(month: string): Promise<CashMovement[]> {
+  const [payments, advances, salaries] = await Promise.all([
+    query<{ id: number; date: string; amount: number; invoice: string; customer: string | null }>(
+      `SELECT ip.id, ip.payment_date AS date, ip.amount, i.invoice_number AS invoice,
+              COALESCE(c.full_name, i.guest_name) AS customer
+       FROM invoice_payments ip
+       JOIN invoices i ON i.id = ip.invoice_id
+       LEFT JOIN customers c ON c.id = i.customer_id
+       WHERE ip.payment_method = 'Cash' AND DATE_FORMAT(ip.payment_date, '%Y-%m') = ?`,
+      [month],
+    ),
+    query<{ id: number; date: string; amount: number; name: string; note: string | null }>(
+      `SELECT a.id, a.adv_date AS date, a.amount, s.full_name AS name, a.note
+       FROM salary_advances a JOIN staff s ON s.id = a.staff_id
+       WHERE DATE_FORMAT(a.adv_date, '%Y-%m') = ?`,
+      [month],
+    ),
+    query<{ id: number; date: string; amount: number; name: string; payMonth: string }>(
+      `SELECT p.id, DATE(p.paid_at) AS date, p.net_payable AS amount, s.full_name AS name, p.payroll_month AS payMonth
+       FROM payroll_records p JOIN staff s ON s.id = p.staff_id
+       WHERE p.is_paid = 1 AND p.paid_at IS NOT NULL AND COALESCE(p.net_payable, 0) > 0 AND DATE_FORMAT(p.paid_at, '%Y-%m') = ?`,
+      [month],
+    ),
+  ]);
+  return [
+    ...payments.map((p) => ({
+      key: `ip${p.id}`,
+      date: p.date,
+      description: `${p.invoice}${p.customer ? ` — ${p.customer}` : ''}`,
+      category: 'Customer Payment' as const,
+      cashIn: Number(p.amount),
+      cashOut: 0,
+    })),
+    ...advances.map((a) => ({
+      key: `sa${a.id}`,
+      date: a.date,
+      description: `${a.name}${a.note ? ` — ${a.note}` : ''}`,
+      category: 'Salary Advance' as const,
+      cashIn: 0,
+      cashOut: Number(a.amount),
+    })),
+    ...salaries.map((s) => ({
+      key: `pr${s.id}`,
+      date: s.date,
+      description: `${s.name} — salary for ${s.payMonth}`,
+      category: 'Salary Payment' as const,
+      cashIn: 0,
+      cashOut: Number(s.amount),
+    })),
+  ];
+}
+
+/** Cash in hand at the start of a day (YYYY-MM-DD): every cash movement before it, by the same rules as the Cashbook. */
+export async function getCashOpening(date: string): Promise<number> {
+  const [row] = await query<{ total: number }>(
+    `SELECT
+       (SELECT COALESCE(SUM(CASE WHEN cc.flow = 'in' THEN e.amount ELSE -e.amount END), 0)
+          FROM expenses e LEFT JOIN cash_categories cc ON cc.name = e.category
+          WHERE (e.pay_type = 'Cash' AND e.exp_date < ?) OR (e.pay_type = 'Due' AND e.status = 'Done' AND e.paid_date < ?))
+     - (SELECT COALESCE(SUM(total), 0) FROM purchase_invoices
+          WHERE (payment_type = 'Cash' AND bill_date < ?) OR (payment_type <> 'Cash' AND status = 'Done' AND paid_date < ?))
+     + (SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE payment_method = 'Cash' AND payment_date < ?)
+     - (SELECT COALESCE(SUM(amount), 0) FROM salary_advances WHERE adv_date < ?)
+     - (SELECT COALESCE(SUM(net_payable), 0) FROM payroll_records WHERE is_paid = 1 AND paid_at IS NOT NULL AND DATE(paid_at) < ?)
+     AS total`,
+    [date, date, date, date, date, date, date],
+  );
+  return Number(row?.total) || 0;
 }

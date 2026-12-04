@@ -27,6 +27,13 @@ const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD =
  * columnInfo is the information_schema row for table.column, or undefined if the column is missing.
  */
 const MIGRATIONS = [
+  {
+    name: 'expenses.subcategory',
+    table: 'expenses',
+    column: 'subcategory',
+    needed: (col) => !col,
+    sql: `ALTER TABLE expenses ADD COLUMN subcategory VARCHAR(60) NULL AFTER category`,
+  },
   ...['job_card_items', 'quotation_items', 'invoice_items'].map((table) => ({
     name: `${table}.discount`,
     table,
@@ -207,6 +214,15 @@ const NEW_TABLES = {
     can_be_due TINYINT(1) NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB`,
+  // Settings → Cash Categories: sub categories under a category (e.g. Expense → Electricity).
+  cash_subcategories: `CREATE TABLE IF NOT EXISTS cash_subcategories (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    category_id INT NOT NULL,
+    name        VARCHAR(60) NOT NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_cash_sub (category_id, name),
+    CONSTRAINT fk_cash_sub_category FOREIGN KEY (category_id) REFERENCES cash_categories(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`,
   // Cash Book: daily expenses — paid in cash now, or due to be paid later.
   expenses: `CREATE TABLE IF NOT EXISTS expenses (
     id          INT AUTO_INCREMENT PRIMARY KEY,
@@ -269,7 +285,7 @@ const NEW_TABLES = {
 const NEW_TABLE_SEEDS = {
   cash_categories: `INSERT INTO cash_categories (name, flow, is_expense, can_be_due) VALUES
     ('Expense', 'out', 1, 1), ('Bank Deposit', 'out', 0, 0), ('Supplier Payment', 'out', 0, 1),
-    ('Cash In / Top-up', 'in', 0, 0), ('Other', 'out', 0, 1)`,
+    ('Cash In / Top-up', 'in', 0, 0), ('Cash Handover', 'out', 0, 0), ('Other', 'out', 0, 1)`,
   service_categories: `INSERT INTO service_categories (name) VALUES
     ('Full Service'), ('Oil Change'), ('Brake Service'), ('Chain & Sprocket'), ('Tyre / Tube Repair'),
     ('Electrical / Wiring'), ('Battery Check'), ('Carburetor / Injector Cleaning'), ('Engine Repair'), ('Clutch Adjustment')`,

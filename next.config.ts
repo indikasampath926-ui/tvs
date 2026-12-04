@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
       { source: '/activity-log', destination: '/settings/activity-log', permanent: true },
       // Staff Attendance moved under Staff & Payroll.
       { source: '/attendance', destination: '/payroll/attendance', permanent: true },
+      // Reports moved out of Settings into the menu.
+      { source: '/settings/reports', destination: '/reports', permanent: false },
     ];
   },
 };

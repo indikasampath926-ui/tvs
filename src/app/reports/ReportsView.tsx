@@ -16,7 +16,7 @@ const STATUS_CLS: Record<string, string> = {
 };
 
 /** Quick ranges for the date pickers. */
-function presets() {
+export function presets() {
   const today = isoDate();
   const month = today.slice(0, 7);
   const [y, m] = month.split('-').map(Number);
@@ -32,7 +32,7 @@ function presets() {
 
 export function ReportsView({ report: r }: { report: SalesReport }) {
   const router = useRouter();
-  const go = (from: string, to: string) => router.push(`/settings/reports?from=${from}&to=${to}`);
+  const go = (from: string, to: string) => router.push(`/reports?type=sales&from=${from}&to=${to}`);
 
   const stat = (label: string, value: string, sub?: string, tone = 'text-slate-900') => (
     <div className="rounded-lg border border-slate-200 bg-white p-3">

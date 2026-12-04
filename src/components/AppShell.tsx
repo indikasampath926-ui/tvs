@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   BadgeDollarSign,
+  BarChart3,
   BellRing,
   BookOpen,
   ClipboardList,
@@ -53,7 +54,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     section: 'Finance & Stock',
     items: [
       { href: '/parts-sales', label: 'Parts Sales', icon: ShoppingCart, title: 'Spare Parts Sales', subtitle: '' },
-      { href: '/cash-book', label: 'Petty Cash Book', icon: BookOpen, title: 'Petty Cash Book', subtitle: '' },
+      { href: '/cash-book', label: 'Cashbook', icon: BookOpen, title: 'Cashbook', subtitle: '' },
       { href: '/billing', label: 'Credit Ledger', icon: Receipt, title: 'Credit Ledger', subtitle: '', badge: 'creditInvoices', badgeClass: 'bg-amber-500/20 text-amber-300' },
       { href: '/inventory', label: 'Spare Parts', icon: Package, title: 'Spare Parts Inventory', subtitle: '', badge: 'lowStock', badgeClass: 'bg-rose-500/20 text-rose-300' },
     ],
@@ -67,7 +68,10 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   {
     section: 'Settings',
     // One menu item; System Users, Service Categories, Suppliers and Activity History are tabs on the Settings page.
-    items: [{ href: '/settings', label: 'Settings', icon: SettingsIcon, title: 'Settings', subtitle: '' }],
+    items: [
+      { href: '/settings', label: 'Settings', icon: SettingsIcon, title: 'Settings', subtitle: '' },
+      { href: '/reports', label: 'Reports', icon: BarChart3, title: 'Reports', subtitle: '' },
+    ],
   },
 ];
 
