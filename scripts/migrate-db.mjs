@@ -28,6 +28,34 @@ const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD =
  */
 const MIGRATIONS = [
   {
+    name: 'service_reminders.details',
+    table: 'service_reminders',
+    column: 'details',
+    needed: (col) => !col,
+    sql: `ALTER TABLE service_reminders ADD COLUMN details TEXT NULL AFTER note`,
+  },
+  {
+    name: 'job_cards.service_types',
+    table: 'job_cards',
+    column: 'service_types',
+    needed: (col) => !col,
+    sql: `ALTER TABLE job_cards ADD COLUMN service_types VARCHAR(255) NULL AFTER odometer_in`,
+  },
+  {
+    name: 'bike_models.fuel_type',
+    table: 'bike_models',
+    column: 'fuel_type',
+    needed: (col) => !col,
+    sql: `ALTER TABLE bike_models ADD COLUMN fuel_type ENUM('Petrol','EV') NULL AFTER name`,
+  },
+  {
+    name: 'bikes.fuel_type',
+    table: 'bikes',
+    column: 'fuel_type',
+    needed: (col) => !col,
+    sql: `ALTER TABLE bikes ADD COLUMN fuel_type ENUM('Petrol','EV') NULL AFTER model_year`,
+  },
+  {
     name: 'expenses.subcategory',
     table: 'expenses',
     column: 'subcategory',
@@ -223,6 +251,12 @@ const NEW_TABLES = {
     UNIQUE KEY uq_cash_sub (category_id, name),
     CONSTRAINT fk_cash_sub_category FOREIGN KEY (category_id) REFERENCES cash_categories(id) ON DELETE CASCADE
   ) ENGINE=InnoDB`,
+  // Bike Registration: the Make & Model dropdown (new models are added with the "New" button).
+  bike_models: `CREATE TABLE IF NOT EXISTS bike_models (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    name       VARCHAR(100) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
   // Cash Book: daily expenses — paid in cash now, or due to be paid later.
   expenses: `CREATE TABLE IF NOT EXISTS expenses (
     id          INT AUTO_INCREMENT PRIMARY KEY,
@@ -283,6 +317,9 @@ const NEW_TABLES = {
 
 /** Starter rows inserted once, right after the table is first created. */
 const NEW_TABLE_SEEDS = {
+  // Start the list with every model already saved on a bike.
+  bike_models: `INSERT IGNORE INTO bike_models (name)
+    SELECT DISTINCT TRIM(make_model) FROM bikes WHERE make_model IS NOT NULL AND TRIM(make_model) <> ''`,
   cash_categories: `INSERT INTO cash_categories (name, flow, is_expense, can_be_due) VALUES
     ('Expense', 'out', 1, 1), ('Bank Deposit', 'out', 0, 0), ('Supplier Payment', 'out', 0, 1),
     ('Cash In / Top-up', 'in', 0, 0), ('Cash Handover', 'out', 0, 0), ('Other', 'out', 0, 1)`,

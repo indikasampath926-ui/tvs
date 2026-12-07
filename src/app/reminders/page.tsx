@@ -1,7 +1,7 @@
-import { getBikes, getServiceReminders } from '@/lib/data';
+import { getBikes, getServiceCategories, getServiceReminders } from '@/lib/data';
 import { RemindersView } from './RemindersView';
 
 export default async function RemindersPage() {
-  const [reminders, bikes] = await Promise.all([getServiceReminders(), getBikes()]);
-  return <RemindersView reminders={reminders} bikes={bikes} />;
+  const [reminders, bikes, serviceCategories] = await Promise.all([getServiceReminders(), getBikes(), getServiceCategories()]);
+  return <RemindersView reminders={reminders} bikes={bikes} serviceCategories={serviceCategories} />;
 }

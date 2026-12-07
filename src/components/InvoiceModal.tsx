@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { createInvoice } from '@/actions/billing';
+import { createInvoice, updateJobInvoice } from '@/actions/billing';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
-import type { Bike, Customer, JobCard, LineItem, Part, PaymentLine } from '@/lib/types';
+import type { Bike, Customer, Invoice, JobCard, LineItem, Part, PaymentLine } from '@/lib/types';
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
 import { LineItemsEditor } from './LineItemsEditor';
 import { PaymentGrid, sumPayments } from './PaymentLines';
@@ -16,42 +16,69 @@ type InvoiceModalProps = {
   /** Called after the invoice was saved (e.g. to open the print preview). */
   onCreated?: () => void;
   job?: JobCard | null;
+  /** The job card's current invoice, when the job was reopened — the form then updates it instead of issuing a new one. */
+  existing?: Invoice | null;
   customers: Customer[];
   bikes: Bike[];
   parts: Part[];
 };
 
-export function InvoiceModal({ open, onClose, onCreated, job, customers, bikes, parts }: InvoiceModalProps) {
+export function InvoiceModal({ open, onClose, onCreated, job, existing, customers, bikes, parts }: InvoiceModalProps) {
   if (!open) return null;
+  const title = job
+    ? existing
+      ? `Update Invoice ${existing.invoiceNumber} for ${job.jobNumber}`
+      : `Generate Invoice for ${job.jobNumber}`
+    : 'New POS / Credit Invoice';
   return (
-    <Modal open onClose={onClose} title={job ? `Generate Invoice for ${job.jobNumber}` : 'New POS / Credit Invoice'} size="max-w-3xl">
-      <InvoiceForm {...{ onClose, onCreated, job, customers, bikes, parts }} />
+    <Modal open onClose={onClose} title={title} size="max-w-3xl">
+      <InvoiceForm {...{ onClose, onCreated, job, existing, customers, bikes, parts }} />
     </Modal>
   );
 }
 
-function InvoiceForm({ onClose, onCreated, job, customers, bikes, parts }: Omit<InvoiceModalProps, 'open'>) {
+function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, parts }: Omit<InvoiceModalProps, 'open'>) {
   const [sel, setSel] = useState(() => defaultSelection(bikes, customers, job?.customerId, job?.bikeId));
   const [items, setItems] = useState<LineItem[]>(job ? job.items : []);
-  const [discount, setDiscount] = useState(job?.suggestedDiscount ?? 0);
+  const [discount, setDiscount] = useState(existing ? Number(existing.discount) : (job?.suggestedDiscount ?? 0));
   // Every amount box (Cash, Card, Bank Transfer, Credit) starts empty; the cashier splits the total across them.
   const [paymentLines, setPaymentLines] = useState<PaymentLine[]>([]);
   const [credit, setCredit] = useState(0);
   const [wantReminder, setWantReminder] = useState(false);
   const [reminderDate, setReminderDate] = useState('');
-  const [nextServiceKm, setNextServiceKm] = useState('');
+  const [nextServiceKm, setNextServiceKm] = useState(existing?.nextServiceKm ? String(existing.nextServiceKm) : '');
   // Bike's latest odometer reading, as a hint for the next-service km.
   const currentKm = bikes.find((b) => b.id === sel.bikeId)?.mileage ?? 0;
   const { pending, run } = useAction();
 
   const subtotal = calcItemsSubtotal(items);
   const net = Math.max(0, subtotal - discount);
+  // Updating a reopened bill: what the customer already paid is kept; only the rest is split below.
+  const alreadyPaid = existing ? Number(existing.paidAmount) : 0;
+  const due = Math.round((net - alreadyPaid) * 100) / 100;
   const payments = paymentLines;
   const paid = sumPayments(payments);
-  const allocated = Math.round((paid + credit) * 100) / 100 === Math.round(net * 100) / 100;
+  const allocated = due >= 0 && Math.round((paid + credit) * 100) / 100 === Math.max(0, due);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    const common = {
+      items,
+      discount,
+      payments: payments.filter((p) => p.amount > 0),
+      reminderDate: wantReminder && reminderDate ? reminderDate : undefined,
+      nextServiceKm: nextServiceKm || undefined,
+    };
+    if (existing && job) {
+      run(
+        () => updateJobInvoice({ jobCardId: job.id, ...common }),
+        () => {
+          onClose();
+          onCreated?.();
+        },
+      );
+      return;
+    }
     run(
       () =>
         createInvoice({
@@ -130,20 +157,40 @@ function InvoiceForm({ onClose, onCreated, job, customers, bikes, parts }: Omit<
       <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr]">
         <div>
           <label className={labelCls}>Bill Discount (LKR)</label>
-          <input type="number" min={0} max={subtotal} value={discount} onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))} className={inputCls} />
+          <input
+            type="number"
+            min={0}
+            max={subtotal}
+            value={discount}
+            onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
+            className={inputCls}
+          />
           {job?.quoteNumber && job.suggestedDiscount > 0 && <p className="mt-1 text-[11px] text-slate-500">Pre-filled from {job.quoteNumber}</p>}
           <p className="mt-3 text-xs text-slate-500">Net Total</p>
           <p className="text-lg font-bold text-slate-900">{formatLKR(net)}</p>
+          {existing && (
+            <>
+              <p className="mt-2 text-xs text-slate-500">Already paid</p>
+              <p className="text-sm font-semibold text-emerald-700">{formatLKR(alreadyPaid)}</p>
+              <p className="mt-2 text-xs text-slate-500">Balance to settle</p>
+              <p className={`text-sm font-bold ${due < 0 ? 'text-rose-600' : 'text-slate-900'}`}>{formatLKR(due)}</p>
+            </>
+          )}
         </div>
         <div>
-          <label className={labelCls}>Payment</label>
-          <PaymentGrid due={net} lines={payments} onChange={setPaymentLines} credit={credit} onCreditChange={setCredit} />
+          <label className={labelCls}>{existing ? 'Payment for the balance' : 'Payment'}</label>
+          {due < 0 && (
+            <p className="mb-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              The new total is less than what was already paid ({formatLKR(alreadyPaid)}). Add items or reduce the discount.
+            </p>
+          )}
+          <PaymentGrid due={Math.max(0, due)} lines={payments} onChange={setPaymentLines} credit={credit} onCreditChange={setCredit} />
         </div>
       </div>
 
       <ModalFooter
         onCancel={onClose}
-        submitLabel="Confirm & Issue Invoice"
+        submitLabel={existing ? `Confirm & Update ${existing.invoiceNumber}` : 'Confirm & Issue Invoice'}
         pending={pending}
         disabled={items.length === 0 || !sel.bikeId || !allocated}
         variant="success"

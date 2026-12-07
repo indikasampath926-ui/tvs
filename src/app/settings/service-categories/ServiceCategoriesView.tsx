@@ -29,12 +29,12 @@ export function ServiceCategoriesView({ categories }: { categories: ServiceCateg
         <input
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
-          placeholder="New service category, e.g. Headlight Repair"
+          placeholder="New service type, e.g. Headlight Repair"
           maxLength={100}
           className={`${inputCls} sm:max-w-md`}
         />
         <button type="submit" disabled={pending || !newName.trim()} className={`${btn('primary')} shrink-0`}>
-          <Plus className="h-4 w-4" /> Add Category
+          <Plus className="h-4 w-4" /> Add Service Type
         </button>
       </form>
 
@@ -42,12 +42,12 @@ export function ServiceCategoriesView({ categories }: { categories: ServiceCateg
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className={theadRowCls}>
-              <th className="px-4 py-3">Service Category ({categories.length})</th>
+              <th className="px-4 py-3">Service Type ({categories.length})</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
-            {categories.length === 0 && <EmptyRow colSpan={2}>No service categories yet — add one above.</EmptyRow>}
+            {categories.length === 0 && <EmptyRow colSpan={2}>No service types yet — add one above.</EmptyRow>}
             {categories.map((c) => (
               <tr key={c.id} className="hover:bg-slate-50/70">
                 <td className="px-4 py-2.5">

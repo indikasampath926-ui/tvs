@@ -1,15 +1,52 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { BellPlus, Check, Phone, RotateCcw, Search, Trash2, Wrench } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { BellPlus, Check, Pencil, Phone, Plus, RotateCcw, Search, Share2, Trash2, Wrench } from 'lucide-react';
 import Link from 'next/link';
-import { addServiceReminder, deleteReminder, markReminderDone, reopenReminder, rescheduleReminder } from '@/actions/reminders';
+import { addServiceReminder, deleteReminder, markReminderDone, reopenReminder, rescheduleReminder, updateReminderDetails } from '@/actions/reminders';
 import { SearchSelect } from '@/components/SearchSelect';
 import { Badge, EmptyRow, Modal, ModalFooter, Plate, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { isoDate } from '@/lib/format';
-import type { Bike, ServiceReminder } from '@/lib/types';
+import type { Bike, ServiceCategory, ServiceReminder } from '@/lib/types';
+import { RegisterForm } from '@/app/customers/CustomersView';
+import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
+import { GARAGE } from '@/lib/config';
 
 type Filter = 'due' | 'upcoming' | 'done' | 'all';
+
+/** The reminder as a WhatsApp message: service date, bike, then the note and details. */
+function reminderMessage(r: ServiceReminder): string {
+  return [
+    `*${GARAGE.name}*`,
+    `Dear ${r.customerName || 'Customer'},`,
+    '',
+    `🔧 Service reminder for your bike *${r.plateNumber}*${r.makeModel ? ` (${r.makeModel})` : ''}`,
+    `📅 Service date: *${r.reminderDate}*`,
+    ...(r.note ? ['', `Note: ${r.note}`] : []),
+    ...(r.details ? ['', r.details] : []),
+    '',
+    `${GARAGE.address} • Tel: ${GARAGE.phone}`,
+  ].join('\n');
+}
+
+/** Opens the device's Share menu (WhatsApp, SMS, Viber, email…); where there is none, copies the message instead. */
+async function shareReminder(r: ServiceReminder) {
+  const text = reminderMessage(r);
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: `Service reminder — ${r.plateNumber}`, text });
+    } catch {
+      // Share menu closed without sending.
+    }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    alert('This browser has no Share menu, so the message was copied.\n\nPaste it into WhatsApp, SMS or any app.');
+  } catch {
+    prompt('Copy this message:', text);
+  }
+}
 
 /** Overdue / Today / In N days / Done — for the badge on each row. */
 function whenBadge(r: ServiceReminder, today: string) {
@@ -23,13 +60,16 @@ function whenBadge(r: ServiceReminder, today: string) {
   return { text: `In ${days} day${days === 1 ? '' : 's'}`, cls: 'border-slate-200 bg-slate-50 text-slate-600' };
 }
 
-export function RemindersView({ reminders, bikes }: { reminders: ServiceReminder[]; bikes: Bike[] }) {
+export function RemindersView({ reminders, bikes, serviceCategories }: { reminders: ServiceReminder[]; bikes: Bike[]; serviceCategories: ServiceCategory[] }) {
   const today = isoDate();
   const [filter, setFilter] = useState<Filter>('due');
   const [q, setQ] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [moveId, setMoveId] = useState<number | null>(null);
   const [moveDate, setMoveDate] = useState('');
+  // Details being added / edited (one reminder at a time).
+  const [detailsId, setDetailsId] = useState<number | null>(null);
+  const [detailsText, setDetailsText] = useState('');
   const { pending, run } = useAction();
 
   const counts = useMemo(
@@ -97,13 +137,12 @@ export function RemindersView({ reminders, bikes }: { reminders: ServiceReminder
                 <th className="px-4 py-3">Bike</th>
                 <th className="px-4 py-3">Customer</th>
                 <th className="px-4 py-3">Note</th>
+                <th className="px-4 py-3">Details</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {shown.length === 0 && (
-                <EmptyRow colSpan={5}>{filter === 'due' ? 'No service reminders due today. 🎉' : 'No reminders here.'}</EmptyRow>
-              )}
+              {shown.length === 0 && <EmptyRow colSpan={6}>{filter === 'due' ? 'No service reminders due today. 🎉' : 'No reminders here.'}</EmptyRow>}
               {shown.map((r) => {
                 const badge = whenBadge(r, today);
                 return (
@@ -114,7 +153,12 @@ export function RemindersView({ reminders, bikes }: { reminders: ServiceReminder
                           <input type="date" value={moveDate} onChange={(e) => setMoveDate(e.target.value)} className={`${inputCls} w-40 py-1 text-xs`} />
                           <button
                             disabled={pending || !moveDate}
-                            onClick={() => run(() => rescheduleReminder(r.id, moveDate), () => setMoveId(null))}
+                            onClick={() =>
+                              run(
+                                () => rescheduleReminder(r.id, moveDate),
+                                () => setMoveId(null),
+                              )
+                            }
                             className={btn('primary', 'sm')}
                           >
                             Save
@@ -153,10 +197,74 @@ export function RemindersView({ reminders, bikes }: { reminders: ServiceReminder
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">{r.note || '—'}</td>
+                    <td className="min-w-[200px] px-4 py-3 text-xs">
+                      {detailsId === r.id ? (
+                        <div className="space-y-1.5">
+                          <textarea
+                            autoFocus
+                            rows={2}
+                            maxLength={2000}
+                            value={detailsText}
+                            onChange={(e) => setDetailsText(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Escape' && setDetailsId(null)}
+                            placeholder="e.g. Called customer — coming on Friday"
+                            className={`${inputCls} py-1.5 text-xs`}
+                          />
+                          <div className="flex gap-1">
+                            <button
+                              disabled={pending}
+                              onClick={() =>
+                                run(
+                                  () => updateReminderDetails(r.id, detailsText),
+                                  () => setDetailsId(null),
+                                )
+                              }
+                              className={btn('primary', 'sm')}
+                            >
+                              Save
+                            </button>
+                            <button onClick={() => setDetailsId(null)} className={btn('secondary', 'sm')}>
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : r.details ? (
+                        <div className="flex items-start gap-1.5">
+                          <span className="whitespace-pre-line text-slate-700">{r.details}</span>
+                          <button
+                            title="Edit details"
+                            onClick={() => {
+                              setDetailsId(r.id);
+                              setDetailsText(r.details ?? '');
+                            }}
+                            className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-blue-600"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setDetailsId(r.id);
+                            setDetailsText('');
+                          }}
+                          className="font-medium text-blue-600 hover:underline"
+                        >
+                          + Add details
+                        </button>
+                      )}
+                    </td>
                     <td className="space-x-1.5 px-4 py-3 text-right whitespace-nowrap">
+                      <button type="button" title="Share the reminder (WhatsApp, SMS, Viber…)" onClick={() => shareReminder(r)} className={btn('secondary', 'sm')}>
+                        <Share2 className="h-3.5 w-3.5" /> Share
+                      </button>
                       {r.status === 'Pending' ? (
                         <>
-                          <Link href={`/job-cards?new=1&customer=${r.customerId}&bike=${r.bikeId}`} title="Open a job card for this bike" className={btn('secondary', 'sm')}>
+                          <Link
+                            href={`/job-cards?new=1&customer=${r.customerId}&bike=${r.bikeId}`}
+                            title="Open a job card for this bike"
+                            className={btn('secondary', 'sm')}
+                          >
                             <Wrench className="h-3.5 w-3.5" /> Job Card
                           </Link>
                           <button disabled={pending} onClick={() => run(() => markReminderDone(r.id))} className={btn('success', 'sm')}>
@@ -186,42 +294,82 @@ export function RemindersView({ reminders, bikes }: { reminders: ServiceReminder
       </div>
 
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Service Reminder" size="max-w-md">
-        {addOpen && <AddReminderForm bikes={bikes} onClose={() => setAddOpen(false)} />}
+        {addOpen && <AddReminderForm bikes={bikes} serviceCategories={serviceCategories} onClose={() => setAddOpen(false)} />}
       </Modal>
     </>
   );
 }
 
-function AddReminderForm({ bikes, onClose }: { bikes: Bike[]; onClose: () => void }) {
+function AddReminderForm({ bikes, serviceCategories, onClose }: { bikes: Bike[]; serviceCategories: ServiceCategory[]; onClose: () => void }) {
   const [bikeId, setBikeId] = useState(0);
+  const [registerOpen, setRegisterOpen] = useState(false);
+  // Plate of a bike just registered with "New Bike" — selected as soon as it appears in the list.
+  const [newPlate, setNewPlate] = useState('');
+  useEffect(() => {
+    if (!newPlate) return;
+    const b = bikes.find((x) => x.plateNumber === newPlate);
+    if (b) {
+      setBikeId(b.id);
+      setNewPlate('');
+    }
+  }, [bikes, newPlate]);
   const [date, setDate] = useState('');
   const [note, setNote] = useState('');
+  const [types, setTypes] = useState<string[]>([]);
+  const toggleType = (name: string) => setTypes((t) => (t.includes(name) ? t.filter((x) => x !== name) : [...t, name]));
+  // Saved as the reminder's note: "Full Service, Oil Change — 5,000 km service".
+  const fullNote = [types.join(', '), note.trim()].filter(Boolean).join(' — ');
   const { pending, run } = useAction();
   const options = useMemo(
     () => [...bikes].sort((a, b) => a.plateNumber.localeCompare(b.plateNumber)).map((b) => ({ value: b.id, label: b.plateNumber, hint: b.makeModel })),
     [bikes],
   );
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        run(() => addServiceReminder(bikeId, date, note), onClose);
-      }}
-      className="space-y-4 p-6"
-    >
-      <div>
-        <label className={labelCls}>Registration Plate No *</label>
-        <SearchSelect options={options} value={bikeId} onChange={setBikeId} placeholder="Select bike number" emptyText="No bike with that number" />
-      </div>
-      <div>
-        <label className={labelCls}>Service Date *</label>
-        <input required type="date" min={isoDate()} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
-      </div>
-      <div>
-        <label className={labelCls}>Note</label>
-        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={255} placeholder="Optional, e.g. 5,000 km service" className={inputCls} />
-      </div>
-      <ModalFooter onCancel={onClose} submitLabel="Save Reminder" pending={pending} disabled={!bikeId || !date} />
-    </form>
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(() => addServiceReminder(bikeId, date, fullNote), onClose);
+        }}
+        className="space-y-4 p-6"
+      >
+        <div>
+          <label className={labelCls}>Registration Plate No *</label>
+          <div className="flex gap-1.5">
+            <div className="min-w-0 flex-1">
+              <SearchSelect
+                options={options}
+                value={bikeId}
+                onChange={setBikeId}
+                placeholder="Select bike number"
+                emptyText="No bike with that number — use New Bike"
+              />
+            </div>
+            <button type="button" onClick={() => setRegisterOpen(true)} className={`${btn('secondary')} shrink-0`} title="Register a new bike">
+              <Plus className="h-4 w-4" /> New Bike
+            </button>
+          </div>
+        </div>
+        <div>
+          <label className={labelCls}>Service Date *</label>
+          <input required type="date" min={isoDate()} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>
+            Service Type <span className="font-normal text-slate-400">(select one or more)</span>
+          </label>
+          <ServiceTypeSelect options={serviceCategories.map((c) => c.name)} selected={types} onToggle={toggleType} />
+        </div>
+        <div>
+          <label className={labelCls}>Note</label>
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={255} placeholder="Optional, e.g. 5,000 km service" className={inputCls} />
+        </div>
+        <ModalFooter onCancel={onClose} submitLabel="Save Reminder" pending={pending} disabled={!bikeId || !date} />
+      </form>
+      {/* Outside the reminder <form>: the registration form must never submit the reminder. */}
+      <Modal open={registerOpen} onClose={() => setRegisterOpen(false)} title="Register New Customer & Motorcycle">
+        {registerOpen && <RegisterForm serviceCategories={serviceCategories} onClose={() => setRegisterOpen(false)} onSaved={setNewPlate} />}
+      </Modal>
+    </>
   );
 }

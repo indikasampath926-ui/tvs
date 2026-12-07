@@ -5,7 +5,7 @@ import { UserError, id, runAction, text } from '@/lib/action-utils';
 
 async function findName(categoryId: number) {
   const [row] = await query<{ name: string }>('SELECT name FROM service_categories WHERE id = ?', [categoryId]);
-  if (!row) throw new UserError('Service category not found.');
+  if (!row) throw new UserError('Service type not found.');
   return row.name;
 }
 
@@ -16,22 +16,22 @@ async function assertUnique(name: string, exceptId = 0) {
 
 export async function addServiceCategory(name: string) {
   return runAction(async () => {
-    const clean = text(name, 'Category name', { required: true, max: 100 });
+    const clean = text(name, 'Service type name', { required: true, max: 100 });
     await assertUnique(clean);
     await execute('INSERT INTO service_categories (name) VALUES (?)', [clean]);
-    await logActivity(undefined, 'Settings', `Added service category "${clean}"`);
+    await logActivity(undefined, 'Settings', `Added service type "${clean}"`);
     return `Added "${clean}"`;
   });
 }
 
 export async function renameServiceCategory(categoryId: number, name: string) {
   return runAction(async () => {
-    const cid = id(categoryId, 'Service category');
+    const cid = id(categoryId, 'Service type');
     const old = await findName(cid);
-    const clean = text(name, 'Category name', { required: true, max: 100 });
+    const clean = text(name, 'Service type name', { required: true, max: 100 });
     await assertUnique(clean, cid);
     await execute('UPDATE service_categories SET name = ? WHERE id = ?', [clean, cid]);
-    await logActivity(undefined, 'Settings', `Renamed service category "${old}" to "${clean}"`);
+    await logActivity(undefined, 'Settings', `Renamed service type "${old}" to "${clean}"`);
     return `Renamed to "${clean}"`;
   });
 }
@@ -39,10 +39,10 @@ export async function renameServiceCategory(categoryId: number, name: string) {
 /** Job cards keep their description text, so deleting a category never changes past job cards. */
 export async function deleteServiceCategory(categoryId: number) {
   return runAction(async () => {
-    const cid = id(categoryId, 'Service category');
+    const cid = id(categoryId, 'Service type');
     const name = await findName(cid);
     await execute('DELETE FROM service_categories WHERE id = ?', [cid]);
-    await logActivity(undefined, 'Settings', `Deleted service category "${name}"`);
+    await logActivity(undefined, 'Settings', `Deleted service type "${name}"`);
     return `Deleted "${name}"`;
   });
 }

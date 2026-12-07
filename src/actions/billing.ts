@@ -4,6 +4,7 @@ import { execute, logActivity, nextDocNumber, query, withTransaction } from '@/l
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import { insertItems, sanitizeItems } from '@/lib/line-items';
+import { settleInvoice, syncJobInvoice } from '@/lib/invoice-sync';
 import { SETTLEMENT_METHODS, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -75,8 +76,23 @@ async function issueBill(
                            invoice_date, due_date, subtotal, discount, total_amount, paid_amount, payment_method, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      invoiceNumber, bill.jobCardId, bill.customerId, bill.bikeId, bill.guestName || null, bill.guestPhone || null, bill.isPartsSale ? 1 : 0, bill.nextServiceKm ?? null, bill.cashierName || null,
-      isoDate(), dueDate, subtotal, bill.discount, total, paid, method, status,
+      invoiceNumber,
+      bill.jobCardId,
+      bill.customerId,
+      bill.bikeId,
+      bill.guestName || null,
+      bill.guestPhone || null,
+      bill.isPartsSale ? 1 : 0,
+      bill.nextServiceKm ?? null,
+      bill.cashierName || null,
+      isoDate(),
+      dueDate,
+      subtotal,
+      bill.discount,
+      total,
+      paid,
+      method,
+      status,
     ],
     conn,
   );
@@ -211,11 +227,16 @@ export async function createInvoice(input: InvoiceInput) {
             [jobCardId],
             conn,
           );
-          const key = (list: LineItem[]) => JSON.stringify(list.map((i) => [i.type, i.partId, i.staffId ?? null, i.name, i.qty, Number(i.unitPrice), Number(i.discount) || 0]));
+          const key = (list: LineItem[]) =>
+            JSON.stringify(list.map((i) => [i.type, i.partId, i.staffId ?? null, i.name, i.qty, Number(i.unitPrice), Number(i.discount) || 0]));
           if (key(current) !== key(items)) {
             await execute('DELETE FROM job_card_items WHERE job_card_id = ?', [jobCardId], conn);
             await insertItems(conn, 'job_card_items', 'job_card_id', jobCardId, items);
-            await logActivity(conn, 'Job Cards', `Updated parts & labor on ${job.num} while invoicing (${items.length} items, ${formatLKR(calcItemsSubtotal(items))})`);
+            await logActivity(
+              conn,
+              'Job Cards',
+              `Updated parts & labor on ${job.num} while invoicing (${items.length} items, ${formatLKR(calcItemsSubtotal(items))})`,
+            );
           }
         } else {
           items = await query<LineItem>(
@@ -249,7 +270,11 @@ export async function createInvoice(input: InvoiceInput) {
 
       // Next service reminder for this bike (shown under the 🔔 on that date).
       if (reminderDate) {
-        await execute('INSERT INTO service_reminders (bike_id, reminder_date, note) VALUES (?, ?, ?)', [bikeId, reminderDate, `Set on ${invoiceNumber}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`], conn);
+        await execute(
+          'INSERT INTO service_reminders (bike_id, reminder_date, note) VALUES (?, ?, ?)',
+          [bikeId, reminderDate, `Set on ${invoiceNumber}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`],
+          conn,
+        );
       }
 
       const [cust] = await query<{ name: string }>('SELECT full_name AS name FROM customers WHERE id = ?', [customerId], conn);
@@ -291,6 +316,79 @@ export async function recordCreditPayment(invoiceId: number, input: { payments: 
       );
       await logActivity(conn, 'Billing & Credit', `Received ${describe(payments)} on ${inv.num} (${inv.customer})`);
       return `Recorded ${formatLKR(amount)} on ${inv.num}`;
+    });
+  });
+}
+
+export interface UpdateJobInvoiceInput {
+  jobCardId: number;
+  items: LineItem[];
+  discount: number | string;
+  /** Money received now for the extra amount. Empty = goes on credit. */
+  payments: PaymentLine[];
+  reminderDate?: string;
+  nextServiceKm?: number | string;
+}
+
+/**
+ * Re-issue the invoice of a job card that was reopened (status moved back from Completed):
+ * same invoice number, updated lines / discount / totals / stock, extra payment recorded; job card back to Completed.
+ */
+export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
+  return runAction(async () => {
+    const jobCardId = id(input.jobCardId, 'Job card');
+    const discount = num(input.discount || 0, 'Discount', { min: 0 });
+    const reminderDate = input.reminderDate ? dateStr(input.reminderDate, 'Service reminder date') : null;
+    const nextServiceKm = input.nextServiceKm ? num(input.nextServiceKm, 'Next service km', { min: 1, int: true }) : null;
+
+    return withTransaction(async (conn) => {
+      const [job] = await query<{ num: string; bikeId: number; status: string; invoiced: number | null }>(
+        `SELECT j.job_number AS num, j.bike_id AS bikeId, j.status, i.id AS invoiced
+         FROM job_cards j LEFT JOIN invoices i ON i.job_card_id = j.id WHERE j.id = ? FOR UPDATE`,
+        [jobCardId],
+        conn,
+      );
+      if (!job) throw new UserError('Job card not found.');
+      if (!job.invoiced) throw new UserError(`${job.num} has no invoice yet — use Generate Invoice.`);
+      if (job.status === 'Completed') throw new UserError(`${job.num} is Completed — change its status (e.g. to In Progress) to update the invoice.`);
+
+      const items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
+      if (items.length === 0) throw new UserError(`${job.num} has no parts or labor to bill.`);
+      await execute('DELETE FROM job_card_items WHERE job_card_id = ?', [jobCardId], conn);
+      await insertItems(conn, 'job_card_items', 'job_card_id', jobCardId, items);
+
+      const inv = (await syncJobInvoice(conn, jobCardId, { discount }))!;
+      const [cur] = await query<{ total: number; paid: number }>(
+        'SELECT total_amount AS total, paid_amount AS paid FROM invoices WHERE id = ?',
+        [inv.id],
+        conn,
+      );
+      const payments = cleanPayments(input.payments ?? [], round2(Number(cur.total) - Number(cur.paid)));
+      const amount = round2(payments.reduce((s, p) => s + p.amount, 0));
+      if (payments.length) {
+        await execute(
+          'INSERT INTO invoice_payments (invoice_id, payment_date, amount, payment_method, note) VALUES ?',
+          [payments.map((p) => [inv.id, isoDate(), p.amount, p.method, 'Payment on updated bill'])],
+          conn,
+        );
+        await execute('UPDATE invoices SET paid_amount = paid_amount + ? WHERE id = ?', [amount, inv.id], conn);
+      }
+      await execute('UPDATE invoices SET next_service_km = ? WHERE id = ?', [nextServiceKm, inv.id], conn);
+      const status = await settleInvoice(conn, inv.id);
+      await execute(`UPDATE job_cards SET status = 'Completed' WHERE id = ?`, [jobCardId], conn);
+      if (reminderDate) {
+        await execute(
+          'INSERT INTO service_reminders (bike_id, reminder_date, note) VALUES (?, ?, ?)',
+          [job.bikeId, reminderDate, `Set on ${inv.num}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`],
+          conn,
+        );
+      }
+      await logActivity(
+        conn,
+        'Billing & Credit',
+        `Re-issued ${inv.num} for ${job.num} (${formatLKR(Number(cur.total))} • ${status}${payments.length ? ` • Paid ${describe(payments)}` : ''})`,
+      );
+      return `Invoice ${inv.num} updated`;
     });
   });
 }

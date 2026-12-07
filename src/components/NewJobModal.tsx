@@ -1,13 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowLeft, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, BellRing, TriangleAlert } from 'lucide-react';
 import { formatLKR } from '@/lib/format';
 import { createJobCard } from '@/actions/jobs';
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
 import { Modal, ModalFooter, formToObject, inputCls, labelCls, useAction } from './ui';
 import type { Bike, Customer, ServiceCategory, Staff } from '@/lib/types';
 import { PlateInput } from './PlateInput';
+import { BikeModelSelect } from '@/components/BikeModelSelect';
+import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
 
 export function NewJobModal({
   open,
@@ -18,6 +20,7 @@ export function NewJobModal({
   staff,
   serviceCategories,
   creditByCustomer,
+  reminderNotes,
   initialCustomerId,
   initialBikeId,
 }: {
@@ -28,17 +31,19 @@ export function NewJobModal({
   customers: Customer[];
   bikes: Bike[];
   staff: Staff[];
-  /** Settings → Service Categories; picks are added to the description. */
+  /** Settings → Service Types; picks are added to the description. */
   serviceCategories: ServiceCategory[];
   /** Unpaid credit per customer — a red warning shows when their bike is picked. */
   creditByCustomer?: Record<number, { amount: number; bills: number }>;
+  /** Pending service reminder notes per bike — shown under the description. */
+  reminderNotes?: Record<number, { date: string; note: string }[]>;
   initialCustomerId?: number;
   initialBikeId?: number;
 }) {
   if (!open) return null;
   return (
     <Modal open onClose={onClose} title="Open New Workshop Job Card">
-      <NewJobForm {...{ onClose, onCreated, customers, bikes, staff, serviceCategories, creditByCustomer, initialCustomerId, initialBikeId }} />
+      <NewJobForm {...{ onClose, onCreated, customers, bikes, staff, serviceCategories, creditByCustomer, reminderNotes, initialCustomerId, initialBikeId }} />
     </Modal>
   );
 }
@@ -51,6 +56,7 @@ function NewJobForm({
   staff,
   serviceCategories,
   creditByCustomer,
+  reminderNotes,
   initialCustomerId,
   initialBikeId,
 }: Omit<Parameters<typeof NewJobModal>[0], 'open'>) {
@@ -64,14 +70,9 @@ function NewJobForm({
   const owner = customers.find((c) => c.id === sel.customerId);
   const { pending, run } = useAction();
 
-  /** Each picked category goes on its own line of the description (once); the rest stays freely editable. */
-  const addCategory = (name: string) => {
-    if (!name) return;
-    setDescription((d) => {
-      if (d.split('\n').some((l) => l.trim() === name)) return d;
-      return d.trim() ? `${d.replace(/\s+$/, '')}\n${name}` : name;
-    });
-  };
+  /** Selected service types are saved on their own; the description is only for extra notes. */
+  const [serviceTypes, setServiceTypes] = useState<string[]>([]);
+  const toggleCategory = (name: string) => setServiceTypes((t) => (t.includes(name) ? t.filter((x) => x !== name) : [...t, name]));
 
   const switchMode = (toNew: boolean) => {
     setIsNew(toNew);
@@ -91,6 +92,7 @@ function NewJobForm({
             ? { plateNumber: f.plateNumber, makeModel: f.makeModel, year: f.year, chassisNo: f.chassisNo, engineNo: f.engineNo }
             : undefined,
           odometerIn: odometer,
+          serviceTypes: serviceTypes.join(', '),
           reportedIssues: description,
         }),
       () => {
@@ -145,8 +147,8 @@ function NewJobForm({
               <PlateInput required name="plateNumber" />
             </div>
             <div>
-              <label className={labelCls}>Make & Model</label>
-              <input name="makeModel" placeholder="e.g. Bajaj Pulsar N160" className={inputCls} />
+              <label className={labelCls}>Model</label>
+              <BikeModelSelect name="makeModel" />
             </div>
             <div>
               <label className={labelCls}>Model Year</label>
@@ -188,18 +190,12 @@ function NewJobForm({
           <label className={labelCls}>Odometer Reading (km)</label>
           <input type="number" min={0} value={odometer} onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
         </div>
-        <div>
-          <label className={labelCls}>Service Category</label>
-          {/* Always shows the placeholder: each pick is added to the description below. */}
-          <select value="" onChange={(e) => addCategory(e.target.value)} className={inputCls}>
-            <option value="">{serviceCategories.length ? 'Select to add to description…' : 'No categories — add them in Settings'}</option>
-            {serviceCategories.map((c) => (
-              <option key={c.id} value={c.name}>
-                {description.split('\n').some((l) => l.trim() === c.name) ? `✓ ${c.name}` : c.name}
-              </option>
-            ))}
-          </select>
-        </div>
+      </div>
+      <div>
+        <label className={labelCls}>
+          Service Type <span className="font-normal text-slate-400">(select one or more)</span>
+        </label>
+        <ServiceTypeSelect options={serviceCategories.map((c) => c.name)} selected={serviceTypes} onToggle={toggleCategory} />
       </div>
       <div>
         <label className={labelCls}>Description</label>
@@ -208,9 +204,23 @@ function NewJobForm({
           rows={4}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Pick service categories above, or type service requirements, noises, oil leak, brake wear…"
+          placeholder="Extra notes — noises, oil leak, brake wear, customer requests…"
           className={inputCls}
         />
+        {/* Notes from this bike's pending service reminders (e.g. "Full Service, Oil Change"). */}
+        {!isNew && sel.bikeId > 0 && (reminderNotes?.[sel.bikeId]?.length ?? 0) > 0 && (
+          <div className="mt-2 space-y-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-amber-700 uppercase">
+              <BellRing className="h-3.5 w-3.5" /> Service reminder note
+            </p>
+            {reminderNotes![sel.bikeId].map((r, i) => (
+              <p key={i} className="text-sm text-slate-800">
+                <span className="mr-1.5 text-xs text-slate-500">{r.date}</span>
+                {r.note}
+              </p>
+            ))}
+          </div>
+        )}
       </div>
       <ModalFooter onCancel={onClose} submitLabel="Open Job Card" pending={pending} disabled={!isNew && (!sel.customerId || !sel.bikeId)} />
     </form>

@@ -81,7 +81,9 @@ export default async function CustomerHistoryPage({ params }: { params: Promise<
                   </td>
                   <td className="px-4 py-3 text-right text-xs whitespace-nowrap text-slate-600">{j.odometerIn.toLocaleString()} km</td>
                   <td className="max-w-xs px-4 py-3 text-xs text-slate-600">
-                    <span className="line-clamp-2" title={j.reportedIssues}>
+                    <span className="line-clamp-2" title={[j.serviceTypes, j.reportedIssues].filter(Boolean).join(' — ')}>
+                      {j.serviceTypes && <strong className="font-semibold text-slate-700">{j.serviceTypes}</strong>}
+                      {j.serviceTypes && j.reportedIssues ? ' — ' : ''}
                       {j.reportedIssues}
                     </span>
                   </td>

@@ -10,6 +10,8 @@ export interface BikeInput {
   year?: string;
   /** Optional next-service date (YYYY-MM-DD) — creates a service reminder. */
   reminderDate?: string;
+  /** Service types for that reminder ("Full Service, Oil Change") — saved as the reminder's note. */
+  serviceTypes?: string;
 }
 
 export interface CustomerInput {
@@ -23,14 +25,16 @@ export interface CustomerInput {
 export function cleanBike(b: BikeInput, { quick = false } = {}) {
   const plateNumber = formatPlate(text(b.plateNumber, 'Registration plate', { required: true, max: 25 }));
   if (!isValidPlate(plateNumber)) throw new UserError(`Registration plate "${plateNumber}" is not valid. ${PLATE_HINT}`);
+  if (b.serviceTypes?.trim() && !b.reminderDate) throw new UserError('Pick a Service Reminder date for the selected service types.');
   return {
     plateNumber,
-    makeModel: text(b.makeModel, 'Make & model', { required: !quick, max: 100 }),
+    makeModel: text(b.makeModel, 'Model', { required: !quick, max: 100 }),
     mileage: num(b.mileage || 0, 'Odometer', { min: 0, int: true }),
     chassisNo: text(b.chassisNo, 'Chassis number', { max: 50 }).toUpperCase() || null,
     engineNo: text(b.engineNo, 'Engine number', { max: 50 }).toUpperCase() || null,
     year: text(b.year, 'Year', { max: 4 }) || null,
     reminderDate: b.reminderDate ? dateStr(b.reminderDate, 'Service reminder date') : null,
+    serviceTypes: text(b.serviceTypes, 'Service types', { max: 255 }) || null,
   };
 }
 

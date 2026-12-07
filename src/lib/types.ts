@@ -97,6 +97,9 @@ export interface Customer {
   createdAt: string;
 }
 
+/** Bike type of a model (Settings → Bike Models). */
+export type FuelType = 'Petrol' | 'EV';
+
 export interface Bike {
   id: number;
   customerId: number;
@@ -105,10 +108,12 @@ export interface Bike {
   chassisNo: string | null;
   engineNo: string | null;
   year: string | null;
+  /** Petrol or electric bike (not set on older bikes). */
+  fuelType: FuelType | null;
   mileage: number;
 }
 
-/** Settings → Service Categories: quick picks for a job card description. */
+/** Settings → Service Types: quick picks for a job card description. */
 export interface ServiceCategory {
   id: number;
   name: string;
@@ -143,6 +148,8 @@ export interface JobCard {
   customerId: number;
   bikeId: number;
   mechanicId: number | null;
+  /** Selected service types ("Full Service, Oil Change"), if any. */
+  serviceTypes: string | null;
   reportedIssues: string;
   odometerIn: number;
   status: JobStatus;
@@ -302,6 +309,8 @@ export interface ServiceReminder {
   customerId: number;
   reminderDate: string;
   note: string | null;
+  /** Follow-up details added on the Service Reminders page. */
+  details: string | null;
   status: 'Pending' | 'Done';
   doneAt: string | null;
   plateNumber: string;

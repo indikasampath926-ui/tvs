@@ -69,3 +69,14 @@ export async function deleteReminder(reminderId: number) {
     return `Reminder for ${r.plate} deleted`;
   });
 }
+
+/** Add or edit the Details of a reminder (empty clears it). */
+export async function updateReminderDetails(reminderId: number, details: string) {
+  return runAction(async () => {
+    const r = await findReminder(reminderId);
+    const clean = text(details, 'Details', { max: 2000 }) || null;
+    await execute('UPDATE service_reminders SET details = ? WHERE id = ?', [clean, r.id]);
+    await logActivity(undefined, 'Reminders', `${clean ? 'Updated' : 'Cleared'} details of the ${r.plate} service reminder (${r.date})`);
+    return clean ? 'Details saved' : 'Details cleared';
+  });
+}

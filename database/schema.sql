@@ -46,6 +46,7 @@ CREATE TABLE bikes (
   chassis_no      VARCHAR(50),
   engine_no       VARCHAR(50),
   model_year      VARCHAR(4),
+  fuel_type       ENUM('Petrol','EV') NULL,            -- Petrol or electric (EV) bike
   current_mileage INT NOT NULL DEFAULT 0,
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_bikes_customer FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
@@ -116,6 +117,7 @@ CREATE TABLE job_cards (
   bike_id         INT NOT NULL,
   mechanic_id     INT NULL,
   quotation_id    INT NULL,
+  service_types   VARCHAR(255) NULL,                  -- selected service types, e.g. "Full Service, Oil Change"
   reported_issues TEXT NOT NULL,
   odometer_in     INT NOT NULL DEFAULT 0,
   status          ENUM('Pending','In Progress','Waiting for Parts','Ready for Pickup','Completed') NOT NULL DEFAULT 'Pending',
@@ -251,6 +253,7 @@ CREATE TABLE service_reminders (
   bike_id       INT NOT NULL,
   reminder_date DATE NOT NULL,
   note          VARCHAR(255) NULL,
+  details       TEXT NULL,                          -- follow-up details, added / edited on the Service Reminders page
   status        ENUM('Pending','Done') NOT NULL DEFAULT 'Pending',
   done_at       DATETIME NULL,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -368,3 +371,21 @@ CREATE TABLE cash_subcategories (
   UNIQUE KEY uq_cash_sub (category_id, name),
   CONSTRAINT fk_cash_sub_category FOREIGN KEY (category_id) REFERENCES cash_categories(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- Bike Registration: the Make & Model dropdown (new models are added with the "New" button).
+CREATE TABLE bike_models (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  name       VARCHAR(100) NOT NULL UNIQUE,
+  fuel_type  ENUM('Petrol','EV') NULL,                 -- bike type of this model
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+INSERT INTO bike_models (name, fuel_type) VALUES
+  ('Bajaj Pulsar 150','Petrol'), ('Bajaj Pulsar N160','Petrol'), ('Bajaj Pulsar NS200','Petrol'), ('Bajaj Platina 100','Petrol'),
+  ('Bajaj CT 100','Petrol'), ('Bajaj Discover 125','Petrol'), ('Honda Dio','Petrol'), ('Honda Shine 125','Petrol'), ('Honda CD 125','Petrol'),
+  ('Honda Hornet 160R','Petrol'), ('Honda CB Shine','Petrol'), ('Hero Splendor Plus','Petrol'), ('Hero HF Deluxe','Petrol'),
+  ('Hero Pleasure Plus','Petrol'), ('Hero Maestro Edge','Petrol'), ('TVS Apache RTR 160 4V','Petrol'), ('TVS Ntorq 125','Petrol'),
+  ('TVS Jupiter','Petrol'), ('TVS XL 100','Petrol'), ('TVS Wego','Petrol'), ('Yamaha FZ-S V3','Petrol'), ('Yamaha FZ V2','Petrol'),
+  ('Yamaha Ray ZR','Petrol'), ('Yamaha Fascino','Petrol'), ('Suzuki Gixxer','Petrol'), ('Suzuki Access 125','Petrol'),
+  ('TVS iQube','EV'), ('Bajaj Chetak','EV'), ('Ather 450X','EV'), ('Ola S1 Pro','EV'), ('Hero Vida V1','EV'),
+  ('Yadea G5','EV'), ('Yadea DT3','EV'), ('Revolt RV400','EV'), ('Niu NQi','EV');

@@ -1,7 +1,7 @@
-import { getBikes, getCustomers, getJobCountsByCustomer } from '@/lib/data';
+import { getBikes, getCustomers, getJobCountsByCustomer, getServiceCategories } from '@/lib/data';
 import { CustomersView } from './CustomersView';
 
 export default async function CustomersPage() {
-  const [customers, bikes, jobCounts] = await Promise.all([getCustomers(), getBikes(), getJobCountsByCustomer()]);
-  return <CustomersView customers={customers} bikes={bikes} jobCounts={jobCounts} />;
+  const [customers, bikes, jobCounts, serviceCategories] = await Promise.all([getCustomers(), getBikes(), getJobCountsByCustomer(), getServiceCategories()]);
+  return <CustomersView customers={customers} bikes={bikes} jobCounts={jobCounts} serviceCategories={serviceCategories} />;
 }

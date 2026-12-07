@@ -32,7 +32,7 @@ async function prepareQuotation(input: QuotationInput) {
   const phone = text(input.phone, 'Phone', { max: 20 });
   const plate = formatPlate(text(input.plate, 'Bike plate', { max: 25 }));
   if (plate && !isValidPlate(plate)) throw new UserError(`Bike plate "${plate}" is not valid. ${PLATE_HINT}`);
-  const model = text(input.model, 'Make & model', { max: 100 });
+  const model = text(input.model, 'Model', { max: 100 });
   const discount = num(input.discount || 0, 'Discount', { min: 0 });
   const validDays = num(input.validDays || 7, 'Validity', { min: 1, max: 365, int: true });
   const notes = text(input.notes, 'Notes', { max: 2000 }) || 'Standard service estimate.';

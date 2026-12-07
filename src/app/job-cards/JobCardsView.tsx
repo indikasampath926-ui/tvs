@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Printer, Receipt, Search, Trash2 } from 'lucide-react';
-import { addLaborToJob, addPartToJob, assignMechanic, removeJobItem, updateJobStatus } from '@/actions/jobs';
+import { Pencil, Plus, Printer, Receipt, Search, Trash2 } from 'lucide-react';
+import { addLaborToJob, addPartToJob, assignMechanic, deleteJobCard, removeJobItem, updateJobCard, updateJobStatus } from '@/actions/jobs';
+import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
 import { InvoiceModal } from '@/components/InvoiceModal';
 import { InvoicePrintModal } from '@/components/InvoicePrint';
 import { NewJobModal } from '@/components/NewJobModal';
 import { PartPicker } from '@/components/PartPicker';
 import { useLaborStaff } from '@/components/useLaborStaff';
-import { Badge, EmptyRow, Modal, Plate, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
+import { Badge, EmptyRow, Modal, ModalFooter, Plate, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatDateTime, formatLKR, lineTotal } from '@/lib/format';
 import { JOB_STATUSES, type Bike, type Customer, type Invoice, type JobCard, type JobStatus, type Part, type ServiceCategory, type Staff } from '@/lib/types';
 
@@ -21,6 +22,8 @@ type Props = {
   parts: Part[];
   invoices: Invoice[];
   serviceCategories: ServiceCategory[];
+  /** Pending service reminder notes per bike (shown when opening a job card). */
+  reminderNotes: Record<number, { date: string; note: string }[]>;
   /** Unpaid credit per customer, warned about when opening a job card. */
   creditByCustomer: Record<number, { amount: number; bills: number }>;
   newJob: { customerId?: number; bikeId?: number } | null;
@@ -34,7 +37,7 @@ const STATUS_SELECT_CLS: Record<JobStatus, string> = {
   Completed: 'bg-slate-100 text-slate-500 border-slate-200',
 };
 
-export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, serviceCategories, creditByCustomer, newJob }: Props) {
+export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, serviceCategories, creditByCustomer, reminderNotes, newJob }: Props) {
   const router = useRouter();
   const [filter, setFilter] = useState<'All' | JobStatus>('Pending');
   const [q, setQ] = useState('');
@@ -43,9 +46,10 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
   const [itemsId, setItemsId] = useState<number | null>(null);
   const [invoiceFor, setInvoiceFor] = useState<JobCard | null>(null);
   const [printJobId, setPrintJobId] = useState<number | null>(null);
+  const [editId, setEditId] = useState<number | null>(null);
   const { pending, run } = useAction();
   // Found by job id, so the preview opens as soon as a freshly issued invoice arrives.
-  const printInvoice = printJobId ? invoices.find((i) => i.jobCardId === printJobId) ?? null : null;
+  const printInvoice = printJobId ? (invoices.find((i) => i.jobCardId === printJobId) ?? null) : null;
 
   // Opened from the header button or a customer's "create job" icon (?new=1).
   const newJobKey = newJob ? `${newJob.customerId ?? ''}-${newJob.bikeId ?? ''}` : null;
@@ -71,6 +75,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
   // Look modals up by id so they always show fresh data after an action.
   const detailsJob = jobs.find((j) => j.id === detailsId) ?? null;
   const itemsJob = jobs.find((j) => j.id === itemsId) ?? null;
+  const editJob = jobs.find((j) => j.id === editId) ?? null;
 
   return (
     <>
@@ -110,12 +115,15 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                 <th className="px-4 py-3">Opened</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Invoice</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {filtered.length === 0 && <EmptyRow colSpan={6}>No job cards match the selected filter.</EmptyRow>}
+              {filtered.length === 0 && <EmptyRow colSpan={7}>No job cards match the selected filter.</EmptyRow>}
               {filtered.map((job) => {
-                const locked = !!job.invoiceNumber;
+                const invoiced = !!job.invoiceNumber;
+                // Invoiced + Completed = locked; moving the status back reopens it for more items.
+                const locked = invoiced && job.status === 'Completed';
                 // Row click opens the invoice: print preview if billed, otherwise the generate-invoice form.
                 const openInvoice = () => {
                   if (locked) setPrintJobId(job.id);
@@ -126,7 +134,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                   <tr
                     key={job.id}
                     onClick={openInvoice}
-                    title={locked ? `Open invoice ${job.invoiceNumber}` : 'Generate invoice'}
+                    title={locked ? `Open invoice ${job.invoiceNumber}` : invoiced ? `Update invoice ${job.invoiceNumber}` : 'Generate invoice'}
                     className="cursor-pointer hover:bg-blue-50/50"
                   >
                     <td className="px-4 py-3 whitespace-nowrap" onClick={stop}>
@@ -150,7 +158,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                     <td className="px-4 py-3" onClick={stop}>
                       <select
                         value={job.status}
-                        disabled={pending || locked}
+                        disabled={pending}
                         onChange={(e) => run(() => updateJobStatus(job.id, e.target.value as JobStatus))}
                         className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:outline-none disabled:opacity-80 ${STATUS_SELECT_CLS[job.status]}`}
                       >
@@ -162,7 +170,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                       </select>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
-                      {locked ? (
+                      {invoiced ? (
                         <Badge cls="border-emerald-200 bg-emerald-50 text-emerald-700">
                           <Printer className="mr-1 h-3 w-3" /> {job.invoiceNumber}
                         </Badge>
@@ -171,6 +179,30 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                           <Receipt className="mr-1 h-3 w-3" /> Not invoiced
                         </Badge>
                       )}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap" onClick={stop}>
+                      <button
+                        type="button"
+                        title={locked ? 'Invoiced & Completed — change the status to edit' : 'Edit job card'}
+                        disabled={locked}
+                        onClick={() => setEditId(job.id)}
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-30 disabled:hover:bg-transparent"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        title={invoiced ? 'Invoiced — can no longer be deleted' : 'Delete job card'}
+                        disabled={invoiced || pending}
+                        onClick={() =>
+                          confirm(`Delete job card ${job.jobNumber} (${job.plateNumber})?
+
+Its spare parts and labor lines are deleted too. This cannot be undone.`) && run(() => deleteJobCard(job.id))
+                        }
+                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 disabled:opacity-30 disabled:hover:bg-transparent"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </td>
                   </tr>
                 );
@@ -197,6 +229,9 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
           />
         )}
       </Modal>
+      <Modal open={!!editJob} onClose={() => setEditId(null)} title={`Edit Job Card ${editJob?.jobNumber ?? ''}`} size="max-w-lg">
+        {editJob && <EditJobForm job={editJob} serviceCategories={serviceCategories} onClose={() => setEditId(null)} />}
+      </Modal>
       <Modal open={!!itemsJob} onClose={() => setItemsId(null)} title={`Add Spare Part or Labor to ${itemsJob?.jobNumber ?? ''}`}>
         {itemsJob && <AddItemsForm job={itemsJob} parts={parts} onDone={() => setItemsId(null)} />}
       </Modal>
@@ -213,6 +248,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
         staff={staff}
         serviceCategories={serviceCategories}
         creditByCustomer={creditByCustomer}
+        reminderNotes={reminderNotes}
         initialCustomerId={newJob?.customerId}
         initialBikeId={newJob?.bikeId}
       />
@@ -221,6 +257,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
         onClose={() => setInvoiceFor(null)}
         onCreated={() => invoiceFor && setPrintJobId(invoiceFor.id)}
         job={invoiceFor}
+        existing={invoiceFor ? (invoices.find((i) => i.jobCardId === invoiceFor.id) ?? null) : null}
         customers={customers}
         bikes={bikes}
         parts={parts}
@@ -244,7 +281,9 @@ function JobDetails({
   onPrint: () => void;
 }) {
   const { pending, run } = useAction();
-  const locked = !!job.invoiceNumber;
+  const invoiced = !!job.invoiceNumber;
+  // Invoiced + Completed = locked; moving the status back (e.g. to In Progress) reopens it and changes update the same invoice.
+  const locked = invoiced && job.status === 'Completed';
 
   return (
     <div className="space-y-4 p-6">
@@ -289,8 +328,17 @@ function JobDetails({
         {job.quoteNumber && <Badge cls="border-blue-200 bg-blue-50 text-blue-700">from {job.quoteNumber}</Badge>}
       </div>
 
-      <div className="rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-700">
-        <span className="font-semibold text-slate-900">Reported Issues:</span> {job.reportedIssues}
+      <div className="space-y-1 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-700">
+        {job.serviceTypes && (
+          <p>
+            <span className="font-semibold text-slate-900">Service Type:</span> {job.serviceTypes}
+          </p>
+        )}
+        {(job.reportedIssues || !job.serviceTypes) && (
+          <p>
+            <span className="font-semibold text-slate-900">Notes:</span> {job.reportedIssues || '—'}
+          </p>
+        )}
       </div>
 
       <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -322,7 +370,12 @@ function JobDetails({
                 </td>
                 <td className="w-8 px-2 py-2 text-right">
                   {!locked && (
-                    <button title="Remove item" disabled={pending} onClick={() => run(() => removeJobItem(item.id!))} className="text-slate-300 hover:text-rose-600">
+                    <button
+                      title="Remove item"
+                      disabled={pending}
+                      onClick={() => run(() => removeJobItem(item.id!))}
+                      className="text-slate-300 hover:text-rose-600"
+                    >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
@@ -344,13 +397,28 @@ function JobDetails({
         </table>
       </div>
 
+      {invoiced && (
+        <p
+          className={`rounded-lg border px-3 py-2 text-xs ${locked ? 'border-slate-200 bg-slate-50 text-slate-500' : 'border-amber-200 bg-amber-50 text-amber-800'}`}
+        >
+          {locked
+            ? `Invoiced and Completed. To add more parts or labor, change the status (e.g. to In Progress) — ${job.invoiceNumber} is updated automatically.`
+            : `Reopened — add or remove parts and labor, then click Update Invoice to re-issue ${job.invoiceNumber} (same number) and take any extra payment.`}
+        </p>
+      )}
+
       <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
-        {locked ? (
+        {invoiced ? (
           <>
             <Badge cls="border-emerald-200 bg-emerald-50 text-emerald-700">Invoiced • {job.invoiceNumber}</Badge>
-            <button onClick={onPrint} className={btn('dark')}>
+            <button onClick={onPrint} className={btn(locked ? 'dark' : 'secondary')}>
               <Printer className="h-4 w-4" /> Print Invoice
             </button>
+            {!locked && (
+              <button onClick={onInvoice} className={btn('success')}>
+                <Receipt className="h-4 w-4" /> Update Invoice
+              </button>
+            )}
           </>
         ) : (
           <button onClick={onInvoice} className={btn('success')}>
@@ -426,5 +494,54 @@ function AddItemsForm({ job, parts, onDone }: { job: JobCard; parts: Part[]; onD
         </button>
       </form>
     </div>
+  );
+}
+
+function EditJobForm({ job, serviceCategories, onClose }: { job: JobCard; serviceCategories: ServiceCategory[]; onClose: () => void }) {
+  const [odometer, setOdometer] = useState(job.odometerIn);
+  const [types, setTypes] = useState<string[]>(() =>
+    (job.serviceTypes ?? '')
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean),
+  );
+  const [notes, setNotes] = useState(job.reportedIssues ?? '');
+  const toggle = (name: string) => setTypes((t) => (t.includes(name) ? t.filter((x) => x !== name) : [...t, name]));
+  const { pending, run } = useAction();
+  // Keep types that are no longer in Settings so they aren't lost.
+  const options = [...new Set([...serviceCategories.map((c) => c.name), ...types])];
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => updateJobCard(job.id, { odometerIn: odometer, serviceTypes: types.join(', '), reportedIssues: notes }), onClose);
+      }}
+      className="space-y-4 p-6"
+    >
+      <p className="text-sm text-slate-600">
+        <Plate>{job.plateNumber}</Plate> <span className="ml-1">{job.makeModel}</span> — {job.customerName}
+      </p>
+      <div>
+        <label className={labelCls}>Odometer Reading (km)</label>
+        <input type="number" min={0} value={odometer} onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
+      </div>
+      <div>
+        <label className={labelCls}>
+          Service Type <span className="font-normal text-slate-400">(select one or more)</span>
+        </label>
+        <ServiceTypeSelect options={options} selected={types} onToggle={toggle} />
+      </div>
+      <div>
+        <label className={labelCls}>Description</label>
+        <textarea
+          rows={4}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Extra notes — noises, oil leak, brake wear, customer requests…"
+          className={inputCls}
+        />
+      </div>
+      <ModalFooter onCancel={onClose} submitLabel="Save Changes" pending={pending} />
+    </form>
   );
 }

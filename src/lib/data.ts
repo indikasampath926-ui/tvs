@@ -15,6 +15,7 @@ import type {
   AttendanceRow,
   AttendanceSummary,
   CashCategory,
+  FuelType,
   Expense,
   PurchaseInvoice,
   PurchaseItem,
@@ -64,7 +65,7 @@ export async function getNavCounts(): Promise<NavCounts> {
 /** Service reminders with bike & owner details. `dueOnly` = pending and dated today or earlier (for the 🔔). */
 export async function getServiceReminders({ dueOnly = false } = {}): Promise<ServiceReminder[]> {
   return query<ServiceReminder>(`
-    SELECT r.id, r.bike_id AS bikeId, b.customer_id AS customerId, r.reminder_date AS reminderDate, r.note, r.status,
+    SELECT r.id, r.bike_id AS bikeId, b.customer_id AS customerId, r.reminder_date AS reminderDate, r.note, r.details, r.status,
            r.done_at AS doneAt, b.plate_number AS plateNumber, b.make_model AS makeModel, b.current_mileage AS mileage,
            c.full_name AS customerName, c.phone AS customerPhone
     FROM service_reminders r
@@ -134,7 +135,9 @@ export async function getCustomer(id: number): Promise<Customer | null> {
 export async function getBikes(customerId?: number): Promise<Bike[]> {
   return query<Bike>(
     `SELECT id, customer_id AS customerId, plate_number AS plateNumber, make_model AS makeModel,
-            chassis_no AS chassisNo, engine_no AS engineNo, model_year AS year, current_mileage AS mileage
+            chassis_no AS chassisNo, engine_no AS engineNo, model_year AS year,
+            COALESCE(fuel_type, (SELECT m.fuel_type FROM bike_models m WHERE m.name = bikes.make_model)) AS fuelType,
+            current_mileage AS mileage
      FROM bikes ${customerId ? 'WHERE customer_id = ?' : ''} ORDER BY id`,
     customerId ? [customerId] : [],
   );
@@ -178,7 +181,7 @@ export async function getJobCards(opts: { activeOnly?: boolean; customerId?: num
   }
   const jobs = await query<Omit<JobCard, 'items'>>(
     `SELECT j.id, j.job_number AS jobNumber, j.customer_id AS customerId, j.bike_id AS bikeId,
-            j.mechanic_id AS mechanicId, j.reported_issues AS reportedIssues, j.odometer_in AS odometerIn,
+            j.mechanic_id AS mechanicId, j.service_types AS serviceTypes, j.reported_issues AS reportedIssues, j.odometer_in AS odometerIn,
             j.status, j.created_at AS createdAt,
             c.full_name AS customerName, c.phone AS customerPhone,
             b.plate_number AS plateNumber, b.make_model AS makeModel,
@@ -594,4 +597,24 @@ export async function getCashOpening(date: string): Promise<number> {
     [date, date, date, date, date, date, date],
   );
   return Number(row?.total) || 0;
+}
+
+/** Settings → Bike Models, with how many registered bikes use each. */
+export async function getBikeModels(): Promise<{ id: number; name: string; fuelType: FuelType | null; bikes: number }[]> {
+  const rows = await query<{ id: number; name: string; fuelType: FuelType | null; bikes: number }>(
+    `SELECT m.id, m.name, m.fuel_type AS fuelType, (SELECT COUNT(*) FROM bikes b WHERE b.make_model = m.name) AS bikes
+     FROM bike_models m ORDER BY m.name`,
+  );
+  return rows.map((r) => ({ ...r, bikes: Number(r.bikes) }));
+}
+
+/** Pending service reminders that have a note, per bike — shown under the description when opening a job card. */
+export async function getReminderNotesByBike(): Promise<Record<number, { date: string; note: string }[]>> {
+  const rows = await query<{ bikeId: number; date: string; note: string }>(
+    `SELECT bike_id AS bikeId, reminder_date AS date, note FROM service_reminders
+     WHERE status = 'Pending' AND note IS NOT NULL AND TRIM(note) <> '' ORDER BY reminder_date, id`,
+  );
+  const out: Record<number, { date: string; note: string }[]> = {};
+  for (const r of rows) (out[r.bikeId] ??= []).push({ date: r.date, note: r.note });
+  return out;
 }

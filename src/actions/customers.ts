@@ -5,10 +5,16 @@ import { UserError, id, runAction, text } from '@/lib/action-utils';
 import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
 import { CURRENT_USER } from '@/lib/config';
 
+/** Bike type (Petrol / EV) of the chosen model in Settings → Bike Models. */
+async function modelFuel(model: string) {
+  const [m] = await query<{ fuelType: string | null }>('SELECT fuel_type AS fuelType FROM bike_models WHERE name = ?', [model]);
+  return m?.fuelType ?? null;
+}
+
 /** Service reminder chosen when the bike is registered (if any). */
-async function addReminder(conn: Parameters<typeof execute>[2], bikeId: number, date: string | null) {
+async function addReminder(conn: Parameters<typeof execute>[2], bikeId: number, date: string | null, note: string | null) {
   if (!date) return;
-  await execute('INSERT INTO service_reminders (bike_id, reminder_date) VALUES (?, ?)', [bikeId, date], conn);
+  await execute('INSERT INTO service_reminders (bike_id, reminder_date, note) VALUES (?, ?, ?)', [bikeId, date, note], conn);
 }
 
 export async function registerCustomer(customer: CustomerInput, bike: BikeInput) {
@@ -24,12 +30,12 @@ export async function registerCustomer(customer: CustomerInput, bike: BikeInput)
         conn,
       );
       const bikeRes = await execute(
-        `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, current_mileage)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [res.insertId, b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, b.mileage],
+        `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, fuel_type, current_mileage)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [res.insertId, b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage],
         conn,
       );
-      await addReminder(conn, bikeRes.insertId, b.reminderDate);
+      await addReminder(conn, bikeRes.insertId, b.reminderDate, b.serviceTypes);
       await logActivity(conn, 'Customers', `Registered new customer ${c.name} (${code}) with bike ${b.plateNumber}`, CURRENT_USER.name);
       return `Registered ${c.name} (${b.plateNumber})`;
     });
@@ -40,16 +46,13 @@ export async function updateCustomer(customerId: number, customer: CustomerInput
   return runAction(async () => {
     const cid = id(customerId, 'Customer');
     const name = text(customer.name, 'Full name', { required: true, max: 120 });
-    const res = await execute(
-      'UPDATE customers SET full_name = ?, phone = ?, nic_number = ?, address = ? WHERE id = ?',
-      [
-        name,
-        text(customer.phone, 'Mobile number', { required: true, max: 20 }),
-        text(customer.nic, 'NIC', { max: 20 }) || null,
-        text(customer.address, 'Address', { max: 255 }) || null,
-        cid,
-      ],
-    );
+    const res = await execute('UPDATE customers SET full_name = ?, phone = ?, nic_number = ?, address = ? WHERE id = ?', [
+      name,
+      text(customer.phone, 'Mobile number', { required: true, max: 20 }),
+      text(customer.nic, 'NIC', { max: 20 }) || null,
+      text(customer.address, 'Address', { max: 255 }) || null,
+      cid,
+    ]);
     if (res.affectedRows === 0) throw new UserError('Customer not found.');
     await logActivity(pool, 'Customers', `Updated customer details for ${name}`, CURRENT_USER.name);
     return `Updated ${name}`;
@@ -64,14 +67,74 @@ export async function addBike(customerId: number, bike: BikeInput) {
     if (!cust) throw new UserError('Customer not found.');
     return withTransaction(async (conn) => {
       const bikeRes = await execute(
-        `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, current_mileage)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [cid, b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, b.mileage],
+        `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, fuel_type, current_mileage)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [cid, b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage],
         conn,
       );
-      await addReminder(conn, bikeRes.insertId, b.reminderDate);
+      await addReminder(conn, bikeRes.insertId, b.reminderDate, b.serviceTypes);
       await logActivity(conn, 'Customers', `Added motorcycle ${b.plateNumber} (${b.makeModel}) to ${cust.name}`, CURRENT_USER.name);
       return `Added ${b.plateNumber} to ${cust.name}`;
     });
+  });
+}
+
+/** Edit a registered motorcycle (plate, model, odometer, year, chassis, engine). */
+export async function updateBike(bikeId: number, bike: BikeInput) {
+  return runAction(async () => {
+    const bid = id(bikeId, 'Motorcycle');
+    const b = cleanBike({ ...bike, reminderDate: '', serviceTypes: '' });
+    const [taken] = await query('SELECT 1 FROM bikes WHERE plate_number = ? AND id <> ?', [b.plateNumber, bid]);
+    if (taken) throw new UserError(`Motorcycle ${b.plateNumber} is already registered.`);
+    const res = await execute(
+      `UPDATE bikes SET plate_number = ?, make_model = ?, chassis_no = ?, engine_no = ?, model_year = ?, fuel_type = ?, current_mileage = ? WHERE id = ?`,
+      [b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage, bid],
+    );
+    if (res.affectedRows === 0) throw new UserError('Motorcycle not found.');
+    await logActivity(pool, 'Customers', `Updated motorcycle ${b.plateNumber} (${b.makeModel})`, CURRENT_USER.name);
+    return `Updated ${b.plateNumber}`;
+  });
+}
+
+/** Delete a motorcycle — only if it has no job cards or invoices (its reminders go with it). */
+export async function deleteBike(bikeId: number) {
+  return runAction(async () => {
+    const bid = id(bikeId, 'Motorcycle');
+    const [bike] = await query<{ plate: string; jobs: number; invoices: number }>(
+      `SELECT plate_number AS plate,
+              (SELECT COUNT(*) FROM job_cards WHERE bike_id = bikes.id) AS jobs,
+              (SELECT COUNT(*) FROM invoices WHERE bike_id = bikes.id) AS invoices
+       FROM bikes WHERE id = ?`,
+      [bid],
+    );
+    if (!bike) throw new UserError('Motorcycle not found.');
+    if (Number(bike.jobs) || Number(bike.invoices))
+      throw new UserError(`${bike.plate} has ${Number(bike.jobs)} job card(s) and ${Number(bike.invoices)} invoice(s) — delete those first.`);
+    return withTransaction(async (conn) => {
+      await execute('UPDATE quotations SET bike_id = NULL WHERE bike_id = ?', [bid], conn);
+      await execute('DELETE FROM bikes WHERE id = ?', [bid], conn);
+      await logActivity(conn, 'Customers', `Deleted motorcycle ${bike.plate}`, CURRENT_USER.name);
+      return `Deleted ${bike.plate}`;
+    });
+  });
+}
+
+/** Delete a customer with their motorcycles — only if they have no job cards, invoices or quotations. */
+export async function deleteCustomer(customerId: number) {
+  return runAction(async () => {
+    const cid = id(customerId, 'Customer');
+    const [c] = await query<{ name: string; used: number }>(
+      `SELECT full_name AS name,
+              (SELECT COUNT(*) FROM job_cards WHERE customer_id = customers.id)
+            + (SELECT COUNT(*) FROM invoices WHERE customer_id = customers.id)
+            + (SELECT COUNT(*) FROM quotations WHERE customer_id = customers.id) AS used
+       FROM customers WHERE id = ?`,
+      [cid],
+    );
+    if (!c) throw new UserError('Customer not found.');
+    if (Number(c.used)) throw new UserError(`${c.name} has job cards, invoices or quotations and can't be deleted.`);
+    await execute('DELETE FROM customers WHERE id = ?', [cid]);
+    await logActivity(pool, 'Customers', `Deleted customer ${c.name}`, CURRENT_USER.name);
+    return `Deleted ${c.name}`;
   });
 }

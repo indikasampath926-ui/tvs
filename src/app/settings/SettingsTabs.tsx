@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { History, Tags, Truck, UserCog, Wallet } from 'lucide-react';
+import { Bike, History, Tags, Truck, UserCog, Wallet } from 'lucide-react';
 
 const TABS = [
   { href: '/settings/users', label: 'System Users', icon: UserCog },
-  { href: '/settings/service-categories', label: 'Service Categories', icon: Tags },
+  { href: '/settings/service-categories', label: 'Service Types', icon: Tags },
+  { href: '/settings/bike-models', label: 'Bike Models', icon: Bike },
   { href: '/settings/suppliers', label: 'Suppliers', icon: Truck },
   { href: '/settings/cash-categories', label: 'Cash Categories', icon: Wallet },
   { href: '/settings/activity-log', label: 'Activity History', icon: History },

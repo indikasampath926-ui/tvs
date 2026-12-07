@@ -10,6 +10,7 @@ import { GARAGE } from '@/lib/config';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Bike, Customer, LineItem, Part, Quotation, Staff } from '@/lib/types';
 import { PlateInput } from '@/components/PlateInput';
+import { BikeModelSelect } from '@/components/BikeModelSelect';
 
 const STATUS_CLS: Record<Quotation['status'], string> = {
   Pending: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -157,8 +158,8 @@ export function QuotationsView({ quotations, customers, bikes, parts, staff }: P
                     <PlateInput required name="plate" defaultValue={convert.plateNumber} />
                   </div>
                   <div>
-                    <label className={labelCls}>Make &amp; Model</label>
-                    <input name="model" defaultValue={convert.makeModel} placeholder="e.g. Bajaj Pulsar N160" className={inputCls} />
+                    <label className={labelCls}>Model</label>
+                    <BikeModelSelect name="model" defaultValue={convert.makeModel} />
                   </div>
                   <div>
                     <label className={labelCls}>Current Odometer (km)</label>
@@ -354,8 +355,8 @@ function CreateQuotationForm({
           )}
         </div>
         <div>
-          <label className={labelCls}>Make &amp; Model</label>
-          <input value={who.model} onChange={(e) => setWho({ ...who, model: e.target.value })} placeholder="e.g. Honda Dio" className={inputCls} />
+          <label className={labelCls}>Model</label>
+          <BikeModelSelect value={who.model} onChange={(model) => setWho({ ...who, model })} />
         </div>
       </div>
 

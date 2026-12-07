@@ -67,7 +67,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   },
   {
     section: 'Settings',
-    // One menu item; System Users, Service Categories, Suppliers and Activity History are tabs on the Settings page.
+    // One menu item; System Users, Service Types, Suppliers and Activity History are tabs on the Settings page.
     items: [
       { href: '/settings', label: 'Settings', icon: SettingsIcon, title: 'Settings', subtitle: '' },
       { href: '/reports', label: 'Reports', icon: BarChart3, title: 'Reports', subtitle: '' },

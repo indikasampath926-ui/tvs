@@ -5,6 +5,7 @@ import { UserError, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
 import { CURRENT_USER } from '@/lib/config';
 import { completeBikeReminders } from '@/lib/reminders';
+import { syncJobInvoice } from '@/lib/invoice-sync';
 import { isoDate } from '@/lib/format';
 import { JOB_STATUSES, type JobStatus } from '@/lib/types';
 
@@ -20,14 +21,17 @@ export interface NewJobInput {
   /** Optional — 0/empty leaves the job card unassigned. */
   mechanicId?: number;
   odometerIn?: number | string;
+  /** Selected service types, e.g. "Full Service, Oil Change". */
+  serviceTypes?: string;
+  /** Extra notes. */
   reportedIssues?: string;
   laborName?: string;
   laborPrice?: number | string;
 }
 
 async function getJob(jobId: number) {
-  const [job] = await query<{ id: number; jobNumber: string; plate: string; invoiced: number | null }>(
-    `SELECT j.id, j.job_number AS jobNumber, b.plate_number AS plate, i.id AS invoiced
+  const [job] = await query<{ id: number; jobNumber: string; plate: string; status: JobStatus; invoiced: number | null }>(
+    `SELECT j.id, j.job_number AS jobNumber, b.plate_number AS plate, j.status, i.id AS invoiced
      FROM job_cards j JOIN bikes b ON b.id = j.bike_id LEFT JOIN invoices i ON i.job_card_id = j.id
      WHERE j.id = ?`,
     [jobId],
@@ -36,9 +40,11 @@ async function getJob(jobId: number) {
   return job;
 }
 
+/** An invoiced job card is locked while "Completed"; moving it back (e.g. to In Progress) reopens it. */
 async function assertEditable(jobId: number) {
   const job = await getJob(jobId);
-  if (job.invoiced) throw new UserError(`${job.jobNumber} is already invoiced and can no longer be edited.`);
+  if (job.invoiced && job.status === 'Completed')
+    throw new UserError(`${job.jobNumber} is invoiced and Completed — change its status (e.g. to In Progress) to edit it.`);
   return job;
 }
 
@@ -50,6 +56,7 @@ export async function createJobCard(input: NewJobInput) {
     const mechanicId = input.mechanicId ? id(input.mechanicId, 'Mechanic') : null;
     const odometerIn = num(input.odometerIn || 0, 'Odometer', { min: 0, int: true });
     const issues = text(input.reportedIssues, 'Description', { max: 5000 });
+    const serviceTypes = text(input.serviceTypes, 'Service types', { max: 255 }) || null;
     const laborPrice = num(input.laborPrice || 0, 'Labor charge', { min: 0 });
     const laborName = text(input.laborName, 'Labor description', { max: 150 }) || 'Service Labor';
     const newBike = input.newBike ? cleanBike({ ...input.newBike, mileage: odometerIn }, { quick: true }) : null;
@@ -69,10 +76,7 @@ export async function createJobCard(input: NewJobInput) {
       plate = newBike.plateNumber;
     } else {
       bikeId = id(input.bikeId, 'Motorcycle');
-      const [bike] = await query<{ plate: string }>(
-        'SELECT plate_number AS plate FROM bikes WHERE id = ? AND customer_id = ?',
-        [bikeId, customerId],
-      );
+      const [bike] = await query<{ plate: string }>('SELECT plate_number AS plate FROM bikes WHERE id = ? AND customer_id = ?', [bikeId, customerId]);
       if (!bike) throw new UserError('Selected motorcycle does not belong to this customer.');
       plate = bike.plate;
     }
@@ -106,9 +110,9 @@ export async function createJobCard(input: NewJobInput) {
       }
       const jobNumber = await nextDocNumber(conn, 'job_cards', 'job_number', `JOB-${isoDate().slice(0, 4)}-`);
       const res = await execute(
-        `INSERT INTO job_cards (job_number, customer_id, bike_id, mechanic_id, reported_issues, odometer_in)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [jobNumber, customerId, bikeId, mechanicId, issues, odometerIn],
+        `INSERT INTO job_cards (job_number, customer_id, bike_id, mechanic_id, service_types, reported_issues, odometer_in)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [jobNumber, customerId, bikeId, mechanicId, serviceTypes, issues, odometerIn],
         conn,
       );
       if (laborPrice > 0) {
@@ -121,7 +125,12 @@ export async function createJobCard(input: NewJobInput) {
       await execute('UPDATE bikes SET current_mileage = GREATEST(current_mileage, ?) WHERE id = ?', [odometerIn, bikeId], conn);
       // The bike is in for service, so any pending service reminder for it is fulfilled.
       await completeBikeReminders(conn, bikeId, jobNumber, plate);
-      await logActivity(conn, 'Job Cards', `Opened Job Card ${jobNumber} for ${plate}${mechName ? `, assigned to ${mechName}` : ' (no mechanic assigned yet)'}`, CURRENT_USER.name);
+      await logActivity(
+        conn,
+        'Job Cards',
+        `Opened Job Card ${jobNumber} for ${plate}${mechName ? `, assigned to ${mechName}` : ' (no mechanic assigned yet)'}`,
+        CURRENT_USER.name,
+      );
       return `Job Card ${jobNumber} created`;
     });
   });
@@ -157,13 +166,17 @@ export async function addPartToJob(jobId: number, partId: number, qty: number | 
       [id(partId, 'Part')],
     );
     if (!part) throw new UserError('Part not found.');
-    await execute(
-      `INSERT INTO job_card_items (job_card_id, item_type, part_id, description, quantity, unit_price) VALUES (?, 'part', ?, ?, ?, ?)`,
-      [job.id, part.id, part.name, quantity, part.price],
-    );
-    await logActivity(undefined, 'Job Cards', `Added ${quantity}x ${part.name} to ${job.jobNumber}`);
+    await withTransaction(async (conn) => {
+      await execute(
+        `INSERT INTO job_card_items (job_card_id, item_type, part_id, description, quantity, unit_price) VALUES (?, 'part', ?, ?, ?, ?)`,
+        [job.id, part.id, part.name, quantity, part.price],
+        conn,
+      );
+      await logActivity(conn, 'Job Cards', `Added ${quantity}x ${part.name} to ${job.jobNumber}`);
+      await syncJobInvoice(conn, job.id);
+    });
     const warn = quantity > part.stock ? ` (only ${part.stock} in stock)` : '';
-    return `Added ${part.name} to ${job.jobNumber}${warn}`;
+    return `Added ${part.name} to ${job.jobNumber}${job.invoiced ? ' and its invoice' : ''}${warn}`;
   });
 }
 
@@ -176,25 +189,68 @@ export async function addLaborToJob(jobId: number, staffId: number, price: numbe
     if (!staff) throw new UserError('Selected mechanic not found.');
     const desc = staff.name;
     const amount = num(price, 'Labor charge', { min: 0 });
-    await execute(
-      `INSERT INTO job_card_items (job_card_id, item_type, staff_id, description, quantity, unit_price) VALUES (?, 'labor', ?, ?, 1, ?)`,
-      [job.id, sid, desc, amount],
-    );
-    await logActivity(undefined, 'Job Cards', `Added labor "${desc}" to ${job.jobNumber}`);
-    return `Added labor charge to ${job.jobNumber}`;
+    await withTransaction(async (conn) => {
+      await execute(
+        `INSERT INTO job_card_items (job_card_id, item_type, staff_id, description, quantity, unit_price) VALUES (?, 'labor', ?, ?, 1, ?)`,
+        [job.id, sid, desc, amount],
+        conn,
+      );
+      await logActivity(conn, 'Job Cards', `Added labor "${desc}" to ${job.jobNumber}`);
+      await syncJobInvoice(conn, job.id);
+    });
+    return `Added labor charge to ${job.jobNumber}${job.invoiced ? ' and its invoice' : ''}`;
   });
 }
 
 export async function removeJobItem(itemId: number) {
   return runAction(async () => {
-    const [item] = await query<{ jobId: number; name: string }>(
-      'SELECT job_card_id AS jobId, description AS name FROM job_card_items WHERE id = ?',
-      [id(itemId, 'Item')],
-    );
+    const [item] = await query<{ jobId: number; name: string }>('SELECT job_card_id AS jobId, description AS name FROM job_card_items WHERE id = ?', [
+      id(itemId, 'Item'),
+    ]);
     if (!item) throw new UserError('Item not found.');
     const job = await assertEditable(item.jobId);
-    await execute('DELETE FROM job_card_items WHERE id = ?', [itemId]);
-    await logActivity(undefined, 'Job Cards', `Removed "${item.name}" from ${job.jobNumber}`);
-    return `Removed item from ${job.jobNumber}`;
+    await withTransaction(async (conn) => {
+      await execute('DELETE FROM job_card_items WHERE id = ?', [itemId], conn);
+      await logActivity(conn, 'Job Cards', `Removed "${item.name}" from ${job.jobNumber}`);
+      await syncJobInvoice(conn, job.id);
+    });
+    return `Removed item from ${job.jobNumber}${job.invoiced ? ' and its invoice' : ''}`;
+  });
+}
+
+/** Edit a job card's odometer, service types and notes (not once invoiced). */
+export async function updateJobCard(jobId: number, input: { odometerIn?: number | string; serviceTypes?: string; reportedIssues?: string }) {
+  return runAction(async () => {
+    const job = await assertEditable(id(jobId, 'Job card'));
+    const odometerIn = num(input.odometerIn || 0, 'Odometer', { min: 0, int: true });
+    const serviceTypes = text(input.serviceTypes, 'Service types', { max: 255 }) || null;
+    const issues = text(input.reportedIssues, 'Description', { max: 5000 });
+    await withTransaction(async (conn) => {
+      await execute(
+        'UPDATE job_cards SET odometer_in = ?, service_types = ?, reported_issues = ? WHERE id = ?',
+        [odometerIn, serviceTypes, issues, job.id],
+        conn,
+      );
+      await execute(
+        'UPDATE bikes b JOIN job_cards j ON j.bike_id = b.id SET b.current_mileage = GREATEST(b.current_mileage, ?) WHERE j.id = ?',
+        [odometerIn, job.id],
+        conn,
+      );
+      await logActivity(conn, 'Job Cards', `Edited ${job.jobNumber} (${job.plate})`, CURRENT_USER.name);
+    });
+    return `${job.jobNumber} updated`;
+  });
+}
+
+/** Delete a job card and its parts/labor lines (not once invoiced). */
+export async function deleteJobCard(jobId: number) {
+  return runAction(async () => {
+    const job = await getJob(id(jobId, 'Job card'));
+    if (job.invoiced) throw new UserError(`${job.jobNumber} is already invoiced and can't be deleted.`);
+    await withTransaction(async (conn) => {
+      await execute('DELETE FROM job_cards WHERE id = ?', [job.id], conn);
+      await logActivity(conn, 'Job Cards', `Deleted ${job.jobNumber} (${job.plate})`, CURRENT_USER.name);
+    });
+    return `${job.jobNumber} deleted`;
   });
 }
