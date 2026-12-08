@@ -3,6 +3,7 @@ import { CalendarDays, Clock, PackageOpen, TrendingUp, TriangleAlert, Wrench } f
 import { getDashboardPeriods, getDashboardTotals, getJobCards, getNavCounts, getParts, type PeriodFigures } from '@/lib/data';
 import { currentMonth, formatLKR, isoDate, monthLabel } from '@/lib/format';
 import { JobStatusBadge, Plate, cardCls, theadRowCls } from '@/components/ui';
+import { requirePage } from '@/lib/session';
 
 const TONES = {
   blue: { icon: 'bg-blue-50 text-blue-600', value: 'text-slate-900', hover: 'hover:border-blue-300' },
@@ -57,6 +58,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 }
 
 export default async function DashboardPage() {
+  await requirePage('dashboard');
   const todayStr = isoDate();
   const monthStr = currentMonth();
   const [activeJobs, parts, totals, counts, period] = await Promise.all([

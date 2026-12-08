@@ -28,6 +28,22 @@ const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD =
  */
 const MIGRATIONS = [
   {
+    // Supplier bills: how much has been paid so far (filled from purchase_payments).
+    name: 'purchase_invoices.paid_amount',
+    table: 'purchase_invoices',
+    column: 'paid_amount',
+    needed: (col) => !col,
+    sql: `ALTER TABLE purchase_invoices ADD COLUMN paid_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER total`,
+    then: `UPDATE purchase_invoices pi SET paid_amount = (SELECT COALESCE(SUM(amount), 0) FROM purchase_payments pp WHERE pp.purchase_id = pi.id)`,
+  },
+  {
+    name: 'users.permissions',
+    table: 'users',
+    column: 'permissions',
+    needed: (col) => !col,
+    sql: `ALTER TABLE users ADD COLUMN permissions TEXT NULL AFTER role`,
+  },
+  {
     name: 'service_reminders.details',
     table: 'service_reminders',
     column: 'details',
@@ -233,6 +249,19 @@ const NEW_TABLES = {
     CONSTRAINT fk_pitems_purchase FOREIGN KEY (purchase_id) REFERENCES purchase_invoices(id) ON DELETE CASCADE,
     CONSTRAINT fk_pitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
   ) ENGINE=InnoDB`,
+  // Payments made on supplier bills (part payments allowed). Only Cash payments move the Cashbook.
+  purchase_payments: `CREATE TABLE IF NOT EXISTS purchase_payments (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    purchase_id INT NOT NULL,
+    pay_date    DATE NOT NULL,
+    amount      DECIMAL(12,2) NOT NULL,
+    method      ENUM('Cash','Bank Transfer','Cheque') NOT NULL,
+    cheque_no   VARCHAR(50) NULL,
+    note        VARCHAR(255) NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_pp_date (method, pay_date),
+    CONSTRAINT fk_pp_purchase FOREIGN KEY (purchase_id) REFERENCES purchase_invoices(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`,
   // Settings → Cash Categories: the kinds of Petty Cash Book entry (direction, expense or not, can be due).
   cash_categories: `CREATE TABLE IF NOT EXISTS cash_categories (
     id         INT AUTO_INCREMENT PRIMARY KEY,
@@ -317,6 +346,11 @@ const NEW_TABLES = {
 
 /** Starter rows inserted once, right after the table is first created. */
 const NEW_TABLE_SEEDS = {
+  // Bills already paid: cash bills on their date; settled credit bills as cash (as the Cashbook counted them); cheque bills by cheque.
+  purchase_payments: `INSERT INTO purchase_payments (purchase_id, pay_date, amount, method, cheque_no, note)
+    SELECT id, IF(payment_type = 'Cash', bill_date, COALESCE(paid_date, bill_date)), total,
+           IF(payment_type = 'Cheque', 'Cheque', 'Cash'), cheque_no, 'Recorded from earlier status'
+    FROM purchase_invoices WHERE payment_type = 'Cash' OR status = 'Done'`,
   // Start the list with every model already saved on a bike.
   bike_models: `INSERT IGNORE INTO bike_models (name)
     SELECT DISTINCT TRIM(make_model) FROM bikes WHERE make_model IS NOT NULL AND TRIM(make_model) <> ''`,
@@ -351,6 +385,7 @@ try {
     );
     if (m.needed(rows[0])) {
       await conn.query(m.sql);
+      if (m.then) await conn.query(m.then);
       console.log(`✔ Applied ${m.name}`);
     } else {
       console.log(`• ${m.name} — already applied`);

@@ -1,5 +1,4 @@
 import mysql from 'mysql2/promise';
-import { CURRENT_USER } from './config';
 
 const config = {
   host: process.env.DB_HOST ?? 'localhost',
@@ -97,15 +96,8 @@ export async function nextDocNumber(
 }
 
 /** Writes an audit-trail entry. Pass the transaction connection when inside one. */
-export async function logActivity(
-  db: Db | undefined,
-  module: string,
-  action: string,
-  user: string = CURRENT_USER.name,
-) {
-  await execute(
-    'INSERT INTO activity_logs (module, action_description, performed_by) VALUES (?, ?, ?)',
-    [module, action, user],
-    db ?? pool,
-  );
+export async function logActivity(db: Db | undefined, module: string, action: string, user?: string) {
+  // Recorded against the signed-in user unless a name is given.
+  const by = user ?? (await import('./session').then((m) => m.getSessionUser()).catch(() => null))?.name ?? 'System';
+  await execute('INSERT INTO activity_logs (module, action_description, performed_by) VALUES (?, ?, ?)', [module, action, by], db ?? pool);
 }

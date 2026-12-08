@@ -13,6 +13,7 @@ import { useLaborStaff } from '@/components/useLaborStaff';
 import { Badge, EmptyRow, Modal, ModalFooter, Plate, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatDateTime, formatLKR, lineTotal } from '@/lib/format';
 import { JOB_STATUSES, type Bike, type Customer, type Invoice, type JobCard, type JobStatus, type Part, type ServiceCategory, type Staff } from '@/lib/types';
+import { useCan } from '@/components/Permissions';
 
 type Props = {
   jobs: JobCard[];
@@ -48,6 +49,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
   const [printJobId, setPrintJobId] = useState<number | null>(null);
   const [editId, setEditId] = useState<number | null>(null);
   const { pending, run } = useAction();
+  const can = useCan();
   // Found by job id, so the preview opens as soon as a freshly issued invoice arrives.
   const printInvoice = printJobId ? (invoices.find((i) => i.jobCardId === printJobId) ?? null) : null;
 
@@ -98,9 +100,11 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
             <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Job #, plate, customer…" className={`${inputCls} w-52 py-1.5 pl-8 text-xs`} />
           </div>
-          <button onClick={() => setNewOpen(true)} className={`${btn('primary')} shrink-0`}>
-            <Plus className="h-4 w-4" /> Create Job Card
-          </button>
+          {can('jobs', 'add') && (
+            <button onClick={() => setNewOpen(true)} className={`${btn('primary')} shrink-0`}>
+              <Plus className="h-4 w-4" /> Create Job Card
+            </button>
+          )}
         </div>
       </div>
 
@@ -158,7 +162,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                     <td className="px-4 py-3" onClick={stop}>
                       <select
                         value={job.status}
-                        disabled={pending}
+                        disabled={pending || !can('jobs', 'edit')}
                         onChange={(e) => run(() => updateJobStatus(job.id, e.target.value as JobStatus))}
                         className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:outline-none disabled:opacity-80 ${STATUS_SELECT_CLS[job.status]}`}
                       >
@@ -181,28 +185,32 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                       )}
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap" onClick={stop}>
-                      <button
-                        type="button"
-                        title={locked ? 'Invoiced & Completed — change the status to edit' : 'Edit job card'}
-                        disabled={locked}
-                        onClick={() => setEditId(job.id)}
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-30 disabled:hover:bg-transparent"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        title={invoiced ? 'Invoiced — can no longer be deleted' : 'Delete job card'}
-                        disabled={invoiced || pending}
-                        onClick={() =>
-                          confirm(`Delete job card ${job.jobNumber} (${job.plateNumber})?
+                      {can('jobs', 'edit') && (
+                        <button
+                          type="button"
+                          title={locked ? 'Invoiced & Completed — change the status to edit' : 'Edit job card'}
+                          disabled={locked}
+                          onClick={() => setEditId(job.id)}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-30 disabled:hover:bg-transparent"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                      )}
+                      {can('jobs', 'delete') && (
+                        <button
+                          type="button"
+                          title={invoiced ? 'Invoiced — can no longer be deleted' : 'Delete job card'}
+                          disabled={invoiced || pending}
+                          onClick={() =>
+                            confirm(`Delete job card ${job.jobNumber} (${job.plateNumber})?
 
 Its spare parts and labor lines are deleted too. This cannot be undone.`) && run(() => deleteJobCard(job.id))
-                        }
-                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 disabled:opacity-30 disabled:hover:bg-transparent"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                          }
+                          className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 disabled:opacity-30 disabled:hover:bg-transparent"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -281,9 +289,11 @@ function JobDetails({
   onPrint: () => void;
 }) {
   const { pending, run } = useAction();
+  const can = useCan();
   const invoiced = !!job.invoiceNumber;
   // Invoiced + Completed = locked; moving the status back (e.g. to In Progress) reopens it and changes update the same invoice.
-  const locked = invoiced && job.status === 'Completed';
+  // Also read-only for users without the Edit privilege on job cards.
+  const locked = (invoiced && job.status === 'Completed') || !can('jobs', 'edit');
 
   return (
     <div className="space-y-4 p-6">
@@ -414,16 +424,18 @@ function JobDetails({
             <button onClick={onPrint} className={btn(locked ? 'dark' : 'secondary')}>
               <Printer className="h-4 w-4" /> Print Invoice
             </button>
-            {!locked && (
+            {!locked && can('billing', 'edit') && (
               <button onClick={onInvoice} className={btn('success')}>
                 <Receipt className="h-4 w-4" /> Update Invoice
               </button>
             )}
           </>
         ) : (
-          <button onClick={onInvoice} className={btn('success')}>
-            <Receipt className="h-4 w-4" /> Generate Invoice
-          </button>
+          can('billing', 'add') && (
+            <button onClick={onInvoice} className={btn('success')}>
+              <Receipt className="h-4 w-4" /> Generate Invoice
+            </button>
+          )
         )}
       </div>
     </div>

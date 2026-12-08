@@ -9,7 +9,10 @@
     "typecheck": "tsc --noEmit",
     "db:reset": "node scripts/setup-db.mjs",
     "db:schema": "node scripts/setup-db.mjs --no-seed",
-    "db:migrate": "node scripts/migrate-db.mjs"
+    "db:migrate": "node scripts/migrate-db.mjs",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration"
   },
   "dependencies": {
     "html-to-image": "^1.11.13",
@@ -27,6 +30,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
   }
 }

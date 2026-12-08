@@ -4,8 +4,10 @@ import { getBikes, getCustomer, getInvoices, getJobCards } from '@/lib/data';
 import { calcItemsSubtotal, formatDateTime, formatLKR, isoDate } from '@/lib/format';
 import { Badge, EmptyRow, JobStatusBadge, Plate, cardCls, theadRowCls } from '@/components/ui';
 import { EditCustomerButton } from './EditCustomerButton';
+import { requirePage } from '@/lib/session';
 
 export default async function CustomerHistoryPage({ params }: { params: Promise<{ id: string }> }) {
+  await requirePage('customers');
   const customerId = Number((await params).id);
   if (!Number.isInteger(customerId) || customerId < 1) notFound();
   const customer = await getCustomer(customerId);

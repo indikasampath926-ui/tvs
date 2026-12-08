@@ -1,13 +1,14 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, isoDate } from '@/lib/format';
-import type { PayStatus, PurchasePayType } from '@/lib/types';
+import type { PayStatus, PurchasePayType, SupplierPayMethod } from '@/lib/types';
 
 // Kept here (not imported as values) so these server actions never depend on another module's runtime values.
 const PAY_TYPES: readonly PurchasePayType[] = ['Cash', 'Credit', 'Cheque'];
-const STATUSES: readonly PayStatus[] = ['Pending', 'In Progress', 'Done'];
+const PAY_METHODS: readonly SupplierPayMethod[] = ['Cash', 'Bank Transfer', 'Cheque'];
 
 export interface PurchaseInput {
   supplierId: number;
@@ -42,6 +43,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 /** Save a supplier invoice: adds the parts to stock and sets each part's cost price to its net unit cost. */
 export async function createPurchaseInvoice(input: PurchaseInput) {
   return runAction(async () => {
+    await requirePermission('inventory', 'add');
     const supplierId = id(input.supplierId, 'Supplier');
     const billNo = text(input.billNo, 'Invoice no', { max: 50 }) || null;
     const billDate = dateStr(input.billDate, 'Invoice date');
@@ -62,8 +64,8 @@ export async function createPurchaseInvoice(input: PurchaseInput) {
       chequeBank = text(input.chequeBank, 'Bank', { max: 80 }) || null;
       dueDate = dateStr(input.dueDate, 'Cheque date');
     }
-    // Cash is paid on the spot; credit/cheque start Pending unless chosen otherwise.
-    const status: PayStatus = paymentType === 'Cash' ? 'Done' : input.status ? oneOf(input.status, STATUSES, 'status') : 'Pending';
+    // Cash is paid on the spot; credit / cheque bills start unpaid and are paid with "Pay" (Cashbook or Supplier Invoices).
+    const status: PayStatus = paymentType === 'Cash' ? 'Done' : 'Pending';
 
     return withTransaction(async (conn) => {
       const [sup] = await query<{ name: string }>('SELECT name FROM suppliers WHERE id = ?', [supplierId], conn);
@@ -107,15 +109,23 @@ export async function createPurchaseInvoice(input: PurchaseInput) {
       const total = round2(lines.reduce((s, l) => s + l.value, 0));
 
       const res = await execute(
-        `INSERT INTO purchase_invoices (supplier_id, bill_no, bill_date, credit_days, delivery_date, order_no, total, payment_type, due_date,
+        `INSERT INTO purchase_invoices (supplier_id, bill_no, bill_date, credit_days, delivery_date, order_no, total, paid_amount, payment_type, due_date,
                                         cheque_no, cheque_bank, status, paid_date, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          supplierId, billNo, billDate, creditDays, deliveryDate, orderNo, total, paymentType, dueDate,
-          chequeNo, chequeBank, status, status === 'Done' ? (paymentType === 'Cash' ? billDate : isoDate()) : null, note,
+          supplierId, billNo, billDate, creditDays, deliveryDate, orderNo, total, paymentType === 'Cash' ? total : 0, paymentType, dueDate,
+          chequeNo, chequeBank, status, paymentType === 'Cash' ? billDate : null, note,
         ],
         conn,
       );
+      // A cash bill is paid in cash on the bill date (shows in the Cashbook that day).
+      if (paymentType === 'Cash' && total > 0) {
+        await execute(
+          `INSERT INTO purchase_payments (purchase_id, pay_date, amount, method, note) VALUES (?, ?, ?, 'Cash', 'Paid with the bill')`,
+          [res.insertId, billDate, total],
+          conn,
+        );
+      }
       await execute(
         'INSERT INTO purchase_invoice_items (purchase_id, part_id, description, quantity, unit_cost, discount) VALUES ?',
         [lines.map((l) => [res.insertId, l.partId, l.name, l.qty, l.unitCost, l.discount])],
@@ -135,21 +145,85 @@ export async function createPurchaseInvoice(input: PurchaseInput) {
   });
 }
 
-/** Change a supplier invoice's payment status (Done records today as the paid date). */
-export async function setPurchaseStatus(purchaseId: number, status: PayStatus) {
+/** After payments change: paid amount, status (Pending → In Progress → Done) and paid date from the payments. */
+async function refreshPurchase(conn: Parameters<typeof execute>[2], purchaseId: number) {
+  await execute(
+    `UPDATE purchase_invoices pi
+        JOIN (SELECT COALESCE(SUM(amount), 0) AS paid, MAX(pay_date) AS last FROM purchase_payments WHERE purchase_id = ?) x
+     SET pi.paid_amount = x.paid,
+         pi.status = IF(x.paid >= pi.total, 'Done', IF(x.paid > 0, 'In Progress', 'Pending')),
+         pi.paid_date = IF(x.paid >= pi.total, x.last, NULL)
+     WHERE pi.id = ?`,
+    [purchaseId, purchaseId],
+    conn,
+  );
+}
+
+export interface SupplierPaymentInput {
+  amount: number | string;
+  method: SupplierPayMethod;
+  date: string;
+  chequeNo?: string;
+  note?: string;
+}
+
+/** Pay a supplier bill (all or part). Cash payments are taken out of the Cashbook on that date; bank / cheque are not. */
+export async function recordSupplierPayment(purchaseId: number, input: SupplierPaymentInput) {
   return runAction(async () => {
+    await requirePermission('inventory', 'edit');
     const pid = id(purchaseId, 'Supplier invoice');
-    const st = oneOf(status, STATUSES, 'status');
-    const [p] = await query<{ billNo: string | null; supplier: string; type: string }>(
-      'SELECT pi.bill_no AS billNo, s.name AS supplier, pi.payment_type AS type FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id WHERE pi.id = ?',
-      [pid],
-    );
-    if (!p) throw new UserError('Supplier invoice not found.');
-    await execute(
-      `UPDATE purchase_invoices SET status = ?, paid_date = ${st === 'Done' ? 'COALESCE(paid_date, CURDATE())' : 'NULL'} WHERE id = ?`,
-      [st, pid],
-    );
-    await logActivity(undefined, 'Purchases', `${p.supplier} invoice${p.billNo ? ` ${p.billNo}` : ''} (${p.type}) marked ${st}`);
-    return `Marked ${st}`;
+    const method = oneOf(input.method, PAY_METHODS, 'payment method');
+    const date = dateStr(input.date, 'Payment date');
+    if (date > isoDate()) throw new UserError('The payment date cannot be in the future.');
+    const chequeNo = method === 'Cheque' ? text(input.chequeNo, 'Cheque no', { required: true, max: 50 }) : null;
+    const note = text(input.note, 'Note', { max: 255 }) || null;
+    const amount = round2(num(input.amount, 'Amount', { min: 0.01 }));
+
+    return withTransaction(async (conn) => {
+      const [p] = await query<{ billNo: string | null; supplier: string; total: number; paid: number }>(
+        `SELECT pi.bill_no AS billNo, s.name AS supplier, pi.total, pi.paid_amount AS paid
+         FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id WHERE pi.id = ? FOR UPDATE`,
+        [pid],
+        conn,
+      );
+      if (!p) throw new UserError('Supplier invoice not found.');
+      const balance = round2(Number(p.total) - Number(p.paid));
+      if (balance <= 0) throw new UserError('This bill is already fully paid.');
+      if (amount > balance) throw new UserError(`Amount (${formatLKR(amount)}) is more than the balance (${formatLKR(balance)}).`);
+      await execute(
+        'INSERT INTO purchase_payments (purchase_id, pay_date, amount, method, cheque_no, note) VALUES (?, ?, ?, ?, ?, ?)',
+        [pid, date, amount, method, chequeNo, note],
+        conn,
+      );
+      await refreshPurchase(conn, pid);
+      const left = round2(balance - amount);
+      await logActivity(
+        conn,
+        'Purchases',
+        `Paid ${formatLKR(amount)} (${method}${chequeNo ? ` #${chequeNo}` : ''}) to ${p.supplier}${p.billNo ? ` for invoice ${p.billNo}` : ''}${left > 0 ? ` • balance ${formatLKR(left)}` : ' • fully paid'}`,
+      );
+      return `${formatLKR(amount)} paid to ${p.supplier}${left > 0 ? ` — balance ${formatLKR(left)}` : ' — bill fully paid'}`;
+    });
+  });
+}
+
+/** Undo a supplier payment entered by mistake (the Cashbook is corrected too). */
+export async function deleteSupplierPayment(paymentId: number) {
+  return runAction(async () => {
+    await requirePermission('inventory', 'edit');
+    return withTransaction(async (conn) => {
+      const [pp] = await query<{ purchaseId: number; amount: number; method: string; supplier: string; type: string }>(
+        `SELECT pp.purchase_id AS purchaseId, pp.amount, pp.method, s.name AS supplier, pi.payment_type AS type
+         FROM purchase_payments pp JOIN purchase_invoices pi ON pi.id = pp.purchase_id JOIN suppliers s ON s.id = pi.supplier_id WHERE pp.id = ?`,
+        [id(paymentId, 'Payment')],
+        conn,
+      );
+      if (!pp) throw new UserError('Payment not found.');
+      if (pp.type === 'Cash') throw new UserError('This is a cash bill paid on the spot — its payment cannot be removed.');
+      await execute('DELETE FROM purchase_payments WHERE id = ?', [paymentId], conn);
+      await refreshPurchase(conn, pp.purchaseId);
+      await logActivity(conn, 'Purchases', `Removed ${pp.method} payment of ${formatLKR(Number(pp.amount))} to ${pp.supplier}`);
+      return 'Payment removed';
+    });
   });
 }

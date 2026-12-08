@@ -65,6 +65,8 @@ export interface SystemUser {
   email: string | null;
   phone: string | null;
   role: UserRole;
+  /** Own privileges as JSON (null = the role's defaults). */
+  permissions: string | null;
   isActive: boolean;
   lastLoginAt: string | null;
   createdAt: string;
@@ -348,6 +350,18 @@ export interface PurchaseItem {
 }
 
 /** A supplier's invoice for spare parts bought (stock was added when it was saved). */
+/** How a supplier bill was paid. Only Cash moves the Cashbook. */
+export type SupplierPayMethod = 'Cash' | 'Bank Transfer' | 'Cheque';
+
+export interface SupplierPayment {
+  id: number;
+  date: string;
+  amount: number;
+  method: SupplierPayMethod;
+  chequeNo: string | null;
+  note: string | null;
+}
+
 export interface PurchaseInvoice {
   id: number;
   supplierId: number;
@@ -361,6 +375,9 @@ export interface PurchaseInvoice {
   /** CO no on the supplier bill. */
   orderNo: string | null;
   total: number;
+  /** Paid so far (all payments). Balance = total − paidAmount. */
+  paidAmount: number;
+  payments: SupplierPayment[];
   paymentType: PurchasePayType;
   /** Credit: date to pay by. Cheque: the date on the cheque. */
   dueDate: string | null;

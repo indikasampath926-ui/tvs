@@ -1,11 +1,13 @@
 import { getBikes, getCreditByCustomer, getCustomers, getInvoices, getJobCards, getParts, getReminderNotesByBike, getServiceCategories, getStaff } from '@/lib/data';
 import { JobCardsView } from './JobCardsView';
+import { requirePage } from '@/lib/session';
 
 export default async function JobCardsPage({
   searchParams,
 }: {
   searchParams: Promise<{ new?: string; customer?: string; bike?: string }>;
 }) {
+  await requirePage('jobs');
   const sp = await searchParams;
   const [jobs, customers, bikes, staff, parts, invoices, serviceCategories, creditByCustomer, reminderNotes] = await Promise.all([
     getJobCards(),

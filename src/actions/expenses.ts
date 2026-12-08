@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { getCashOpening } from '@/lib/data';
@@ -24,6 +25,7 @@ export interface ExpenseInput {
 /** Add a Cashbook entry. Cash = done now; Due = to pay later (Pending), if the category allows it. */
 export async function addExpense(input: ExpenseInput) {
   return runAction(async () => {
+    await requirePermission('cashbook', 'add');
     const date = dateStr(input.date, 'Date');
     const categoryName = text(input.category || 'Expense', 'Category', { required: true, max: 40 });
     const [cat] = await query<{ id: number; name: string; flow: string; canBeDue: number }>(
@@ -58,6 +60,7 @@ export async function addExpense(input: ExpenseInput) {
 /** Change a due payment's status (Done records today as the paid date). */
 export async function setExpenseStatus(expenseId: number, status: PayStatus) {
   return runAction(async () => {
+    await requirePermission('cashbook', 'edit');
     const eid = id(expenseId, 'Expense');
     const st = oneOf(status, STATUSES, 'status');
     const [e] = await query<{ description: string; amount: number }>('SELECT description, amount FROM expenses WHERE id = ?', [eid]);
@@ -70,6 +73,7 @@ export async function setExpenseStatus(expenseId: number, status: PayStatus) {
 
 export async function deleteExpense(expenseId: number) {
   return runAction(async () => {
+    await requirePermission('cashbook', 'delete');
     const eid = id(expenseId, 'Expense');
     const [e] = await query<{ description: string; amount: number }>('SELECT description, amount FROM expenses WHERE id = ?', [eid]);
     if (!e) throw new UserError('Expense not found.');
@@ -82,6 +86,7 @@ export async function deleteExpense(expenseId: number) {
 /** Hand Over Cash button: takes out all the cash in hand on the day, so the cashbook balance is 0 afterwards. */
 export async function handOverCash(input: { date: string; note?: string }) {
   return runAction(async () => {
+    await requirePermission('cashbook', 'add');
     const date = dateStr(input.date, 'Date');
     const note = text(input.note ?? '', 'Note', { max: 150 });
     // Closing balance of the day = cash before the next day.

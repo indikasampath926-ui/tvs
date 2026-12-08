@@ -11,6 +11,7 @@ import type { Bike, Customer, ServiceCategory } from '@/lib/types';
 import { PlateInput } from '@/components/PlateInput';
 import { BikeModelSelect } from '@/components/BikeModelSelect';
 import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
+import { useCan } from '@/components/Permissions';
 
 const PAGE_SIZE = 6;
 
@@ -32,6 +33,7 @@ export function CustomersView({
   const [editBike, setEditBike] = useState<Bike | null>(null);
   const [editCust, setEditCust] = useState<Customer | null>(null);
   const { pending, run } = useAction();
+  const can = useCan();
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -66,10 +68,12 @@ export function CustomersView({
             className={`${inputCls} pl-9`}
           />
         </div>
-        <button onClick={() => setRegisterOpen(true)} className={btn('primary')}>
-          <UserPlus className="h-4 w-4" />
-          Register Customer & Bike
-        </button>
+        {can('customers', 'add') && (
+          <button onClick={() => setRegisterOpen(true)} className={btn('primary')}>
+            <UserPlus className="h-4 w-4" />
+            Register Customer & Bike
+          </button>
+        )}
       </div>
 
       {filtered.length === 0 && <div className={`${cardCls} p-10 text-center text-sm text-slate-400`}>No customers match your search.</div>}
@@ -82,9 +86,11 @@ export function CustomersView({
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">Registered Motorcycles ({own.length})</span>
-                  <button onClick={() => setBikeFor(cust)} className="text-xs font-medium text-blue-600 hover:underline">
-                    + Add Bike
-                  </button>
+                  {can('customers', 'add') && (
+                    <button onClick={() => setBikeFor(cust)} className="text-xs font-medium text-blue-600 hover:underline">
+                      + Add Bike
+                    </button>
+                  )}
                 </div>
                 <div className="space-y-2">
                   {own.map((b) => (
@@ -113,27 +119,31 @@ export function CustomersView({
                         >
                           <Wrench className="h-4 w-4" />
                         </Link>
-                        <button
-                          type="button"
-                          title="Edit motorcycle"
-                          onClick={() => setEditBike(b)}
-                          className="rounded-md border border-transparent p-1.5 text-slate-600 transition-all hover:border-slate-200 hover:bg-white hover:text-blue-600"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete motorcycle"
-                          disabled={pending}
-                          onClick={() =>
-                            confirm(
-                              `Delete motorcycle ${b.plateNumber}${b.makeModel ? ` (${b.makeModel})` : ''}?\n\nIts service reminders are deleted too. This cannot be undone.`,
-                            ) && run(() => deleteBike(b.id))
-                          }
-                          className="rounded-md border border-transparent p-1.5 text-rose-500 transition-all hover:border-rose-200 hover:bg-white"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {can('customers', 'edit') && (
+                          <button
+                            type="button"
+                            title="Edit motorcycle"
+                            onClick={() => setEditBike(b)}
+                            className="rounded-md border border-transparent p-1.5 text-slate-600 transition-all hover:border-slate-200 hover:bg-white hover:text-blue-600"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                        )}
+                        {can('customers', 'delete') && (
+                          <button
+                            type="button"
+                            title="Delete motorcycle"
+                            disabled={pending}
+                            onClick={() =>
+                              confirm(
+                                `Delete motorcycle ${b.plateNumber}${b.makeModel ? ` (${b.makeModel})` : ''}?\n\nIts service reminders are deleted too. This cannot be undone.`,
+                              ) && run(() => deleteBike(b.id))
+                            }
+                            className="rounded-md border border-transparent p-1.5 text-rose-500 transition-all hover:border-rose-200 hover:bg-white"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -160,22 +170,26 @@ export function CustomersView({
                     Service History ({jobCounts[cust.id] ?? 0})
                   </Link>
                   <div className="flex gap-1">
-                    <button type="button" onClick={() => setEditCust(cust)} className={btn('secondary', 'sm')}>
-                      <Pencil className="h-3.5 w-3.5" /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() =>
-                        confirm(
-                          `Delete customer ${cust.name} (${cust.code})${own.length ? ` and their ${own.length} motorcycle${own.length === 1 ? '' : 's'}` : ''}?\n\nThis cannot be undone.`,
-                        ) && run(() => deleteCustomer(cust.id))
-                      }
-                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
-                      title="Delete customer"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {can('customers', 'edit') && (
+                      <button type="button" onClick={() => setEditCust(cust)} className={btn('secondary', 'sm')}>
+                        <Pencil className="h-3.5 w-3.5" /> Edit
+                      </button>
+                    )}
+                    {can('customers', 'delete') && (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() =>
+                          confirm(
+                            `Delete customer ${cust.name} (${cust.code})${own.length ? ` and their ${own.length} motorcycle${own.length === 1 ? '' : 's'}` : ''}?\n\nThis cannot be undone.`,
+                          ) && run(() => deleteCustomer(cust.id))
+                        }
+                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                        title="Delete customer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

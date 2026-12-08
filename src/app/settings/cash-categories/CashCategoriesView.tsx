@@ -12,6 +12,7 @@ import {
 } from '@/actions/cash-categories';
 import { Badge, EmptyRow, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import type { CashCategory } from '@/lib/types';
+import { useCan } from '@/components/Permissions';
 
 type Draft = {
   name: string;
@@ -64,6 +65,7 @@ export function CashCategoriesView({ categories }: { categories: CashCategory[] 
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState<Draft>(empty);
   const { pending, run } = useAction();
+  const can = useCan();
 
   const saveEdit = () =>
     editId !== null &&
@@ -75,31 +77,33 @@ export function CashCategoriesView({ categories }: { categories: CashCategory[] 
 
   return (
     <>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (draft.name.trim())
-            run(
-              () => addCashCategory(draft),
-              () => setDraft(empty),
-            );
-        }}
-        className={`${cardCls} flex flex-col gap-3 p-4 lg:flex-row lg:items-center`}
-      >
-        <input
-          value={draft.name}
-          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-          maxLength={40}
-          placeholder="New category, e.g. Fuel, Owner Drawing"
-          className={`${inputCls} lg:max-w-xs`}
-        />
-        <div className="flex flex-wrap items-center gap-3">
-          <DraftFields d={draft} set={setDraft} />
-        </div>
-        <button type="submit" disabled={pending || !draft.name.trim()} className={`${btn('primary')} shrink-0 lg:ml-auto`}>
-          <Plus className="h-4 w-4" /> Add Category
-        </button>
-      </form>
+      {can('settings', 'add') && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draft.name.trim())
+              run(
+                () => addCashCategory(draft),
+                () => setDraft(empty),
+              );
+          }}
+          className={`${cardCls} flex flex-col gap-3 p-4 lg:flex-row lg:items-center`}
+        >
+          <input
+            value={draft.name}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            maxLength={40}
+            placeholder="New category, e.g. Fuel, Owner Drawing"
+            className={`${inputCls} lg:max-w-xs`}
+          />
+          <div className="flex flex-wrap items-center gap-3">
+            <DraftFields d={draft} set={setDraft} />
+          </div>
+          <button type="submit" disabled={pending || !draft.name.trim()} className={`${btn('primary')} shrink-0 lg:ml-auto`}>
+            <Plus className="h-4 w-4" /> Add Category
+          </button>
+        </form>
+      )}
 
       <div className={`${cardCls} overflow-hidden`}>
         <table className="w-full border-collapse text-left">
@@ -163,31 +167,35 @@ export function CashCategoriesView({ categories }: { categories: CashCategory[] 
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          title="Edit"
-                          onClick={() => {
-                            setEditId(c.id);
-                            setEdit({
-                              name: c.name,
-                              flow: c.flow,
-                              isExpense: c.isExpense,
-                              canBeDue: c.canBeDue,
-                            });
-                          }}
-                          className={btn('secondary', 'sm')}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete"
-                          disabled={pending}
-                          onClick={() => confirm(`Delete category "${c.name}"?`) && run(() => deleteCashCategory(c.id))}
-                          className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {can('settings', 'edit') && (
+                          <button
+                            type="button"
+                            title="Edit"
+                            onClick={() => {
+                              setEditId(c.id);
+                              setEdit({
+                                name: c.name,
+                                flow: c.flow,
+                                isExpense: c.isExpense,
+                                canBeDue: c.canBeDue,
+                              });
+                            }}
+                            className={btn('secondary', 'sm')}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {can('settings', 'delete') && (
+                          <button
+                            type="button"
+                            title="Delete"
+                            disabled={pending}
+                            onClick={() => confirm(`Delete category "${c.name}"?`) && run(() => deleteCashCategory(c.id))}
+                            className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -206,6 +214,7 @@ export function CashCategoriesView({ categories }: { categories: CashCategory[] 
 function SubRow({ category: c }: { category: CashCategory }) {
   const [name, setName] = useState('');
   const { pending, run } = useAction();
+  const can = useCan();
   const add = () =>
     name.trim() &&
     run(
@@ -223,27 +232,31 @@ function SubRow({ category: c }: { category: CashCategory }) {
               className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 py-0.5 pr-1 pl-2.5 text-xs text-slate-700"
             >
               {s.name}
-              <button
-                type="button"
-                title="Rename"
-                disabled={pending}
-                onClick={() => {
-                  const v = prompt(`Rename sub category "${s.name}"`, s.name);
-                  if (v && v.trim() && v.trim() !== s.name) run(() => updateCashSubcategory(s.id, v));
-                }}
-                className="rounded-full p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-              >
-                <Pencil className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                title="Delete"
-                disabled={pending}
-                onClick={() => confirm(`Delete sub category "${s.name}"?`) && run(() => deleteCashSubcategory(s.id))}
-                className="rounded-full p-0.5 text-rose-400 hover:bg-rose-50 hover:text-rose-700"
-              >
-                <X className="h-3 w-3" />
-              </button>
+              {can('settings', 'edit') && (
+                <button
+                  type="button"
+                  title="Rename"
+                  disabled={pending}
+                  onClick={() => {
+                    const v = prompt(`Rename sub category "${s.name}"`, s.name);
+                    if (v && v.trim() && v.trim() !== s.name) run(() => updateCashSubcategory(s.id, v));
+                  }}
+                  className="rounded-full p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+              )}
+              {can('settings', 'delete') && (
+                <button
+                  type="button"
+                  title="Delete"
+                  disabled={pending}
+                  onClick={() => confirm(`Delete sub category "${s.name}"?`) && run(() => deleteCashSubcategory(s.id))}
+                  className="rounded-full p-0.5 text-rose-400 hover:bg-rose-50 hover:text-rose-700"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </span>
           ))}
           <input

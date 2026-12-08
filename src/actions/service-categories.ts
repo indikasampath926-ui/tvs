@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query } from '@/lib/db';
 import { UserError, id, runAction, text } from '@/lib/action-utils';
 
@@ -16,6 +17,7 @@ async function assertUnique(name: string, exceptId = 0) {
 
 export async function addServiceCategory(name: string) {
   return runAction(async () => {
+    await requirePermission('settings', 'add');
     const clean = text(name, 'Service type name', { required: true, max: 100 });
     await assertUnique(clean);
     await execute('INSERT INTO service_categories (name) VALUES (?)', [clean]);
@@ -26,6 +28,7 @@ export async function addServiceCategory(name: string) {
 
 export async function renameServiceCategory(categoryId: number, name: string) {
   return runAction(async () => {
+    await requirePermission('settings', 'edit');
     const cid = id(categoryId, 'Service type');
     const old = await findName(cid);
     const clean = text(name, 'Service type name', { required: true, max: 100 });
@@ -39,6 +42,7 @@ export async function renameServiceCategory(categoryId: number, name: string) {
 /** Job cards keep their description text, so deleting a category never changes past job cards. */
 export async function deleteServiceCategory(categoryId: number) {
   return runAction(async () => {
+    await requirePermission('settings', 'delete');
     const cid = id(categoryId, 'Service type');
     const name = await findName(cid);
     await execute('DELETE FROM service_categories WHERE id = ?', [cid]);

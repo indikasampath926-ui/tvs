@@ -1,9 +1,9 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, nextDocNumber, pool, query, withTransaction } from '@/lib/db';
 import { UserError, id, runAction, text } from '@/lib/action-utils';
 import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
-import { CURRENT_USER } from '@/lib/config';
 
 /** Bike type (Petrol / EV) of the chosen model in Settings → Bike Models. */
 async function modelFuel(model: string) {
@@ -19,6 +19,7 @@ async function addReminder(conn: Parameters<typeof execute>[2], bikeId: number, 
 
 export async function registerCustomer(customer: CustomerInput, bike: BikeInput) {
   return runAction(async () => {
+    await requirePermission('customers', 'add');
     const c = cleanCustomer(customer);
     const b = cleanBike(bike);
 
@@ -36,7 +37,7 @@ export async function registerCustomer(customer: CustomerInput, bike: BikeInput)
         conn,
       );
       await addReminder(conn, bikeRes.insertId, b.reminderDate, b.serviceTypes);
-      await logActivity(conn, 'Customers', `Registered new customer ${c.name} (${code}) with bike ${b.plateNumber}`, CURRENT_USER.name);
+      await logActivity(conn, 'Customers', `Registered new customer ${c.name} (${code}) with bike ${b.plateNumber}`);
       return `Registered ${c.name} (${b.plateNumber})`;
     });
   });
@@ -44,6 +45,7 @@ export async function registerCustomer(customer: CustomerInput, bike: BikeInput)
 
 export async function updateCustomer(customerId: number, customer: CustomerInput) {
   return runAction(async () => {
+    await requirePermission('customers', 'edit');
     const cid = id(customerId, 'Customer');
     const name = text(customer.name, 'Full name', { required: true, max: 120 });
     const res = await execute('UPDATE customers SET full_name = ?, phone = ?, nic_number = ?, address = ? WHERE id = ?', [
@@ -54,13 +56,14 @@ export async function updateCustomer(customerId: number, customer: CustomerInput
       cid,
     ]);
     if (res.affectedRows === 0) throw new UserError('Customer not found.');
-    await logActivity(pool, 'Customers', `Updated customer details for ${name}`, CURRENT_USER.name);
+    await logActivity(pool, 'Customers', `Updated customer details for ${name}`);
     return `Updated ${name}`;
   });
 }
 
 export async function addBike(customerId: number, bike: BikeInput) {
   return runAction(async () => {
+    await requirePermission('customers', 'add');
     const cid = id(customerId, 'Customer');
     const b = cleanBike(bike);
     const [cust] = await query<{ name: string }>('SELECT full_name AS name FROM customers WHERE id = ?', [cid]);
@@ -73,7 +76,7 @@ export async function addBike(customerId: number, bike: BikeInput) {
         conn,
       );
       await addReminder(conn, bikeRes.insertId, b.reminderDate, b.serviceTypes);
-      await logActivity(conn, 'Customers', `Added motorcycle ${b.plateNumber} (${b.makeModel}) to ${cust.name}`, CURRENT_USER.name);
+      await logActivity(conn, 'Customers', `Added motorcycle ${b.plateNumber} (${b.makeModel}) to ${cust.name}`);
       return `Added ${b.plateNumber} to ${cust.name}`;
     });
   });
@@ -82,6 +85,7 @@ export async function addBike(customerId: number, bike: BikeInput) {
 /** Edit a registered motorcycle (plate, model, odometer, year, chassis, engine). */
 export async function updateBike(bikeId: number, bike: BikeInput) {
   return runAction(async () => {
+    await requirePermission('customers', 'edit');
     const bid = id(bikeId, 'Motorcycle');
     const b = cleanBike({ ...bike, reminderDate: '', serviceTypes: '' });
     const [taken] = await query('SELECT 1 FROM bikes WHERE plate_number = ? AND id <> ?', [b.plateNumber, bid]);
@@ -91,7 +95,7 @@ export async function updateBike(bikeId: number, bike: BikeInput) {
       [b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage, bid],
     );
     if (res.affectedRows === 0) throw new UserError('Motorcycle not found.');
-    await logActivity(pool, 'Customers', `Updated motorcycle ${b.plateNumber} (${b.makeModel})`, CURRENT_USER.name);
+    await logActivity(pool, 'Customers', `Updated motorcycle ${b.plateNumber} (${b.makeModel})`);
     return `Updated ${b.plateNumber}`;
   });
 }
@@ -99,6 +103,7 @@ export async function updateBike(bikeId: number, bike: BikeInput) {
 /** Delete a motorcycle — only if it has no job cards or invoices (its reminders go with it). */
 export async function deleteBike(bikeId: number) {
   return runAction(async () => {
+    await requirePermission('customers', 'delete');
     const bid = id(bikeId, 'Motorcycle');
     const [bike] = await query<{ plate: string; jobs: number; invoices: number }>(
       `SELECT plate_number AS plate,
@@ -113,7 +118,7 @@ export async function deleteBike(bikeId: number) {
     return withTransaction(async (conn) => {
       await execute('UPDATE quotations SET bike_id = NULL WHERE bike_id = ?', [bid], conn);
       await execute('DELETE FROM bikes WHERE id = ?', [bid], conn);
-      await logActivity(conn, 'Customers', `Deleted motorcycle ${bike.plate}`, CURRENT_USER.name);
+      await logActivity(conn, 'Customers', `Deleted motorcycle ${bike.plate}`);
       return `Deleted ${bike.plate}`;
     });
   });
@@ -122,6 +127,7 @@ export async function deleteBike(bikeId: number) {
 /** Delete a customer with their motorcycles — only if they have no job cards, invoices or quotations. */
 export async function deleteCustomer(customerId: number) {
   return runAction(async () => {
+    await requirePermission('customers', 'delete');
     const cid = id(customerId, 'Customer');
     const [c] = await query<{ name: string; used: number }>(
       `SELECT full_name AS name,
@@ -134,7 +140,7 @@ export async function deleteCustomer(customerId: number) {
     if (!c) throw new UserError('Customer not found.');
     if (Number(c.used)) throw new UserError(`${c.name} has job cards, invoices or quotations and can't be deleted.`);
     await execute('DELETE FROM customers WHERE id = ?', [cid]);
-    await logActivity(pool, 'Customers', `Deleted customer ${c.name}`, CURRENT_USER.name);
+    await logActivity(pool, 'Customers', `Deleted customer ${c.name}`);
     return `Deleted ${c.name}`;
   });
 }

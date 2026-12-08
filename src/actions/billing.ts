@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, nextDocNumber, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
@@ -140,6 +141,7 @@ export interface PartsSaleInput {
 /** Counter sale of spare parts — no job card or bike. Stock is deducted; unpaid balance goes on the customer's credit. */
 export async function createPartsSale(input: PartsSaleInput) {
   return runAction(async () => {
+    await requirePermission('parts_sales', 'add');
     const discount = num(input.discount || 0, 'Discount', { min: 0 });
     const customerId = input.customerId ? id(input.customerId, 'Customer') : null;
     const guestName = text(input.name, 'Customer name', { max: 120 });
@@ -195,6 +197,7 @@ export interface InvoiceInput {
 
 export async function createInvoice(input: InvoiceInput) {
   return runAction(async () => {
+    await requirePermission('billing', 'add');
     const discount = num(input.discount || 0, 'Discount', { min: 0 });
     let customerId = id(input.customerId, 'Customer');
     let bikeId = id(input.bikeId, 'Motorcycle');
@@ -290,6 +293,7 @@ export async function createInvoice(input: InvoiceInput) {
 
 export async function recordCreditPayment(invoiceId: number, input: { payments: PaymentLine[]; note?: string }) {
   return runAction(async () => {
+    await requirePermission('billing', 'add');
     const note = text(input.note, 'Note', { max: 255 }) || 'Credit installment';
 
     return withTransaction(async (conn) => {
@@ -336,6 +340,7 @@ export interface UpdateJobInvoiceInput {
  */
 export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
   return runAction(async () => {
+    await requirePermission('billing', 'edit');
     const jobCardId = id(input.jobCardId, 'Job card');
     const discount = num(input.discount || 0, 'Discount', { min: 0 });
     const reminderDate = input.reminderDate ? dateStr(input.reminderDate, 'Service reminder date') : null;

@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, id, oneOf, runAction, text } from '@/lib/action-utils';
 
@@ -28,6 +29,7 @@ async function assertUnique(name: string, exceptId = 0) {
 
 export async function addCashCategory(input: CashCategoryInput) {
   return runAction(async () => {
+    await requirePermission('settings', 'add');
     const c = clean(input);
     await assertUnique(c.name);
     await execute('INSERT INTO cash_categories (name, flow, is_expense, can_be_due) VALUES (?, ?, ?, ?)', [c.name, c.flow, c.isExpense ? 1 : 0, c.canBeDue ? 1 : 0]);
@@ -39,6 +41,7 @@ export async function addCashCategory(input: CashCategoryInput) {
 /** Renaming also renames it on existing Cashbook entries. */
 export async function updateCashCategory(categoryId: number, input: CashCategoryInput) {
   return runAction(async () => {
+    await requirePermission('settings', 'edit');
     const cid = id(categoryId, 'Category');
     const c = clean(input);
     await assertUnique(c.name, cid);
@@ -56,6 +59,7 @@ export async function updateCashCategory(categoryId: number, input: CashCategory
 /** Categories already used on entries can't be deleted (rename them instead). */
 export async function deleteCashCategory(categoryId: number) {
   return runAction(async () => {
+    await requirePermission('settings', 'delete');
     const cid = id(categoryId, 'Category');
     const [c] = await query<{ name: string; used: number }>(
       'SELECT name, (SELECT COUNT(*) FROM expenses e WHERE e.category = cc.name) AS used FROM cash_categories cc WHERE id = ?',
@@ -78,6 +82,7 @@ async function assertUniqueSub(categoryId: number, name: string, exceptId = 0) {
 
 export async function addCashSubcategory(categoryId: number, name: string) {
   return runAction(async () => {
+    await requirePermission('settings', 'add');
     const cid = id(categoryId, 'Category');
     const sub = text(name, 'Sub category name', { required: true, max: 60 });
     const [c] = await query<{ name: string }>('SELECT name FROM cash_categories WHERE id = ?', [cid]);
@@ -92,6 +97,7 @@ export async function addCashSubcategory(categoryId: number, name: string) {
 /** Renaming also renames it on existing Cashbook entries. */
 export async function updateCashSubcategory(subId: number, name: string) {
   return runAction(async () => {
+    await requirePermission('settings', 'edit');
     const sid = id(subId, 'Sub category');
     const sub = text(name, 'Sub category name', { required: true, max: 60 });
     return withTransaction(async (conn) => {
@@ -114,6 +120,7 @@ export async function updateCashSubcategory(subId: number, name: string) {
 /** Sub categories already used on entries can't be deleted (rename them instead). */
 export async function deleteCashSubcategory(subId: number) {
   return runAction(async () => {
+    await requirePermission('settings', 'delete');
     const sid = id(subId, 'Sub category');
     const [s] = await query<{ name: string; category: string; used: number }>(
       `SELECT s.name, c.name AS category,

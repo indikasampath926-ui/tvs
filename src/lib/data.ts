@@ -19,6 +19,7 @@ import type {
   Expense,
   PurchaseInvoice,
   PurchaseItem,
+  SupplierPayment,
   Quotation,
   Supplier,
   SalaryAdvance,
@@ -356,7 +357,7 @@ export async function getSalaryAdvances(month: string): Promise<SalaryAdvance[]>
 
 export async function getSystemUsers(): Promise<SystemUser[]> {
   const rows = await query<Omit<SystemUser, 'isActive'> & { isActive: number }>(`
-    SELECT id, full_name AS name, username, email, phone, role, is_active AS isActive,
+    SELECT id, full_name AS name, username, email, phone, role, permissions, is_active AS isActive,
            last_login_at AS lastLoginAt, created_at AS createdAt
     FROM users ORDER BY is_active DESC, full_name`);
   return rows.map((r) => ({ ...r, isActive: Boolean(r.isActive) }));
@@ -388,12 +389,14 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
   const params: unknown[] = [];
   if (creditOnly) where.push("pi.payment_type IN ('Credit', 'Cheque')");
   if (month) {
-    where.push("(DATE_FORMAT(pi.bill_date, '%Y-%m') = ? OR DATE_FORMAT(pi.paid_date, '%Y-%m') = ? OR (pi.payment_type <> 'Cash' AND pi.status <> 'Done'))");
+    where.push(
+      "(DATE_FORMAT(pi.bill_date, '%Y-%m') = ? OR EXISTS (SELECT 1 FROM purchase_payments pp WHERE pp.purchase_id = pi.id AND DATE_FORMAT(pp.pay_date, '%Y-%m') = ?) OR (pi.payment_type <> 'Cash' AND pi.status <> 'Done'))",
+    );
     params.push(month, month);
   }
-  const rows = await query<Omit<PurchaseInvoice, 'items'>>(
+  const rows = await query<Omit<PurchaseInvoice, 'items' | 'payments'>>(
     `SELECT pi.id, pi.supplier_id AS supplierId, s.name AS supplierName, s.phone AS supplierPhone, pi.bill_no AS billNo,
-            pi.bill_date AS billDate, pi.credit_days AS creditDays, pi.delivery_date AS deliveryDate, pi.order_no AS orderNo, pi.total, pi.payment_type AS paymentType, pi.due_date AS dueDate,
+            pi.bill_date AS billDate, pi.credit_days AS creditDays, pi.delivery_date AS deliveryDate, pi.order_no AS orderNo, pi.total, pi.paid_amount AS paidAmount, pi.payment_type AS paymentType, pi.due_date AS dueDate,
             pi.cheque_no AS chequeNo, pi.cheque_bank AS chequeBank, pi.status, pi.paid_date AS paidDate, pi.note
      FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id
      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
@@ -402,7 +405,14 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
   );
   const ids = rows.map((r) => r.id);
   const items = new Map<number, PurchaseItem[]>();
+  const pays = new Map<number, SupplierPayment[]>();
   if (ids.length) {
+    const prows = await query<SupplierPayment & { purchaseId: number }>(
+      `SELECT id, purchase_id AS purchaseId, pay_date AS date, amount, method, cheque_no AS chequeNo, note
+       FROM purchase_payments WHERE purchase_id IN (?) ORDER BY pay_date, id`,
+      [ids],
+    );
+    for (const { purchaseId, ...p } of prows) (pays.get(purchaseId) ?? pays.set(purchaseId, []).get(purchaseId)!).push({ ...p, amount: Number(p.amount) });
     const lines = await query<PurchaseItem & { purchaseId: number }>(
       `SELECT purchase_id AS purchaseId, part_id AS partId, description AS name, quantity AS qty, unit_cost AS unitCost, discount
        FROM purchase_invoice_items WHERE purchase_id IN (?) ORDER BY id`,
@@ -413,7 +423,7 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
       items.get(purchaseId)!.push({ ...l, unitCost: Number(l.unitCost), discount: Number(l.discount) });
     }
   }
-  return rows.map((r) => ({ ...r, total: Number(r.total), items: items.get(r.id) ?? [] }));
+  return rows.map((r) => ({ ...r, total: Number(r.total), paidAmount: Number(r.paidAmount), items: items.get(r.id) ?? [], payments: pays.get(r.id) ?? [] }));
 }
 
 /** Cash Book expenses: everything dated or paid in the month (YYYY-MM), plus due payments not Done yet. */
@@ -523,14 +533,14 @@ export interface CashMovement {
   key: string;
   date: string;
   description: string;
-  category: 'Customer Payment' | 'Salary Advance' | 'Salary Payment';
+  category: 'Customer Payment' | 'Salary Advance' | 'Salary Payment' | 'Supplier Payment';
   cashIn: number;
   cashOut: number;
 }
 
 /** Cash payments from customers, salary advances and salaries paid — in the month (YYYY-MM). */
 export async function getCashMovements(month: string): Promise<CashMovement[]> {
-  const [payments, advances, salaries] = await Promise.all([
+  const [payments, advances, salaries, supplierPays] = await Promise.all([
     query<{ id: number; date: string; amount: number; invoice: string; customer: string | null }>(
       `SELECT ip.id, ip.payment_date AS date, ip.amount, i.invoice_number AS invoice,
               COALESCE(c.full_name, i.guest_name) AS customer
@@ -552,8 +562,22 @@ export async function getCashMovements(month: string): Promise<CashMovement[]> {
        WHERE p.is_paid = 1 AND p.paid_at IS NOT NULL AND COALESCE(p.net_payable, 0) > 0 AND DATE_FORMAT(p.paid_at, '%Y-%m') = ?`,
       [month],
     ),
+    query<{ id: number; date: string; amount: number; supplier: string; billNo: string | null; type: string; total: number }>(
+      `SELECT pp.id, pp.pay_date AS date, pp.amount, s.name AS supplier, pi.bill_no AS billNo, pi.payment_type AS type, pi.total
+       FROM purchase_payments pp JOIN purchase_invoices pi ON pi.id = pp.purchase_id JOIN suppliers s ON s.id = pi.supplier_id
+       WHERE pp.method = 'Cash' AND DATE_FORMAT(pp.pay_date, '%Y-%m') = ?`,
+      [month],
+    ),
   ]);
   return [
+    ...supplierPays.map((p) => ({
+      key: `pp${p.id}`,
+      date: p.date,
+      description: `${p.supplier}${p.billNo ? ` — invoice #${p.billNo}` : ''}${p.type === 'Cash' ? '' : Number(p.amount) < Number(p.total) ? ' (part payment)' : ' (credit bill paid)'}`,
+      category: 'Supplier Payment' as const,
+      cashIn: 0,
+      cashOut: Number(p.amount),
+    })),
     ...payments.map((p) => ({
       key: `ip${p.id}`,
       date: p.date,
@@ -588,13 +612,12 @@ export async function getCashOpening(date: string): Promise<number> {
        (SELECT COALESCE(SUM(CASE WHEN cc.flow = 'in' THEN e.amount ELSE -e.amount END), 0)
           FROM expenses e LEFT JOIN cash_categories cc ON cc.name = e.category
           WHERE (e.pay_type = 'Cash' AND e.exp_date < ?) OR (e.pay_type = 'Due' AND e.status = 'Done' AND e.paid_date < ?))
-     - (SELECT COALESCE(SUM(total), 0) FROM purchase_invoices
-          WHERE (payment_type = 'Cash' AND bill_date < ?) OR (payment_type <> 'Cash' AND status = 'Done' AND paid_date < ?))
+     - (SELECT COALESCE(SUM(amount), 0) FROM purchase_payments WHERE method = 'Cash' AND pay_date < ?)
      + (SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE payment_method = 'Cash' AND payment_date < ?)
      - (SELECT COALESCE(SUM(amount), 0) FROM salary_advances WHERE adv_date < ?)
      - (SELECT COALESCE(SUM(net_payable), 0) FROM payroll_records WHERE is_paid = 1 AND paid_at IS NOT NULL AND DATE(paid_at) < ?)
      AS total`,
-    [date, date, date, date, date, date, date],
+    [date, date, date, date, date, date],
   );
   return Number(row?.total) || 0;
 }

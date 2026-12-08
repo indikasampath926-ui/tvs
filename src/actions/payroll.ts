@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, monthStr, num, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
@@ -25,6 +26,7 @@ export interface PayrollInput {
 
 export async function addStaff(input: StaffInput) {
   return runAction(async () => {
+    await requirePermission('payroll', 'add');
     const name = text(input.name, 'Full name', { required: true, max: 120 });
     const role = text(input.role, 'Role', { required: true, max: 60 });
     await execute('INSERT INTO staff (full_name, role, phone, base_salary, overtime_rate, labor_share_pct) VALUES (?, ?, ?, ?, ?, ?)', [
@@ -49,6 +51,7 @@ function cleanPct(v: unknown): number | null {
 /** Set (or clear) a staff member's fixed share of the labour charge. */
 export async function setStaffLaborPct(staffId: number, pct: number | string | null) {
   return runAction(async () => {
+    await requirePermission('payroll', 'edit');
     const s = await getStaffMember(staffId);
     const value = cleanPct(pct);
     await execute('UPDATE staff SET labor_share_pct = ? WHERE id = ?', [value, s.id]);
@@ -67,6 +70,7 @@ async function getStaffMember(staffId: number) {
 
 export async function savePayroll(staffId: number, month: string, input: PayrollInput) {
   return runAction(async () => {
+    await requirePermission('payroll', 'edit');
     const s = await getStaffMember(staffId);
     const m = monthStr(month);
     const [existing] = await query<{ isPaid: number }>(
@@ -96,6 +100,7 @@ export async function savePayroll(staffId: number, month: string, input: Payroll
 
 export async function markSalaryPaid(staffId: number, month: string) {
   return runAction(async () => {
+    await requirePermission('payroll', 'edit');
     const m = monthStr(month);
     return withTransaction(async (conn) => {
       const [row] = await query<{
@@ -153,6 +158,7 @@ async function assertMonthOpen(staffId: number, date: string, name: string) {
 /** Record a salary advance on a date; it is deducted in that month's payroll. */
 export async function addSalaryAdvance(staffId: number, date: string, amount: number | string, note?: string) {
   return runAction(async () => {
+    await requirePermission('payroll', 'add');
     const s = await getStaffMember(staffId);
     const day = dateStr(date, 'Advance date');
     const amt = num(amount, 'Advance amount', { min: 1 });
@@ -170,6 +176,7 @@ export async function addSalaryAdvance(staffId: number, date: string, amount: nu
 
 export async function deleteSalaryAdvance(advanceId: number) {
   return runAction(async () => {
+    await requirePermission('payroll', 'delete');
     const aid = id(advanceId, 'Advance');
     const [a] = await query<{ staffId: number; name: string; date: string; amount: number }>(
       `SELECT sa.staff_id AS staffId, s.full_name AS name, sa.adv_date AS date, sa.amount

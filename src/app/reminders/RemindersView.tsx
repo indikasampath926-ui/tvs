@@ -11,6 +11,7 @@ import type { Bike, ServiceCategory, ServiceReminder } from '@/lib/types';
 import { RegisterForm } from '@/app/customers/CustomersView';
 import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
 import { GARAGE } from '@/lib/config';
+import { useCan } from '@/components/Permissions';
 
 type Filter = 'due' | 'upcoming' | 'done' | 'all';
 
@@ -71,6 +72,7 @@ export function RemindersView({ reminders, bikes, serviceCategories }: { reminde
   const [detailsId, setDetailsId] = useState<number | null>(null);
   const [detailsText, setDetailsText] = useState('');
   const { pending, run } = useAction();
+  const can = useCan();
 
   const counts = useMemo(
     () => ({
@@ -123,9 +125,11 @@ export function RemindersView({ reminders, bikes, serviceCategories }: { reminde
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Plate, customer, phone…" className={`${inputCls} w-56 py-1.5 pl-8 text-xs`} />
           </div>
         </div>
-        <button onClick={() => setAddOpen(true)} className={`${btn('primary')} self-start lg:self-auto`}>
-          <BellPlus className="h-4 w-4" /> Add Reminder
-        </button>
+        {can('reminders', 'add') && (
+          <button onClick={() => setAddOpen(true)} className={`${btn('primary')} self-start lg:self-auto`}>
+            <BellPlus className="h-4 w-4" /> Add Reminder
+          </button>
+        )}
       </div>
 
       <div className={`${cardCls} overflow-hidden`}>
@@ -170,6 +174,7 @@ export function RemindersView({ reminders, bikes, serviceCategories }: { reminde
                       ) : (
                         <button
                           title="Change the date"
+                          disabled={!can('reminders', 'edit')}
                           onClick={() => {
                             setMoveId(r.id);
                             setMoveDate(r.reminderDate);
@@ -231,59 +236,76 @@ export function RemindersView({ reminders, bikes, serviceCategories }: { reminde
                       ) : r.details ? (
                         <div className="flex items-start gap-1.5">
                           <span className="whitespace-pre-line text-slate-700">{r.details}</span>
-                          <button
-                            title="Edit details"
-                            onClick={() => {
-                              setDetailsId(r.id);
-                              setDetailsText(r.details ?? '');
-                            }}
-                            className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-blue-600"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
+                          {can('reminders', 'edit') && (
+                            <button
+                              title="Edit details"
+                              onClick={() => {
+                                setDetailsId(r.id);
+                                setDetailsText(r.details ?? '');
+                              }}
+                              className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-blue-600"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       ) : (
-                        <button
-                          onClick={() => {
-                            setDetailsId(r.id);
-                            setDetailsText('');
-                          }}
-                          className="font-medium text-blue-600 hover:underline"
-                        >
-                          + Add details
-                        </button>
+                        can('reminders', 'edit') && (
+                          <button
+                            onClick={() => {
+                              setDetailsId(r.id);
+                              setDetailsText('');
+                            }}
+                            className="font-medium text-blue-600 hover:underline"
+                          >
+                            + Add details
+                          </button>
+                        )
                       )}
                     </td>
                     <td className="space-x-1.5 px-4 py-3 text-right whitespace-nowrap">
-                      <button type="button" title="Share the reminder (WhatsApp, SMS, Viber…)" onClick={() => shareReminder(r)} className={btn('secondary', 'sm')}>
+                      <button
+                        type="button"
+                        title="Share the reminder (WhatsApp, SMS, Viber…)"
+                        onClick={() => shareReminder(r)}
+                        className={btn('secondary', 'sm')}
+                      >
                         <Share2 className="h-3.5 w-3.5" /> Share
                       </button>
                       {r.status === 'Pending' ? (
                         <>
-                          <Link
-                            href={`/job-cards?new=1&customer=${r.customerId}&bike=${r.bikeId}`}
-                            title="Open a job card for this bike"
-                            className={btn('secondary', 'sm')}
-                          >
-                            <Wrench className="h-3.5 w-3.5" /> Job Card
-                          </Link>
-                          <button disabled={pending} onClick={() => run(() => markReminderDone(r.id))} className={btn('success', 'sm')}>
-                            <Check className="h-3.5 w-3.5" /> Done
-                          </button>
+                          {can('jobs', 'add') && (
+                            <Link
+                              href={`/job-cards?new=1&customer=${r.customerId}&bike=${r.bikeId}`}
+                              title="Open a job card for this bike"
+                              className={btn('secondary', 'sm')}
+                            >
+                              <Wrench className="h-3.5 w-3.5" /> Job Card
+                            </Link>
+                          )}
+                          {can('reminders', 'edit') && (
+                            <button disabled={pending} onClick={() => run(() => markReminderDone(r.id))} className={btn('success', 'sm')}>
+                              <Check className="h-3.5 w-3.5" /> Done
+                            </button>
+                          )}
                         </>
                       ) : (
-                        <button disabled={pending} onClick={() => run(() => reopenReminder(r.id))} className={btn('secondary', 'sm')}>
-                          <RotateCcw className="h-3.5 w-3.5" /> Reopen
+                        can('reminders', 'edit') && (
+                          <button disabled={pending} onClick={() => run(() => reopenReminder(r.id))} className={btn('secondary', 'sm')}>
+                            <RotateCcw className="h-3.5 w-3.5" /> Reopen
+                          </button>
+                        )
+                      )}
+                      {can('reminders', 'delete') && (
+                        <button
+                          title="Delete reminder"
+                          disabled={pending}
+                          onClick={() => confirm(`Delete the reminder for ${r.plateNumber} on ${r.reminderDate}?`) && run(() => deleteReminder(r.id))}
+                          className="rounded-lg p-1.5 align-middle text-rose-500 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       )}
-                      <button
-                        title="Delete reminder"
-                        disabled={pending}
-                        onClick={() => confirm(`Delete the reminder for ${r.plateNumber} on ${r.reminderDate}?`) && run(() => deleteReminder(r.id))}
-                        className="rounded-lg p-1.5 align-middle text-rose-500 hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
                     </td>
                   </tr>
                 );
@@ -320,6 +342,7 @@ function AddReminderForm({ bikes, serviceCategories, onClose }: { bikes: Bike[];
   // Saved as the reminder's note: "Full Service, Oil Change — 5,000 km service".
   const fullNote = [types.join(', '), note.trim()].filter(Boolean).join(' — ');
   const { pending, run } = useAction();
+  const can = useCan();
   const options = useMemo(
     () => [...bikes].sort((a, b) => a.plateNumber.localeCompare(b.plateNumber)).map((b) => ({ value: b.id, label: b.plateNumber, hint: b.makeModel })),
     [bikes],
@@ -345,9 +368,11 @@ function AddReminderForm({ bikes, serviceCategories, onClose }: { bikes: Bike[];
                 emptyText="No bike with that number — use New Bike"
               />
             </div>
-            <button type="button" onClick={() => setRegisterOpen(true)} className={`${btn('secondary')} shrink-0`} title="Register a new bike">
-              <Plus className="h-4 w-4" /> New Bike
-            </button>
+            {can('customers', 'add') && (
+              <button type="button" onClick={() => setRegisterOpen(true)} className={`${btn('secondary')} shrink-0`} title="Register a new bike">
+                <Plus className="h-4 w-4" /> New Bike
+              </button>
+            )}
           </div>
         </div>
         <div>

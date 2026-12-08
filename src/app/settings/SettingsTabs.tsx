@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Bike, History, Tags, Truck, UserCog, Wallet } from 'lucide-react';
+import { useCan } from '@/components/Permissions';
 
 const TABS = [
   { href: '/settings/users', label: 'System Users', icon: UserCog },
@@ -15,9 +16,12 @@ const TABS = [
 
 export function SettingsTabs() {
   const pathname = usePathname();
+  const can = useCan();
+  // System Users needs its own privilege; the other tabs need Settings.
+  const tabs = TABS.filter((t) => can(t.href === '/settings/users' ? 'users' : 'settings'));
   return (
     <div className="flex gap-1 border-b border-slate-200">
-      {TABS.map(({ href, label, icon: Icon }) => {
+      {tabs.map(({ href, label, icon: Icon }) => {
         const active = pathname.startsWith(href);
         return (
           <Link

@@ -1,9 +1,9 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, nextDocNumber, query, withTransaction } from '@/lib/db';
 import { UserError, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
-import { CURRENT_USER } from '@/lib/config';
 import { completeBikeReminders } from '@/lib/reminders';
 import { syncJobInvoice } from '@/lib/invoice-sync';
 import { isoDate } from '@/lib/format';
@@ -50,6 +50,7 @@ async function assertEditable(jobId: number) {
 
 export async function createJobCard(input: NewJobInput) {
   return runAction(async () => {
+    await requirePermission('jobs', 'add');
     // Only the registration plate is required; everything else on a new job card is optional.
     const newCustomer = input.newCustomer ? cleanCustomer(input.newCustomer, { quick: true }) : null;
     let customerId = newCustomer ? 0 : id(input.customerId, 'Customer');
@@ -96,7 +97,7 @@ export async function createJobCard(input: NewJobInput) {
           conn,
         );
         customerId = custRes.insertId;
-        await logActivity(conn, 'Customers', `Registered new customer ${newCustomer.name} (${code}) while opening a job card`, CURRENT_USER.name);
+        await logActivity(conn, 'Customers', `Registered new customer ${newCustomer.name} (${code}) while opening a job card`);
       }
       if (newBike) {
         const bikeRes = await execute(
@@ -106,7 +107,7 @@ export async function createJobCard(input: NewJobInput) {
           conn,
         );
         bikeId = bikeRes.insertId;
-        await logActivity(conn, 'Customers', `Added motorcycle ${plate} (${newBike.makeModel}) while opening a job card`, CURRENT_USER.name);
+        await logActivity(conn, 'Customers', `Added motorcycle ${plate} (${newBike.makeModel}) while opening a job card`);
       }
       const jobNumber = await nextDocNumber(conn, 'job_cards', 'job_number', `JOB-${isoDate().slice(0, 4)}-`);
       const res = await execute(
@@ -129,7 +130,6 @@ export async function createJobCard(input: NewJobInput) {
         conn,
         'Job Cards',
         `Opened Job Card ${jobNumber} for ${plate}${mechName ? `, assigned to ${mechName}` : ' (no mechanic assigned yet)'}`,
-        CURRENT_USER.name,
       );
       return `Job Card ${jobNumber} created`;
     });
@@ -138,6 +138,7 @@ export async function createJobCard(input: NewJobInput) {
 
 export async function updateJobStatus(jobId: number, status: JobStatus) {
   return runAction(async () => {
+    await requirePermission('jobs', 'edit');
     const job = await getJob(id(jobId, 'Job card'));
     const newStatus = oneOf(status, JOB_STATUSES, 'status');
     await execute('UPDATE job_cards SET status = ? WHERE id = ?', [newStatus, job.id]);
@@ -148,6 +149,7 @@ export async function updateJobStatus(jobId: number, status: JobStatus) {
 
 export async function assignMechanic(jobId: number, mechanicId: number) {
   return runAction(async () => {
+    await requirePermission('jobs', 'edit');
     const job = await getJob(id(jobId, 'Job card'));
     const [mech] = await query<{ name: string }>('SELECT full_name AS name FROM staff WHERE id = ?', [id(mechanicId, 'Mechanic')]);
     if (!mech) throw new UserError('Mechanic not found.');
@@ -159,6 +161,7 @@ export async function assignMechanic(jobId: number, mechanicId: number) {
 
 export async function addPartToJob(jobId: number, partId: number, qty: number | string) {
   return runAction(async () => {
+    await requirePermission('jobs', 'edit');
     const job = await assertEditable(id(jobId, 'Job card'));
     const quantity = num(qty, 'Quantity', { min: 1, max: 9999, int: true });
     const [part] = await query<{ id: number; name: string; price: number; stock: number }>(
@@ -183,6 +186,7 @@ export async function addPartToJob(jobId: number, partId: number, qty: number | 
 /** Labour done by a staff member (credited to their payroll when invoiced). */
 export async function addLaborToJob(jobId: number, staffId: number, price: number | string) {
   return runAction(async () => {
+    await requirePermission('jobs', 'edit');
     const job = await assertEditable(id(jobId, 'Job card'));
     const sid = id(staffId, 'Mechanic');
     const [staff] = await query<{ name: string }>('SELECT full_name AS name FROM staff WHERE id = ?', [sid]);
@@ -204,6 +208,7 @@ export async function addLaborToJob(jobId: number, staffId: number, price: numbe
 
 export async function removeJobItem(itemId: number) {
   return runAction(async () => {
+    await requirePermission('jobs', 'edit');
     const [item] = await query<{ jobId: number; name: string }>('SELECT job_card_id AS jobId, description AS name FROM job_card_items WHERE id = ?', [
       id(itemId, 'Item'),
     ]);
@@ -221,6 +226,7 @@ export async function removeJobItem(itemId: number) {
 /** Edit a job card's odometer, service types and notes (not once invoiced). */
 export async function updateJobCard(jobId: number, input: { odometerIn?: number | string; serviceTypes?: string; reportedIssues?: string }) {
   return runAction(async () => {
+    await requirePermission('jobs', 'edit');
     const job = await assertEditable(id(jobId, 'Job card'));
     const odometerIn = num(input.odometerIn || 0, 'Odometer', { min: 0, int: true });
     const serviceTypes = text(input.serviceTypes, 'Service types', { max: 255 }) || null;
@@ -236,7 +242,7 @@ export async function updateJobCard(jobId: number, input: { odometerIn?: number 
         [odometerIn, job.id],
         conn,
       );
-      await logActivity(conn, 'Job Cards', `Edited ${job.jobNumber} (${job.plate})`, CURRENT_USER.name);
+      await logActivity(conn, 'Job Cards', `Edited ${job.jobNumber} (${job.plate})`);
     });
     return `${job.jobNumber} updated`;
   });
@@ -245,11 +251,12 @@ export async function updateJobCard(jobId: number, input: { odometerIn?: number 
 /** Delete a job card and its parts/labor lines (not once invoiced). */
 export async function deleteJobCard(jobId: number) {
   return runAction(async () => {
+    await requirePermission('jobs', 'delete');
     const job = await getJob(id(jobId, 'Job card'));
     if (job.invoiced) throw new UserError(`${job.jobNumber} is already invoiced and can't be deleted.`);
     await withTransaction(async (conn) => {
       await execute('DELETE FROM job_cards WHERE id = ?', [job.id], conn);
-      await logActivity(conn, 'Job Cards', `Deleted ${job.jobNumber} (${job.plate})`, CURRENT_USER.name);
+      await logActivity(conn, 'Job Cards', `Deleted ${job.jobNumber} (${job.plate})`);
     });
     return `${job.jobNumber} deleted`;
   });

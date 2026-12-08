@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, nextDocNumber, query, withTransaction } from '@/lib/db';
 import { UserError, id, num, runAction, text } from '@/lib/action-utils';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
@@ -60,6 +61,7 @@ async function prepareQuotation(input: QuotationInput) {
 
 export async function createQuotation(input: QuotationInput) {
   return runAction(async () => {
+    await requirePermission('quotations', 'add');
     const q = await prepareQuotation(input);
     return withTransaction(async (conn) => {
       const items = await sanitizeItems(input.items, conn);
@@ -83,6 +85,7 @@ export async function createQuotation(input: QuotationInput) {
 /** Edit a pending quotation: details, items, discount, validity (counted from the original quote date) and notes. */
 export async function updateQuotation(quotationId: number, input: QuotationInput) {
   return runAction(async () => {
+    await requirePermission('quotations', 'edit');
     const qid = id(quotationId, 'Quotation');
     const q = await prepareQuotation(input);
     return withTransaction(async (conn) => {
@@ -127,6 +130,7 @@ export interface ConvertBikeInput {
 
 export async function convertQuotationToJob(quotationId: number, mechanicId?: number, bikeInput?: ConvertBikeInput) {
   return runAction(async () => {
+    await requirePermission('jobs', 'add');
     const qid = id(quotationId, 'Quotation');
     const mid = mechanicId ? id(mechanicId, 'Mechanic') : null;
     return withTransaction(async (conn) => {
@@ -216,6 +220,7 @@ export async function convertQuotationToJob(quotationId: number, mechanicId?: nu
 
 export async function rejectQuotation(quotationId: number) {
   return runAction(async () => {
+    await requirePermission('quotations', 'edit');
     const [q] = await query<{ num: string; status: string }>(
       'SELECT quote_number AS num, status FROM quotations WHERE id = ?',
       [id(quotationId, 'Quotation')],

@@ -4,6 +4,8 @@ import { execute, logActivity, query } from '@/lib/db';
 import { UserError, id, oneOf, runAction, text } from '@/lib/action-utils';
 import { hashPassword } from '@/lib/password';
 import { USER_ROLES, type UserRole } from '@/lib/types';
+import { cleanPermissions, type Permissions } from '@/lib/permissions';
+import { requirePermission } from '@/lib/session';
 
 export interface NewUserInput {
   name: string;
@@ -53,10 +55,12 @@ async function assertKeepsAnAdmin(userId: number) {
 
 export async function createSystemUser(input: NewUserInput) {
   return runAction(async () => {
+    await requirePermission('users', 'add');
     const name = text(input.name, 'Full name', { required: true, max: 120 });
     const username = cleanUsername(input.username);
     const role = oneOf(input.role, USER_ROLES, 'role');
     const password = cleanPassword(input.password);
+    if (role === 'Admin' && (await requirePermission('users', 'add')).role !== 'Admin') throw new UserError('Only an Admin can create Admin users.');
 
     const [taken] = await query('SELECT 1 FROM users WHERE username = ?', [username]);
     if (taken) throw new UserError(`Username "${username}" is already taken.`);
@@ -76,9 +80,12 @@ export async function createSystemUser(input: NewUserInput) {
 
 export async function updateSystemUser(userId: number, input: Omit<NewUserInput, 'username' | 'password'>) {
   return runAction(async () => {
+    await requirePermission('users', 'edit');
     const u = await getUser(userId);
     const name = text(input.name, 'Full name', { required: true, max: 120 });
     const role = oneOf(input.role, USER_ROLES, 'role');
+    if ((u.role === 'Admin') !== (role === 'Admin') && (await requirePermission('users', 'edit')).role !== 'Admin')
+      throw new UserError('Only an Admin can give or remove the Admin role.');
     if (u.role === 'Admin' && role !== 'Admin' && u.isActive) await assertKeepsAnAdmin(u.id);
     await execute('UPDATE users SET full_name = ?, email = ?, phone = ?, role = ? WHERE id = ?', [
       name,
@@ -94,6 +101,7 @@ export async function updateSystemUser(userId: number, input: Omit<NewUserInput,
 
 export async function setSystemUserActive(userId: number, active: boolean) {
   return runAction(async () => {
+    await requirePermission('users', 'edit');
     const u = await getUser(userId);
     if (!active && u.role === 'Admin') await assertKeepsAnAdmin(u.id);
     await execute('UPDATE users SET is_active = ? WHERE id = ?', [active ? 1 : 0, u.id]);
@@ -104,9 +112,45 @@ export async function setSystemUserActive(userId: number, active: boolean) {
 
 export async function resetSystemUserPassword(userId: number, password: string) {
   return runAction(async () => {
+    await requirePermission('users', 'edit');
     const u = await getUser(userId);
     await execute('UPDATE users SET password_hash = ? WHERE id = ?', [await hashPassword(cleanPassword(password)), u.id]);
     await logActivity(undefined, 'Settings', `Reset password for system user @${u.username}`);
     return `Password reset for @${u.username}`;
+  });
+}
+
+/** True when no active Admin exists yet — the sign-in page then offers to create the first one. */
+export async function needsFirstAdmin(): Promise<boolean> {
+  const [{ n }] = await query<{ n: number }>(`SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1`);
+  return Number(n) === 0;
+}
+
+/** One-time setup: create the first Admin (only while there is no active Admin). */
+export async function createFirstAdmin(input: { name: string; username: string; password: string }) {
+  return runAction(async () => {
+    if (!(await needsFirstAdmin())) throw new UserError('An Admin user already exists — sign in instead.');
+    const name = text(input.name, 'Full name', { required: true, max: 120 });
+    const username = cleanUsername(input.username);
+    const password = cleanPassword(input.password);
+    const [taken] = await query('SELECT 1 FROM users WHERE username = ?', [username]);
+    if (taken) throw new UserError(`Username "${username}" is already taken.`);
+    await execute(`INSERT INTO users (full_name, username, role, password_hash) VALUES (?, ?, 'Admin', ?)`, [name, username, await hashPassword(password)]);
+    await logActivity(undefined, 'Settings', `Created the first Admin user ${name} (@${username})`, name);
+    return `Admin @${username} created — signing in…`;
+  });
+}
+
+/** Admin only: tick a user's own privileges (null = go back to the role's defaults). */
+export async function saveUserPrivileges(userId: number, permissions: Permissions | null) {
+  return runAction(async () => {
+    const me = await requirePermission('users', 'edit');
+    if (me.role !== 'Admin') throw new UserError('Only an Admin can change privileges.');
+    const u = await getUser(userId);
+    if (u.role === 'Admin') throw new UserError('Admins always have every privilege.');
+    const clean = permissions === null ? null : JSON.stringify(cleanPermissions(permissions));
+    await execute('UPDATE users SET permissions = ? WHERE id = ?', [clean, u.id]);
+    await logActivity(undefined, 'Settings', `${clean === null ? 'Reset to role defaults' : 'Updated'} privileges for @${u.username}`);
+    return `Privileges saved for @${u.username}`;
   });
 }

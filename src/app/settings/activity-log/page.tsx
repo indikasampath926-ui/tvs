@@ -3,8 +3,10 @@ import { getActivityLogs } from '@/lib/data';
 import { formatDateTime } from '@/lib/format';
 import { ACTIVITY_MODULES } from '@/lib/types';
 import { cardCls } from '@/components/ui';
+import { requirePage } from '@/lib/session';
 
 export default async function ActivityLogPage({ searchParams }: { searchParams: Promise<{ module?: string }> }) {
+  await requirePage('settings');
   const { module } = await searchParams;
   const active = ACTIVITY_MODULES.includes(module as never) ? module : undefined;
   const logs = await getActivityLogs(active);

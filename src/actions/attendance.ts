@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, oneOf, runAction, text } from '@/lib/action-utils';
 import type { AttendanceStatus } from '@/lib/types';
@@ -26,6 +27,7 @@ const timeOrNull = (v: unknown, field: string) => {
 /** Save the attendance sheet for one day (adds, updates or clears each staff member's mark). */
 export async function saveAttendance(date: string, rows: AttendanceInput[]) {
   return runAction(async () => {
+    await requirePermission('payroll', 'edit');
     const day = dateStr(date, 'Date');
     if (!Array.isArray(rows) || rows.length > 200) throw new UserError('Invalid attendance sheet.');
     const clean = rows.map((r) => ({

@@ -1,11 +1,13 @@
 'use server';
 
+import { getSessionUser, requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, id, runAction, text } from '@/lib/action-utils';
 import type { FuelType } from '@/lib/types';
 
 /** The Model dropdown: the list from Settings → Bike Models, with each model's bike type. */
 export async function listBikeModels(): Promise<{ name: string; fuelType: FuelType | null }[]> {
+  if (!(await getSessionUser())) return [];
   return query<{ name: string; fuelType: FuelType | null }>('SELECT name, fuel_type AS fuelType FROM bike_models ORDER BY name');
 }
 
@@ -29,6 +31,7 @@ async function assertUnique(name: string, exceptId = 0) {
 /** New model (Settings → Bike Models, or the "New" button in the registration form). The bike type is required. */
 export async function addBikeModel(name: string, fuelType: FuelType) {
   return runAction(async () => {
+    await requirePermission('settings', 'add');
     const model = text(name, 'Model name', { required: true, max: 100 }).replace(/\s+/g, ' ');
     const fuel = cleanFuel(fuelType, true);
     await assertUnique(model);
@@ -41,6 +44,7 @@ export async function addBikeModel(name: string, fuelType: FuelType) {
 /** Rename and/or set the bike type. The bikes that use this model follow both changes. */
 export async function updateBikeModel(modelId: number, name: string, fuelType: FuelType | null) {
   return runAction(async () => {
+    await requirePermission('settings', 'edit');
     const mid = id(modelId, 'Bike model');
     const old = await findName(mid);
     const model = text(name, 'Model name', { required: true, max: 100 }).replace(/\s+/g, ' ');
@@ -58,6 +62,7 @@ export async function updateBikeModel(modelId: number, name: string, fuelType: F
 /** Bikes keep their model text, so deleting a model from the list never changes registered bikes. */
 export async function deleteBikeModel(modelId: number) {
   return runAction(async () => {
+    await requirePermission('settings', 'delete');
     const mid = id(modelId, 'Bike model');
     const name = await findName(mid);
     await execute('DELETE FROM bike_models WHERE id = ?', [mid]);

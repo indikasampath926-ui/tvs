@@ -1,0 +1,709 @@
+// MotoCare Pro user manual, shown on /help (opened from the "?" icon in the top bar).
+import type { ReactNode } from 'react';
+
+const SECTIONS = [
+  ['getting-started', 'Getting started'],
+  ['dashboard', 'Dashboard'],
+  ['reminders', 'Service Reminders'],
+  ['customers', 'Customers and bikes'],
+  ['job-cards', 'Job cards'],
+  ['billing', 'Billing and credit'],
+  ['quotations', 'Quotations and parts sales'],
+  ['cashbook', 'Cashbook'],
+  ['spare-parts', 'Spare parts and supplier bills'],
+  ['payroll', 'Staff, payroll and reports'],
+  ['settings', 'Settings'],
+  ['privileges', 'Default privileges by role'],
+  ['troubleshooting', 'Troubleshooting'],
+] as const;
+
+function Section({ id, children }: { id: (typeof SECTIONS)[number][0]; children: ReactNode }) {
+  const title = SECTIONS.find(([k]) => k === id)![1];
+  return (
+    <section id={id} className="scroll-mt-4 space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
+      {children}
+    </section>
+  );
+}
+const H3 = ({ children }: { children: ReactNode }) => <h3 className="pt-2 text-sm font-semibold text-slate-800">{children}</h3>;
+const P = ({ children }: { children: ReactNode }) => <p className="text-sm leading-relaxed text-slate-600">{children}</p>;
+const Steps = ({ items }: { items: ReactNode[] }) => (
+  <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed text-slate-600">
+    {items.map((x, i) => (
+      <li key={i}>{x}</li>
+    ))}
+  </ol>
+);
+const Bullets = ({ items }: { items: ReactNode[] }) => (
+  <ul className="list-disc space-y-1 pl-5 text-sm leading-relaxed text-slate-600">
+    {items.map((x, i) => (
+      <li key={i}>{x}</li>
+    ))}
+  </ul>
+);
+function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-slate-200">
+      <table className="w-full text-left text-sm">
+        <thead className="bg-slate-50 text-xs font-semibold text-slate-500 uppercase">
+          <tr>
+            {head.map((h) => (
+              <th key={h} className="px-3 py-2">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 text-slate-600">
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {r.map((c, j) => (
+                <td key={j} className={`px-3 py-2 align-top ${j === 0 ? 'font-medium text-slate-800' : ''}`}>
+                  {c}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+const B = ({ children }: { children: ReactNode }) => <strong className="font-semibold text-slate-800">{children}</strong>;
+const Note = ({ children }: { children: ReactNode }) => (
+  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{children}</p>
+);
+
+export function UserManual() {
+  return (
+    <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[220px_1fr]">
+      <nav className="h-fit rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:sticky lg:top-0">
+        <p className="mb-2 text-xs font-semibold tracking-wider text-slate-400 uppercase">Contents</p>
+        <ol className="space-y-1 text-sm">
+          {SECTIONS.map(([id, title], i) => (
+            <li key={id}>
+              <a href={`#${id}`} className="block rounded-md px-2 py-1 text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                {i + 1}. {title}
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <div className="min-w-0 space-y-6">
+        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
+          <h2 className="text-xl font-semibold text-slate-900">MotoCare Pro — User Manual</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            MotoCare Pro runs the workshop day to day: customers and bikes, job cards, invoices, credit, spare parts, supplier bills, cash, staff pay and
+            reports. Each person signs in with their own username, and sees only the menus and buttons their privileges allow.
+          </p>
+        </div>
+
+        <Section id="getting-started">
+          <H3>Signing in</H3>
+          <Steps
+            items={[
+              'Open the MotoCare Pro web address in a browser (phone, tablet or computer).',
+              <>
+                Type your <B>Username</B> and <B>Password</B> and press <B>Sign in</B>. The username is not case-sensitive.
+              </>,
+              'You stay signed in on that device for 7 days.',
+            ]}
+          />
+          <P>A wrong username or password shows “Wrong username or password.” A disabled account cannot sign in. Ask the Admin to enable it.</P>
+          <H3>Setting up the first Admin</H3>
+          <P>
+            When the system has no active Admin yet, the sign-in page shows <B>Create the first Admin</B> instead. Enter the owner&apos;s name, a username and a
+            password twice, then save. This screen disappears once an Admin exists.
+          </P>
+          <Note>Passwords must be at least 8 characters and contain both letters and numbers.</Note>
+          <H3>Finding your way around</H3>
+          <P>The menu on the left lists only the pages you may open:</P>
+          <Table
+            head={['Menu item', 'Used for']}
+            rows={[
+              ['Dashboard', "Today's work, money and alerts at a glance"],
+              ['Service Reminders', 'Bikes due for service and follow-up calls'],
+              ['Bike Registration', 'Customers and their bikes'],
+              ['Job Cards & POS', 'Repair jobs, parts, labour and invoicing'],
+              ['Quotations & Estimates', 'Price estimates before work starts'],
+              ['Parts Sales', 'Selling parts over the counter'],
+              ['Cashbook', 'Cash in hand, expenses, supplier payments'],
+              ['Credit Ledger', 'Invoices and customers who still owe money'],
+              ['Spare Parts', 'Stock and supplier bills'],
+              ['Staff & Payroll', 'Staff, attendance and monthly salary'],
+              ['Reports', 'Sales, profit and other summaries'],
+              ['Settings', 'Users, privileges and lists used across the system'],
+            ]}
+          />
+          <P>
+            If you open a page you are not allowed to see, the system shows a <B>No access</B> page. Buttons you lack privileges for (for example <B>Delete</B>)
+            are hidden. The <B>?</B> icon at the top right opens this manual at any time.
+          </P>
+          <H3>Signing out</H3>
+          <P>
+            Your name, role and username show at the bottom of the menu. Press the <B>sign-out</B> icon next to them. Always sign out on a shared computer.
+          </P>
+        </Section>
+
+        <Section id="dashboard">
+          <P>
+            The Dashboard is the first page after sign-in. It shows four figures: <B>Active Job Cards</B>, <B>Collected Revenue</B>,{' '}
+            <B>Unpaid Credit Balance</B> and <B>Low Stock Alerts</B>. Below them it lists today&apos;s jobs and the parts that need reordering (
+            <B>Inventory Reorder Attention Needed</B>).
+          </P>
+        </Section>
+
+        <Section id="reminders">
+          <P>
+            Service Reminders lists bikes that are due for their next service, so you can call the customer in time. Use the tabs to filter:{' '}
+            <B>Due &amp; Overdue</B>, <B>Upcoming</B>, <B>Done</B> and <B>All</B>. Search by plate, customer or phone. The bell icon at the top right shows how
+            many reminders are due.
+          </P>
+          <H3>Adding a reminder</H3>
+          <Steps
+            items={[
+              <>
+                Press <B>Add Service Reminder</B>.
+              </>,
+              <>
+                Pick the bike in <B>Select bike number</B>. If the bike is new, press <B>+ New Bike</B> to register it first.
+              </>,
+              'Choose the service date and the service types (for example Full Service, Oil Change), then save.',
+            ]}
+          />
+          <P>Reminders are also created automatically when you register a bike or finish an invoice with a next-service date.</P>
+          <H3>Working a reminder</H3>
+          <Table
+            head={['Button', 'What it does']}
+            rows={[
+              ['Service date', 'Change the date (for example when the customer asks to come later)'],
+              ['Edit details / + Add details', 'Note the result of a call, e.g. “Called customer — coming on Friday”'],
+              ['Share', 'Send the reminder message by WhatsApp, SMS, Viber or any app on the device. On a computer the message is copied so you can paste it'],
+              ['Job Card', 'Open a job card for this bike straight away'],
+              ['Done / Reopen', 'Mark the reminder finished, or bring it back'],
+              ['Delete', 'Remove the reminder after confirming'],
+            ]}
+          />
+          <P>The shared message includes the garage name, the customer&apos;s name, the bike plate and model, the service date and the note.</P>
+          <P>
+            Opening a job card for a bike automatically marks its pending reminder <B>Done</B>.
+          </P>
+        </Section>
+
+        <Section id="customers">
+          <P>
+            <B>Bike Registration</B> holds every customer and their motorcycles. Search by name, phone, NIC or plate (e.g. WP BAA-4821).
+          </P>
+          <H3>Registering a new customer and bike</H3>
+          <Steps
+            items={[
+              <>
+                Press <B>Register New Customer &amp; Motorcycle</B>.
+              </>,
+              'Fill in the customer: name, phone (e.g. 077 123 4567), and optionally NIC number and address.',
+              'Fill in the bike: plate number, model, current mileage, and optionally model year, engine no and chassis / frame no.',
+              <>
+                Optionally set a <B>Service Reminder</B> date and service types.
+              </>,
+              'Save. The customer gets a code such as CUST-1001.',
+            ]}
+          />
+          <P>
+            Type the plate any way you like (“wpbaa4821” or “WP BAA 4821”). The system stores it in one standard format, WP BAA-4821, and refuses a plate that
+            is already registered.
+          </P>
+          <H3>Adding, editing and deleting</H3>
+          <Bullets
+            items={[
+              <>
+                <B>Add a bike</B> to an existing customer from their card.
+              </>,
+              <>
+                <B>Edit</B> a customer&apos;s details or a bike&apos;s plate, model, mileage and year with the pencil buttons.
+              </>,
+              <>
+                <B>Delete</B> a bike or customer with the bin button. The system asks you to confirm first.
+              </>,
+            ]}
+          />
+          <Note>
+            A bike or customer that already has job cards, invoices or quotations cannot be deleted: their history must be kept. Deleting a bike also deletes
+            its reminders. Deleting a customer deletes all of their bikes.
+          </Note>
+          <P>
+            <B>Create Job Card</B> on a bike opens a new job for it directly.
+          </P>
+        </Section>
+
+        <Section id="job-cards">
+          <P>A job card records one visit: the bike, the work asked for, the parts and labour used, and the progress. Job numbers look like JOB-2026-0001.</P>
+          <H3>Opening a job card</H3>
+          <Steps
+            items={[
+              <>
+                In <B>Job Cards &amp; POS</B>, press the new job card button.
+              </>,
+              'Pick an existing customer and bike, or enter a new walk-in customer and bike on the spot.',
+              <>
+                Enter the <B>Odometer Reading (km)</B>. The bike&apos;s mileage is updated.
+              </>,
+              'Tick the service types (Full Service, Oil Change, Brake Service…) and add notes such as noises, oil leaks or customer requests.',
+              <>
+                Save. The job starts as <B>Pending</B>.
+              </>,
+            ]}
+          />
+          <H3>Adding parts and labour</H3>
+          <P>Click the job row to open its details.</P>
+          <Bullets
+            items={[
+              <>
+                <B>Parts:</B> search by part name or item no., set the quantity and add. The part&apos;s selling price is used.
+              </>,
+              <>
+                <B>Labour:</B> pick the mechanic and type the charge in LKR.
+              </>,
+              <>
+                Remove a wrong line with the <B>Remove item</B> button.
+              </>,
+              <>
+                Assign the job to a mechanic with the <B>Mechanic</B> selector.
+              </>,
+            ]}
+          />
+          <P>Stock is taken out of Spare Parts when the job is invoiced, not when parts are added.</P>
+          <H3>Job status</H3>
+          <P>Change the status from the list as the work moves on:</P>
+          <Steps
+            items={[
+              <>
+                <B>Pending</B> — waiting to start
+              </>,
+              <>
+                <B>In Progress</B> — being worked on
+              </>,
+              <>
+                <B>Waiting for Parts</B> — paused for a part
+              </>,
+              <>
+                <B>Ready for Pickup</B> — work finished, customer not yet collected
+              </>,
+              <>
+                <B>Completed</B> — invoiced and handed over (set automatically when you generate the invoice)
+              </>,
+            ]}
+          />
+          <Note>
+            A Completed job that has an invoice is locked. To add or change items later, change its status back to In Progress (see “Changing an invoice after
+            it is issued” under Billing).
+          </Note>
+          <H3>Editing and deleting a job card</H3>
+          <Bullets
+            items={[
+              <>
+                <B>Edit</B> changes the odometer, service types and notes. It is not available while the job is invoiced and Completed.
+              </>,
+              <>
+                <B>Delete</B> removes the job card and its items after you confirm. A job card that has been invoiced cannot be deleted.
+              </>,
+            ]}
+          />
+        </Section>
+
+        <Section id="billing">
+          <H3>Generating an invoice</H3>
+          <Steps
+            items={[
+              <>
+                Open the job&apos;s details and press <B>Generate Invoice</B>.
+              </>,
+              'Check the parts and labour lines. You can still adjust them here.',
+              <>
+                Enter any <B>Bill Discount (LKR)</B>. The <B>Net Total</B> updates.
+              </>,
+              <>
+                Enter how the customer pays. You can split one bill across <B>Cash</B>, <B>Card</B> and <B>Bank Transfer</B>.
+              </>,
+              <>
+                Optionally set <B>Next Service (km)</B> and a reminder date for the next visit.
+              </>,
+              <>
+                Confirm. The invoice is numbered (INV-…), stock is deducted, and the job becomes <B>Completed</B>. Print the bill from the screen that follows.
+              </>,
+            ]}
+          />
+          <H3>Paying in full or on credit</H3>
+          <P>If the customer pays less than the net total, the rest goes on credit with a due date 14 days ahead.</P>
+          <Table
+            head={['Invoice status', 'Meaning']}
+            rows={[
+              ['Paid', 'Nothing owed'],
+              ['Partial Credit', 'Part paid, a balance is still owed'],
+              ['Unpaid Credit', 'Nothing paid yet'],
+            ]}
+          />
+          <P>Only the cash part of a payment goes into the Cashbook. Card and bank payments do not change cash in hand.</P>
+          <H3>Collecting a credit balance</H3>
+          <Steps
+            items={[
+              <>
+                Open <B>Credit Ledger</B>. It lists every invoice with its total bill, amount paid and credit balance. The <B>Unpaid Credit Balance</B> at the
+                top is the total owed by all customers.
+              </>,
+              <>
+                Press <B>Record Payment</B> on the invoice.
+              </>,
+              <>
+                Enter the amount and method, then save. The status changes to <B>Paid</B> once the balance reaches zero.
+              </>,
+            ]}
+          />
+          <P>The system refuses a payment larger than the balance.</P>
+          <H3>Changing an invoice after it is issued</H3>
+          <P>Use this when a customer comes back on the same visit, or a line was missed.</P>
+          <Steps
+            items={[
+              <>
+                In <B>Job Cards &amp; POS</B>, change the job&apos;s status from <B>Completed</B> to <B>In Progress</B>.
+              </>,
+              <>
+                Open the job. Add or remove parts and labour as normal. The <B>same invoice</B> and the stock update straight away; no new invoice is created.
+              </>,
+              <>
+                When finished, press <B>Update Invoice</B>. The screen shows <B>Already paid</B> and <B>Balance to settle</B>.
+              </>,
+              <>
+                Take any extra payment and confirm. The job returns to <B>Completed</B>.
+              </>,
+            ]}
+          />
+          <Note>The bill can never be reduced below what the customer has already paid.</Note>
+          <P>
+            Press <B>Print</B> on any invoice in the Credit Ledger to reprint it.
+          </P>
+        </Section>
+
+        <Section id="quotations">
+          <H3>Quotations &amp; Estimates</H3>
+          <P>A quotation gives the customer a price before any work starts. It does not change stock or cash.</P>
+          <Steps
+            items={[
+              <>
+                Press <B>Create Repair Quotation</B>.
+              </>,
+              <>
+                Enter who it is <B>Prepared For</B>: pick an existing customer and bike, or type a new customer name, phone and bike plate.
+              </>,
+              <>
+                Add parts and labour, any <B>Discount (LKR)</B>, the <B>Valid For (days)</B> period and <B>Estimate Notes</B>.
+              </>,
+              <>
+                Use <B>Print / Save PDF</B> to hand it over or send it as a PDF.
+              </>,
+            ]}
+          />
+          <P>
+            Each quotation then shows one of three statuses: <B>Pending</B>, <B>Converted</B> or <B>Rejected</B>.
+          </P>
+          <Bullets
+            items={[
+              <>
+                <B>→ Convert to Job Card</B> turns an accepted quotation into a job card with the same items. If the customer or bike is new, the system asks
+                for their details and registers them. You can assign a mechanic at the same time.
+              </>,
+              <>
+                <B>Reject</B> marks a declined quotation.
+              </>,
+              <>
+                <B>Preview / Print</B> reprints it.
+              </>,
+            ]}
+          />
+          <H3>Parts Sales</H3>
+          <P>Use Parts Sales to sell parts over the counter without a job card.</P>
+          <Steps
+            items={[
+              <>
+                Press <B>New Spare Parts Sale</B>.
+              </>,
+              <>
+                Leave the customer as walk-in, or pick a <B>Registered Customer</B>. Credit is only allowed for a registered customer.
+              </>,
+              <>
+                Add the parts, any <B>Bill Discount (LKR)</B> and the payment, and choose the cashier.
+              </>,
+              <>
+                Save, then <B>Print</B> the receipt.
+              </>,
+            ]}
+          />
+          <P>Stock is deducted immediately, and the cash part of the payment goes into the Cashbook.</P>
+        </Section>
+
+        <Section id="cashbook">
+          <P>
+            The Cashbook shows the cash physically in the shop, one day at a time. Move between days with the <B>Previous day</B> and <B>Next day</B> arrows.
+            Each day starts with the opening balance (yesterday&apos;s closing cash), lists every <B>Cash In</B> and <B>Cash Out</B>, and ends with the closing
+            balance.
+          </P>
+          <H3>What changes cash in hand</H3>
+          <Table
+            head={['Goes up', 'Goes down']}
+            rows={[
+              ['Cash received on invoices, credit collections and parts sales', 'Cash expenses'],
+              ['Cash In / Top-up entries', 'Cash paid to suppliers (cash bills and cash part payments)'],
+              ['', 'Bank deposits and Cash Handover to the owner'],
+            ]}
+          />
+          <P>Card, bank transfer and cheque payments never change cash in hand.</P>
+          <H3>Adding an entry</H3>
+          <Steps
+            items={[
+              <>
+                Press <B>Add Cashbook Entry</B>.
+              </>,
+              <>
+                Choose the <B>Category</B> and <B>Sub Category</B> (for example Expense → Electricity), the date, a description and the amount.
+              </>,
+              <>
+                Choose whether it was paid in cash now, or is <B>due</B> later with a <B>Pay By (due date)</B>.
+              </>,
+              'Save.',
+            ]}
+          />
+          <P>
+            A due entry does not reduce cash until it is marked paid. Unpaid ones appear in the <B>Due Payments</B> tab. Change an entry&apos;s status there
+            when it is paid.
+          </P>
+          <H3>Supplier bills tab</H3>
+          <P>
+            <B>Supplier Bills (Credit / Cheque)</B> lists supplier bills that are not fully paid, with the balance on each. Press <B>Pay</B> to record a payment
+            (see “Paying a supplier” under Spare parts).
+          </P>
+          <H3>Handing over cash</H3>
+          <P>
+            At the end of the day press <B>Hand Over Cash to Owner</B>. The system records the full cash in hand as a handover, so cash in hand becomes Rs.
+            0.00. It cannot be run twice when there is no cash left.
+          </P>
+        </Section>
+
+        <Section id="spare-parts">
+          <H3>Parts list</H3>
+          <P>
+            The <B>Parts</B> tab lists every part with its SKU, category, warranty, cost price, selling price and stock level. Parts at or below their minimum
+            stock are flagged and also appear on the Dashboard.
+          </P>
+          <Bullets
+            items={[
+              <>
+                <B>Add</B> a part with its name, category, prices, warranty and minimum stock. The warranty text is printed on the invoice under the part.
+              </>,
+              <>
+                <B>Edit part</B> changes its details and prices.
+              </>,
+              <>
+                <B>Restock</B> adds a quantity to stock quickly.
+              </>,
+              <>
+                <B>Import Spare Parts from CSV / Excel</B> adds or updates many parts at once. The export button downloads the current list in the same columns.
+              </>,
+            ]}
+          />
+          <H3>Entering a supplier bill</H3>
+          <Steps
+            items={[
+              <>
+                Open the <B>Supplier Invoices</B> tab and press <B>Add Supplier Invoice</B>.
+              </>,
+              <>
+                Pick the supplier (or <B>Add a new supplier</B>), the invoice no and bill date.
+              </>,
+              'Add each line: part, quantity, unit price and any discount. A part not yet in the list can be created on the line, with its selling price.',
+              <>
+                Choose how it is paid: <B>Cash</B>, <B>Credit</B> (with a pay-by date) or <B>Cheque</B>.
+              </>,
+              "Save. The quantities are added to stock and each part's cost price is updated.",
+            ]}
+          />
+          <P>
+            A <B>cash</B> bill is paid on its bill date and reduces cash in hand that day. A <B>credit</B> or <B>cheque</B> bill starts unpaid.
+          </P>
+          <H3>Paying a supplier</H3>
+          <P>
+            Press <B>Pay</B> on the bill, either in Supplier Invoices or in the Cashbook&apos;s supplier tab.
+          </P>
+          <Steps
+            items={[
+              'Enter the amount. You can pay the whole balance or only part of it.',
+              'Pick the date (today or earlier, never a future date).',
+              <>
+                Pick the method: <B>Cash</B>, <B>Bank Transfer</B> or <B>Cheque</B> (a cheque number is required).
+              </>,
+              'Add a note if needed and save.',
+            ]}
+          />
+          <Table
+            head={['Badge', 'Meaning']}
+            rows={[
+              ['Unpaid', 'Nothing paid yet'],
+              ['Part paid', 'Some paid, a balance remains'],
+              ['Paid', 'Fully settled'],
+            ]}
+          />
+          <P>
+            Only <B>cash</B> payments reduce cash in hand in the Cashbook, on the payment date. The payment history link shows every payment on the bill. A
+            wrong payment can be removed there, and the balance and cash go back. Payments on cash bills cannot be removed. The system refuses a payment larger
+            than the balance.
+          </P>
+        </Section>
+
+        <Section id="payroll">
+          <H3>Attendance</H3>
+          <P>
+            Open <B>Staff &amp; Payroll → Attendance</B>. For each day, mark every staff member <B>Present</B>, <B>Half Day</B>, <B>Absent</B> or <B>Leave</B>.
+            Use the day arrows to fill in earlier days. <B>Days Worked</B> for the month is counted from these marks.
+          </P>
+          <H3>Monthly payroll</H3>
+          <Steps
+            items={[
+              <>
+                Add staff with <B>Add New Workshop Staff / Mechanic</B>: name, phone, base salary and overtime hourly rate.
+              </>,
+              <>
+                Open the <B>Payroll</B> tab and pick the month.
+              </>,
+              <>
+                Press <B>Adjust / Payslip</B> on a staff member. Enter overtime hours, any job commission / bonus, and salary advances given during the month.
+              </>,
+              <>
+                Check the <B>Net Payable</B>, press <B>Print Payslip</B>, then <B>Mark Salary as Paid</B> and confirm.
+              </>,
+            ]}
+          />
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-center font-mono text-sm text-slate-700">
+            Net Payable = Base salary + (OT hours × OT rate) + Bonus + Labour earned − Advances
+          </p>
+          <P>
+            <B>Labour Earned</B> is the labour charged to that mechanic on invoices issued in the month. It is added automatically. A paid salary shows{' '}
+            <B>Salary Paid</B> with the date.
+          </P>
+          <H3>Reports</H3>
+          <P>
+            Pick a period at the top: <B>Today</B>, <B>Last 7 days</B>, <B>This month</B> or <B>Last month</B>. Then choose a report:
+          </P>
+          <Table
+            head={['Report', 'Shows']}
+            rows={[
+              ['Sales & Income', 'Bills, totals and money received by method, day by day'],
+              ['Parts Sold', 'Parts sold and their value'],
+              ['Labour', 'Labour charged, by mechanic'],
+              ['Supplier Purchases', 'Supplier bills for the period'],
+              ['Cashbook', 'Cash entries grouped by category'],
+            ]}
+          />
+        </Section>
+
+        <Section id="settings">
+          <P>Settings holds the users and the lists used across the system. Its tabs show only what you may open.</P>
+          <H3>System Users and privileges</H3>
+          <Bullets
+            items={[
+              <>
+                <B>Add a user:</B> enter the full name, username, role (Admin, Manager, Cashier or Mechanic) and a starting password.
+              </>,
+              <>
+                <B>Edit</B> changes the name, role or active status. <B>Reset password</B> sets a new password.
+              </>,
+              <>
+                <B>Disable</B> a user who leaves. They are signed out on their next click and cannot sign in again. Their past work stays in the records.
+              </>,
+            ]}
+          />
+          <P>Each role starts with default privileges (see the table below). An Admin can change them for one person:</P>
+          <Steps
+            items={[
+              <>
+                Press <B>Privileges</B> on the user.
+              </>,
+              <>
+                Tick what they may do in each section: <B>View</B>, <B>Add</B>, <B>Edit</B> and <B>Delete</B>. Use <B>Tick all</B>, <B>Clear all</B> or a
+                role&apos;s defaults as a starting point.
+              </>,
+              <>
+                Press <B>Save</B>. The change applies on that person&apos;s next click. <B>Back to defaults</B> returns them to their role&apos;s privileges.
+              </>,
+            ]}
+          />
+          <Note>
+            Only an Admin can change privileges, create an Admin or give someone the Admin role. Admins always have every privilege. The last active Admin
+            cannot be disabled.
+          </Note>
+          <H3>Lists</H3>
+          <Table
+            head={['Tab', 'Holds']}
+            rows={[
+              ['Service Types', 'Services ticked on job cards and reminders (Full Service, Oil Change…)'],
+              ['Bike Models', 'Models offered when registering a bike, with their fuel type'],
+              ['Suppliers', 'Supplier names and contacts used on supplier bills'],
+              ['Cash Categories', 'Cashbook categories and sub categories, and whether they can be due'],
+              ['Activity History', 'Who did what and when, across the whole system'],
+            ]}
+          />
+        </Section>
+
+        <Section id="privileges">
+          <P>These apply until an Admin sets a person&apos;s own privileges. A dash means the section is hidden.</P>
+          <Table
+            head={['Section', 'Admin', 'Manager', 'Cashier', 'Mechanic']}
+            rows={[
+              ['Dashboard', 'View', 'View', 'View', 'View'],
+              ['Service Reminders', 'All', 'All', 'View, Add, Edit', 'View'],
+              ['Bike Registration', 'All', 'All', 'View, Add, Edit', 'View'],
+              ['Job Cards', 'All', 'All', 'View, Add, Edit', 'View, Edit'],
+              ['Quotations', 'All', 'All', 'View, Add, Edit', '—'],
+              ['Invoices & Credit Ledger', 'All', 'All', 'View, Add, Edit', '—'],
+              ['Parts Sales', 'All', 'All', 'View, Add', '—'],
+              ['Cashbook', 'All', 'All', 'View, Add', '—'],
+              ['Spare Parts & Supplier Bills', 'All', 'All', 'View', 'View'],
+              ['Staff & Payroll', 'All', 'All', '—', '—'],
+              ['Reports', 'View', 'View', '—', '—'],
+              ['Settings (lists)', 'All', 'All', '—', '—'],
+              ['System Users', 'All', '—', '—', '—'],
+            ]}
+          />
+          <P>
+            “All” means every action that section offers. Paying a supplier needs <B>Edit</B> on Spare Parts &amp; Supplier Bills. Changing an issued invoice
+            needs <B>Edit</B> on Invoices.
+          </P>
+        </Section>
+
+        <Section id="troubleshooting">
+          <Table
+            head={['Problem', 'What to do']}
+            rows={[
+              ['“Wrong username or password.”', 'Check the spelling and Caps Lock. Ask the Admin to reset your password'],
+              ['“This user is disabled.”', 'Ask the Admin to enable your account'],
+              ['Sent back to the sign-in page', 'Your session ended (after 7 days, or your account changed). Sign in again'],
+              ['A page shows No access, or a button is missing', 'You lack that privilege. Ask the Admin to tick it under Privileges'],
+              ['“You don’t have the … privilege”', 'Same as above: the Admin can grant it'],
+              ["Can't add items to a finished job", 'Change its status from Completed to In Progress first'],
+              ["Can't delete a job card, bike or customer", 'It has an invoice or history attached, which must be kept'],
+              ['“Motorcycle … is already registered.”', 'Search for the plate. The bike already exists, possibly under another customer'],
+              ['Payment refused as more than the balance', 'Enter the remaining balance or less'],
+              [
+                'Cash in hand looks wrong',
+                "Check the day's entries in the Cashbook. Card, bank and cheque payments are not counted as cash, and due expenses count only once paid",
+              ],
+              ['Stock looks wrong', 'Stock goes down when a job is invoiced or a part is sold, and up when a supplier bill is saved'],
+            ]}
+          />
+          <P>
+            For anything else, check <B>Settings → Activity History</B> to see who changed what and when.
+          </P>
+        </Section>
+      </div>
+    </div>
+  );
+}

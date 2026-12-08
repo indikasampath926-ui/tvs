@@ -228,6 +228,7 @@ CREATE TABLE users (
   email         VARCHAR(120) NULL,
   phone         VARCHAR(20)  NULL,
   role          ENUM('Admin','Manager','Cashier','Mechanic') NOT NULL DEFAULT 'Cashier',
+  permissions   TEXT NULL,                               -- JSON privileges per section; NULL = role defaults
   password_hash VARCHAR(255) NOT NULL,
   is_active     TINYINT(1) NOT NULL DEFAULT 1,
   last_login_at DATETIME NULL,
@@ -307,6 +308,7 @@ CREATE TABLE purchase_invoices (
   delivery_date DATE NULL,
   order_no     VARCHAR(50) NULL,                       -- CO no on the supplier bill
   total        DECIMAL(12,2) NOT NULL,
+  paid_amount  DECIMAL(12,2) NOT NULL DEFAULT 0.00,     -- sum of purchase_payments
   payment_type ENUM('Cash','Credit','Cheque') NOT NULL,
   due_date     DATE NULL,
   cheque_no    VARCHAR(50) NULL,
@@ -329,6 +331,20 @@ CREATE TABLE purchase_invoice_items (
   discount    DECIMAL(12,2) NOT NULL DEFAULT 0.00,     -- line discount (LKR); value = qty × unit_cost − discount
   CONSTRAINT fk_pitems_purchase FOREIGN KEY (purchase_id) REFERENCES purchase_invoices(id) ON DELETE CASCADE,
   CONSTRAINT fk_pitems_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Payments made on supplier bills (part payments allowed). Only Cash payments move the Cashbook.
+CREATE TABLE purchase_payments (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  purchase_id INT NOT NULL,
+  pay_date    DATE NOT NULL,
+  amount      DECIMAL(12,2) NOT NULL,
+  method      ENUM('Cash','Bank Transfer','Cheque') NOT NULL,
+  cheque_no   VARCHAR(50) NULL,
+  note        VARCHAR(255) NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_pp_date (method, pay_date),
+  CONSTRAINT fk_pp_purchase FOREIGN KEY (purchase_id) REFERENCES purchase_invoices(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Petty Cash Book: cash in / out by category (expenses, bank deposits, ...) — paid now, or due later.

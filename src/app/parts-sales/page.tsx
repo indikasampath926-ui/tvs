@@ -1,7 +1,9 @@
 import { getCustomers, getInvoices, getParts, getStaff, getSystemUsers } from '@/lib/data';
 import { PartsSalesView } from './PartsSalesView';
+import { requirePage } from '@/lib/session';
 
 export default async function PartsSalesPage() {
+  await requirePage('parts_sales');
   const [sales, customers, parts, users, staff] = await Promise.all([
     getInvoices({ partsSales: true }),
     getCustomers(),

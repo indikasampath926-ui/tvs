@@ -1,0 +1,122 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createPurchaseInvoice, deleteSupplierPayment, recordSupplierPayment } from '@/actions/purchases';
+import { addExpense, handOverCash } from '@/actions/expenses';
+import { getCashMovements, getCashOpening, getPurchaseInvoices } from '@/lib/data';
+import { isoDate } from '@/lib/format';
+import { addPartFixture, addSupplierFixture, fails, ok, one, resetDb, signInAs, stockOf, today, tomorrow, type TestUsers } from './helpers';
+
+let u: TestUsers;
+let supplierId: number;
+let partId: number;
+
+beforeEach(async () => {
+  u = await resetDb();
+  signInAs(u.manager);
+  supplierId = await addSupplierFixture('Lanka Spares');
+  partId = await addPartFixture('Brake Pad Set', 3500, 0, 0);
+  // Start the day with Rs 10,000 cash in hand.
+  ok(await addExpense({ date: today(), category: 'Cash In / Top-up', description: 'Float', amount: 10000, payType: 'Cash' }));
+});
+
+const cashInHand = () => getCashOpening(tomorrow());
+const bill = () =>
+  one<{ id: number; total: number; paid: number; status: string; paidDate: string | null; dueDate: string | null }>(
+    'SELECT id, total, paid_amount AS paid, status, paid_date AS paidDate, due_date AS dueDate FROM purchase_invoices ORDER BY id DESC LIMIT 1',
+  );
+const creditBill = () =>
+  createPurchaseInvoice({ supplierId, billNo: 'LS-101', billDate: today(), creditDays: 30, items: [{ partId, qty: 5, unitCost: 1000 }], paymentType: 'Credit' });
+
+describe('supplier credit bills', () => {
+  it('adds stock, sets cost price and starts unpaid with a due date', async () => {
+    ok(await creditBill());
+    expect(await stockOf(partId)).toBe(5);
+    expect((await one<{ cost: number }>('SELECT cost_price AS cost FROM inventory_parts WHERE id = ?', [partId])).cost).toBe(1000);
+    expect(await bill()).toMatchObject({ total: 5000, paid: 0, status: 'Pending', paidDate: null, dueDate: isoDate(30) });
+    expect(await cashInHand()).toBe(10000); // nothing paid yet
+  });
+
+  it('part payment in cash → Part paid, and the Cashbook goes down that day', async () => {
+    ok(await creditBill());
+    const b = await bill();
+    ok(await recordSupplierPayment(b.id, { amount: 2000, method: 'Cash', date: today() }));
+    expect(await bill()).toMatchObject({ paid: 2000, status: 'In Progress', paidDate: null });
+    expect(await cashInHand()).toBe(8000);
+    const moves = await getCashMovements(today().slice(0, 7));
+    expect(moves.find((m) => m.category === 'Supplier Payment')).toMatchObject({ cashOut: 2000, description: expect.stringContaining('part payment') });
+  });
+
+  it('bank / cheque payments settle the bill without touching cash in hand', async () => {
+    ok(await creditBill());
+    const b = await bill();
+    ok(await recordSupplierPayment(b.id, { amount: 2000, method: 'Cash', date: today() }));
+    ok(await recordSupplierPayment(b.id, { amount: 3000, method: 'Bank Transfer', date: today() }));
+    expect(await bill()).toMatchObject({ paid: 5000, status: 'Done', paidDate: today() });
+    expect(await cashInHand()).toBe(8000);
+    fails(await recordSupplierPayment(b.id, { amount: 1, method: 'Cash', date: today() }), /already fully paid/);
+  });
+
+  it('validates amount, date and cheque number', async () => {
+    ok(await creditBill());
+    const b = await bill();
+    fails(await recordSupplierPayment(b.id, { amount: 6000, method: 'Cash', date: today() }), /more than the balance/);
+    fails(await recordSupplierPayment(b.id, { amount: 0, method: 'Cash', date: today() }), /at least/);
+    fails(await recordSupplierPayment(b.id, { amount: 100, method: 'Cash', date: isoDate(1) }), /future/);
+    fails(await recordSupplierPayment(b.id, { amount: 100, method: 'Cheque', date: today() }), /Cheque no is required/);
+    ok(await recordSupplierPayment(b.id, { amount: 100, method: 'Cheque', date: today(), chequeNo: '004512' }));
+  });
+
+  it('removing a payment puts the balance and the cash back', async () => {
+    ok(await creditBill());
+    const b = await bill();
+    ok(await recordSupplierPayment(b.id, { amount: 5000, method: 'Cash', date: today() }));
+    expect(await bill()).toMatchObject({ status: 'Done' });
+    expect(await cashInHand()).toBe(5000);
+    const [p] = (await getPurchaseInvoices()).find((x) => x.id === b.id)!.payments;
+    ok(await deleteSupplierPayment(p.id));
+    expect(await bill()).toMatchObject({ paid: 0, status: 'Pending', paidDate: null });
+    expect(await cashInHand()).toBe(10000);
+  });
+
+  it('a payment dated yesterday changes yesterday’s closing / today’s opening', async () => {
+    ok(await creditBill());
+    const b = await bill();
+    ok(await recordSupplierPayment(b.id, { amount: 1000, method: 'Cash', date: isoDate(-1) }));
+    expect(await getCashOpening(today())).toBe(-1000); // the float was added today
+    expect(await cashInHand()).toBe(9000);
+  });
+
+  it('paying suppliers needs the Edit privilege on Spare Parts & Supplier Bills', async () => {
+    ok(await creditBill());
+    const b = await bill();
+    signInAs(u.cashier);
+    fails(await recordSupplierPayment(b.id, { amount: 100, method: 'Cash', date: today() }), /"Edit" privilege/);
+  });
+});
+
+describe('cash supplier bills and the Cashbook', () => {
+  it('a cash bill is paid on the bill date and its payment cannot be removed', async () => {
+    ok(await createPurchaseInvoice({ supplierId, billDate: today(), items: [{ partId, qty: 2, unitCost: 750 }], paymentType: 'Cash' }));
+    expect(await bill()).toMatchObject({ total: 1500, paid: 1500, status: 'Done', paidDate: today() });
+    expect(await cashInHand()).toBe(8500);
+    const b = await bill();
+    const [p] = (await getPurchaseInvoices()).find((x) => x.id === b.id)!.payments;
+    expect(p).toMatchObject({ method: 'Cash', amount: 1500 });
+    fails(await deleteSupplierPayment(p.id), /cash bill/);
+  });
+
+  it('expenses reduce cash; due expenses only when settled', async () => {
+    ok(await addExpense({ date: today(), category: 'Expense', description: 'Tea', amount: 400, payType: 'Cash' }));
+    ok(await addExpense({ date: today(), category: 'Expense', description: 'Electricity', amount: 6000, payType: 'Due', dueDate: isoDate(5) }));
+    expect(await cashInHand()).toBe(9600);
+  });
+
+  it('Hand Over Cash brings cash in hand to zero, and cannot run twice', async () => {
+    ok(await creditBill());
+    ok(await recordSupplierPayment((await bill()).id, { amount: 2500, method: 'Cash', date: today() }));
+    ok(await handOverCash({ date: today(), note: 'to owner' }));
+    const h = await one<{ amount: number }>(`SELECT amount FROM expenses WHERE category = 'Cash Handover'`);
+    expect(h.amount).toBe(7500);
+    expect(await cashInHand()).toBe(0);
+    fails(await handOverCash({ date: today() }), /no cash in hand/);
+  });
+});

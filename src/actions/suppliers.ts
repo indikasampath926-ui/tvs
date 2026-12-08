@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query } from '@/lib/db';
 import { UserError, id, runAction, text } from '@/lib/action-utils';
 
@@ -24,6 +25,7 @@ async function assertUnique(name: string, exceptId = 0) {
 
 export async function addSupplier(input: SupplierInput) {
   return runAction(async () => {
+    await requirePermission('settings', 'add');
     const s = clean(input);
     await assertUnique(s.name);
     await execute('INSERT INTO suppliers (name, phone, address) VALUES (?, ?, ?)', [s.name, s.phone, s.address]);
@@ -34,6 +36,7 @@ export async function addSupplier(input: SupplierInput) {
 
 export async function updateSupplier(supplierId: number, input: SupplierInput) {
   return runAction(async () => {
+    await requirePermission('settings', 'edit');
     const sid = id(supplierId, 'Supplier');
     const s = clean(input);
     await assertUnique(s.name, sid);
@@ -47,6 +50,7 @@ export async function updateSupplier(supplierId: number, input: SupplierInput) {
 /** Suppliers with invoices can't be deleted (their bills must keep their supplier). */
 export async function deleteSupplier(supplierId: number) {
   return runAction(async () => {
+    await requirePermission('settings', 'delete');
     const sid = id(supplierId, 'Supplier');
     const [s] = await query<{ name: string; bills: number }>(
       'SELECT s.name, (SELECT COUNT(*) FROM purchase_invoices WHERE supplier_id = s.id) AS bills FROM suppliers s WHERE s.id = ?',

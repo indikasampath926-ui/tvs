@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { FilePlus, Plus, Search, Trash2 } from 'lucide-react';
-import { createPurchaseInvoice, setPurchaseStatus } from '@/actions/purchases';
+import { createPurchaseInvoice } from '@/actions/purchases';
+import { SupplierPayCell } from '@/components/SupplierPayment';
 import { addSupplier } from '@/actions/suppliers';
 import { PartPicker } from '@/components/PartPicker';
-import { PayStatusSelect } from '@/components/PayStatusSelect';
 import { SearchSelect } from '@/components/SearchSelect';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { formatLKR, isoDate } from '@/lib/format';
-import { PART_CATEGORIES, PAY_STATUSES, type Part, type PayStatus, type PurchaseInvoice, type PurchasePayType, type Supplier } from '@/lib/types';
+import { PART_CATEGORIES, type Part, type PurchaseInvoice, type PurchasePayType, type Supplier } from '@/lib/types';
 
 const TYPE_CLS: Record<PurchasePayType, string> = {
   Cash: 'border-emerald-200 bg-emerald-50 text-emerald-700',
@@ -20,7 +20,6 @@ const TYPE_CLS: Record<PurchasePayType, string> = {
 export function PurchasesView({ purchases, suppliers, parts }: { purchases: PurchaseInvoice[]; suppliers: Supplier[]; parts: Part[] }) {
   const [q, setQ] = useState('');
   const [addOpen, setAddOpen] = useState(false);
-  const { pending, run } = useAction();
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -32,7 +31,7 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
     );
   }, [purchases, q]);
 
-  const outstanding = purchases.filter((p) => p.paymentType !== 'Cash' && p.status !== 'Done').reduce((s, p) => s + p.total, 0);
+  const outstanding = purchases.filter((p) => p.paymentType !== 'Cash' && p.status !== 'Done').reduce((s, p) => s + (p.total - p.paidAmount), 0);
 
   return (
     <>
@@ -97,10 +96,7 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                     {p.paymentType === 'Cash' ? (
                       <Badge cls="border-emerald-200 bg-emerald-50 text-emerald-700">Paid</Badge>
                     ) : (
-                      <>
-                        <PayStatusSelect value={p.status} disabled={pending} onChange={(s) => run(() => setPurchaseStatus(p.id, s))} />
-                        {p.paidDate && <div className="mt-1 text-[11px] text-slate-400">Paid {p.paidDate}</div>}
-                      </>
+                      <SupplierPayCell bill={p} />
                     )}
                   </td>
                 </tr>
@@ -151,7 +147,6 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
   const [chequeNo, setChequeNo] = useState('');
   const [chequeBank, setChequeBank] = useState('');
   const [chequeDate, setChequeDate] = useState('');
-  const [status, setStatus] = useState<PayStatus>('Pending');
   const [note, setNote] = useState('');
   const { pending, run } = useAction();
 
@@ -221,7 +216,6 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
               dueDate: payType === 'Credit' ? dueDate || undefined : payType === 'Cheque' ? chequeDate : undefined,
               chequeNo: payType === 'Cheque' ? chequeNo : undefined,
               chequeBank: payType === 'Cheque' ? chequeBank : undefined,
-              status: payType === 'Cash' ? 'Done' : status,
               note,
             }),
           onClose,
@@ -427,10 +421,7 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
               <label className={labelCls}>Pay By (optional)</label>
               <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} />
             </div>
-            <div>
-              <label className={labelCls}>Status</label>
-              <StatusPicker value={status} onChange={setStatus} />
-            </div>
+            <p className="self-end pb-2 text-[11px] text-slate-500">Saved as unpaid — use Pay (here or in the Cashbook) when you pay the supplier, in full or in parts.</p>
           </div>
         )}
         {payType === 'Cheque' && (
@@ -447,10 +438,7 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
               <label className={labelCls}>Cheque Date *</label>
               <input type="date" required value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} className={inputCls} />
             </div>
-            <div>
-              <label className={labelCls}>Status</label>
-              <StatusPicker value={status} onChange={setStatus} />
-            </div>
+            <p className="self-end pb-2 text-[11px] text-slate-500">Saved as unpaid — use Pay (here or in the Cashbook) when you pay the supplier, in full or in parts.</p>
           </div>
         )}
         <div>
@@ -465,14 +453,3 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
   );
 }
 
-function StatusPicker({ value, onChange }: { value: PayStatus; onChange: (s: PayStatus) => void }) {
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value as PayStatus)} className={inputCls}>
-      {PAY_STATUSES.map((s) => (
-        <option key={s} value={s}>
-          {s}
-        </option>
-      ))}
-    </select>
-  );
-}

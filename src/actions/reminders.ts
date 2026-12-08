@@ -1,5 +1,6 @@
 'use server';
 
+import { getSessionUser, requirePermission } from '@/lib/session';
 import { execute, logActivity, query } from '@/lib/db';
 import { UserError, dateStr, id, runAction, text } from '@/lib/action-utils';
 import { getServiceReminders } from '@/lib/data';
@@ -7,6 +8,8 @@ import type { ServiceReminder } from '@/lib/types';
 
 /** For the 🔔 in the top bar: pending reminders dated today or earlier. */
 export async function listDueReminders(): Promise<ServiceReminder[]> {
+  const user = await getSessionUser();
+  if (!user || !user.permissions.reminders?.includes('view')) return [];
   return getServiceReminders({ dueOnly: true });
 }
 
@@ -23,6 +26,7 @@ async function findReminder(reminderId: number) {
 /** Set a service reminder for a registered bike. */
 export async function addServiceReminder(bikeId: number, date: string, note?: string) {
   return runAction(async () => {
+    await requirePermission('reminders', 'add');
     const bid = id(bikeId, 'Motorcycle');
     const [bike] = await query<{ plate: string }>('SELECT plate_number AS plate FROM bikes WHERE id = ?', [bid]);
     if (!bike) throw new UserError('Motorcycle not found.');
@@ -35,6 +39,7 @@ export async function addServiceReminder(bikeId: number, date: string, note?: st
 
 export async function markReminderDone(reminderId: number) {
   return runAction(async () => {
+    await requirePermission('reminders', 'edit');
     const r = await findReminder(reminderId);
     await execute(`UPDATE service_reminders SET status = 'Done', done_at = NOW() WHERE id = ?`, [r.id]);
     await logActivity(undefined, 'Reminders', `Marked service reminder for ${r.plate} (${r.date}) as done`);
@@ -44,6 +49,7 @@ export async function markReminderDone(reminderId: number) {
 
 export async function reopenReminder(reminderId: number) {
   return runAction(async () => {
+    await requirePermission('reminders', 'edit');
     const r = await findReminder(reminderId);
     await execute(`UPDATE service_reminders SET status = 'Pending', done_at = NULL WHERE id = ?`, [r.id]);
     await logActivity(undefined, 'Reminders', `Reopened service reminder for ${r.plate} (${r.date})`);
@@ -53,6 +59,7 @@ export async function reopenReminder(reminderId: number) {
 
 export async function rescheduleReminder(reminderId: number, date: string) {
   return runAction(async () => {
+    await requirePermission('reminders', 'edit');
     const r = await findReminder(reminderId);
     const day = dateStr(date, 'Service reminder date');
     await execute(`UPDATE service_reminders SET reminder_date = ?, status = 'Pending', done_at = NULL WHERE id = ?`, [day, r.id]);
@@ -63,6 +70,7 @@ export async function rescheduleReminder(reminderId: number, date: string) {
 
 export async function deleteReminder(reminderId: number) {
   return runAction(async () => {
+    await requirePermission('reminders', 'delete');
     const r = await findReminder(reminderId);
     await execute('DELETE FROM service_reminders WHERE id = ?', [r.id]);
     await logActivity(undefined, 'Reminders', `Deleted service reminder for ${r.plate} (${r.date})`);
@@ -73,6 +81,7 @@ export async function deleteReminder(reminderId: number) {
 /** Add or edit the Details of a reminder (empty clears it). */
 export async function updateReminderDetails(reminderId: number, details: string) {
   return runAction(async () => {
+    await requirePermission('reminders', 'edit');
     const r = await findReminder(reminderId);
     const clean = text(details, 'Details', { max: 2000 }) || null;
     await execute('UPDATE service_reminders SET details = ? WHERE id = ?', [clean, r.id]);

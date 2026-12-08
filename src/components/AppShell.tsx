@@ -8,9 +8,11 @@ import {
   BarChart3,
   BellRing,
   BookOpen,
+  CircleHelp,
   ClipboardList,
   FileSpreadsheet,
   LayoutDashboard,
+  LogOut,
   Menu,
   Package,
   Receipt,
@@ -21,7 +23,9 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { CURRENT_USER } from '@/lib/config';
+import { logout } from '@/actions/auth';
+import { moduleForPath, hasPerm } from '@/lib/permissions';
+import { PermissionsProvider, type ShellUser } from './Permissions';
 import { ReminderBell } from './ReminderBell';
 import type { NavCounts } from '@/lib/types';
 
@@ -38,16 +42,44 @@ type NavItem = {
 const NAV: { section?: string; items: NavItem[] }[] = [
   {
     items: [
-      { href: '/', label: 'Dashboard', icon: LayoutDashboard, title: 'Dashboard Overview', subtitle: 'Real-time workshop operations, billing & inventory status' },
+      {
+        href: '/',
+        label: 'Dashboard',
+        icon: LayoutDashboard,
+        title: 'Dashboard Overview',
+        subtitle: 'Real-time workshop operations, billing & inventory status',
+      },
     ],
   },
   {
     section: 'Workshop Operations',
     items: [
-      { href: '/reminders', label: 'Service Reminders', icon: BellRing, title: 'Service Reminders', subtitle: '', badge: 'dueReminders', badgeClass: 'bg-rose-500/20 text-rose-300' },
+      {
+        href: '/reminders',
+        label: 'Service Reminders',
+        icon: BellRing,
+        title: 'Service Reminders',
+        subtitle: '',
+        badge: 'dueReminders',
+        badgeClass: 'bg-rose-500/20 text-rose-300',
+      },
       { href: '/customers', label: 'Bike Registration', icon: Users, title: 'Customer & Bike Registration', subtitle: '' },
-      { href: '/job-cards', label: 'Job Cards & POS', icon: ClipboardList, title: 'Job Cards & POS', subtitle: '', badge: 'activeJobs', badgeClass: 'bg-blue-500/20 text-blue-300' },
-      { href: '/quotations', label: 'Quotations & Estimates', icon: FileSpreadsheet, title: 'Quotations & Repair Estimates', subtitle: 'Create itemized estimates and convert directly into job cards' },
+      {
+        href: '/job-cards',
+        label: 'Job Cards & POS',
+        icon: ClipboardList,
+        title: 'Job Cards & POS',
+        subtitle: '',
+        badge: 'activeJobs',
+        badgeClass: 'bg-blue-500/20 text-blue-300',
+      },
+      {
+        href: '/quotations',
+        label: 'Quotations & Estimates',
+        icon: FileSpreadsheet,
+        title: 'Quotations & Repair Estimates',
+        subtitle: 'Create itemized estimates and convert directly into job cards',
+      },
     ],
   },
   {
@@ -55,14 +87,36 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     items: [
       { href: '/parts-sales', label: 'Parts Sales', icon: ShoppingCart, title: 'Spare Parts Sales', subtitle: '' },
       { href: '/cash-book', label: 'Cashbook', icon: BookOpen, title: 'Cashbook', subtitle: '' },
-      { href: '/billing', label: 'Credit Ledger', icon: Receipt, title: 'Credit Ledger', subtitle: '', badge: 'creditInvoices', badgeClass: 'bg-amber-500/20 text-amber-300' },
-      { href: '/inventory', label: 'Spare Parts', icon: Package, title: 'Spare Parts Inventory', subtitle: '', badge: 'lowStock', badgeClass: 'bg-rose-500/20 text-rose-300' },
+      {
+        href: '/billing',
+        label: 'Credit Ledger',
+        icon: Receipt,
+        title: 'Credit Ledger',
+        subtitle: '',
+        badge: 'creditInvoices',
+        badgeClass: 'bg-amber-500/20 text-amber-300',
+      },
+      {
+        href: '/inventory',
+        label: 'Spare Parts',
+        icon: Package,
+        title: 'Spare Parts Inventory',
+        subtitle: '',
+        badge: 'lowStock',
+        badgeClass: 'bg-rose-500/20 text-rose-300',
+      },
     ],
   },
   {
     section: 'Administration',
     items: [
-      { href: '/payroll', label: 'Staff & Payroll', icon: BadgeDollarSign, title: 'Staff Attendance & Payroll', subtitle: 'Calculate monthly base pay, overtime, job commissions & salary advances' },
+      {
+        href: '/payroll',
+        label: 'Staff & Payroll',
+        icon: BadgeDollarSign,
+        title: 'Staff Attendance & Payroll',
+        subtitle: 'Calculate monthly base pay, overtime, job commissions & salary advances',
+      },
     ],
   },
   {
@@ -102,12 +156,35 @@ function isActive(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/');
 }
 
-export function AppShell({ counts, children }: { counts: NavCounts | null; children: React.ReactNode }) {
+export function AppShell({ counts, user, children }: { counts: NavCounts | null; user: ShellUser | null; children: React.ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const current = ALL_ITEMS.find((i) => isActive(pathname, i.href)) ?? ALL_ITEMS[0];
+  // Menu shows only sections this user may view (Settings also opens for someone who may only manage System Users).
+  const canOpen = (href: string) => {
+    const m = moduleForPath(href);
+    if (!user || !m) return false;
+    return hasPerm(user.permissions, m) || (href === '/settings' && hasPerm(user.permissions, 'users'));
+  };
+  const nav = NAV.map((g) => ({ ...g, items: g.items.filter((i) => canOpen(i.href)) })).filter((g) => g.items.length > 0);
+  const initials = (user?.name ?? '?')
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+  const signOut = async () => {
+    await logout();
+    window.location.href = '/login';
+  };
+  const current =
+    pathname === '/help'
+      ? { title: 'Help', subtitle: 'User manual — how to use MotoCare Pro' }
+      : (ALL_ITEMS.find((i) => isActive(pathname, i.href)) ?? ALL_ITEMS[0]);
 
   useEffect(() => setOpen(false), [pathname]);
+
+  // The sign-in page has no menu.
+  if (pathname === '/login') return <>{children}</>;
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -134,11 +211,9 @@ export function AppShell({ counts, children }: { counts: NavCounts | null; child
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4 text-sm font-medium">
-          {NAV.map((group, gi) => (
+          {nav.map((group, gi) => (
             <div key={gi} className="space-y-1">
-              {group.section && (
-                <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">{group.section}</div>
-              )}
+              {group.section && <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">{group.section}</div>}
               {group.items.map((item) => {
                 const active = isActive(pathname, item.href);
                 const Icon = item.icon;
@@ -167,12 +242,17 @@ export function AppShell({ counts, children }: { counts: NavCounts | null; child
         <div className="border-t border-slate-800 bg-slate-950/30 p-3">
           <div className="flex items-center gap-2.5 px-2 py-1.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-xs font-semibold text-white">
-              {CURRENT_USER.initials}
+              {initials}
             </div>
-            <div>
-              <p className="text-xs font-semibold text-white">{CURRENT_USER.name}</p>
-              <p className="text-[11px] text-slate-400">{CURRENT_USER.role}</p>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-white">{user?.name ?? 'Not signed in'}</p>
+              <p className="text-[11px] text-slate-400">{user ? `${user.role} • @${user.username}` : ''}</p>
             </div>
+            {user && (
+              <button onClick={signOut} title="Sign out" className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white">
+                <LogOut className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
       </aside>
@@ -199,10 +279,20 @@ export function AppShell({ counts, children }: { counts: NavCounts | null; child
             </span>
             <LiveClock />
             <ReminderBell count={counts?.dueReminders ?? 0} />
+            <Link
+              href="/help"
+              title="Help — User Manual"
+              aria-label="Help — User Manual"
+              className={`rounded-lg p-2 transition-colors hover:bg-slate-100 ${pathname === '/help' ? 'bg-blue-50 text-blue-600' : 'text-slate-500'}`}
+            >
+              <CircleHelp className="h-5 w-5" />
+            </Link>
           </div>
         </header>
 
-        <main className="flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">{children}</main>
+        <main className="flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">
+          <PermissionsProvider user={user}>{children}</PermissionsProvider>
+        </main>
       </div>
     </div>
   );

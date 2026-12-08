@@ -4,12 +4,13 @@ import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowDownCircle, ArrowUpCircle, ChevronLeft, ChevronRight, Clock, HandCoins, Plus, Receipt, Trash2, Truck, Wallet } from 'lucide-react';
 import { addExpense, deleteExpense, handOverCash, setExpenseStatus } from '@/actions/expenses';
-import { setPurchaseStatus } from '@/actions/purchases';
+import { SupplierPayCell } from '@/components/SupplierPayment';
 import { PayStatusSelect } from '@/components/PayStatusSelect';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import type { CashMovement } from '@/lib/data';
 import { formatLKR, isoDate } from '@/lib/format';
 import { findCashCategory, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
+import { useCan } from '@/components/Permissions';
 
 type Tab = 'cash' | 'due' | 'supplier';
 
@@ -67,6 +68,7 @@ export function CashBookView({
   const [addOpen, setAddOpen] = useState(false);
   const [handOpen, setHandOpen] = useState(false);
   const { pending, run } = useAction();
+  const can = useCan();
   const today = isoDate();
   const onDay = (d: string | null) => d === date;
 
@@ -96,27 +98,7 @@ export function CashBookView({
           ...inOut(e.amount),
         });
     }
-    for (const p of purchases) {
-      const label = `${p.supplierName}${p.billNo ? ` — invoice #${p.billNo}` : ''}`;
-      if (p.paymentType === 'Cash' && onDay(p.billDate))
-        list.push({
-          key: `p${p.id}`,
-          date: p.billDate,
-          description: label,
-          category: 'Supplier Payment',
-          cashIn: 0,
-          cashOut: p.total,
-        });
-      if (p.paymentType !== 'Cash' && p.status === 'Done' && onDay(p.paidDate))
-        list.push({
-          key: `s${p.id}`,
-          date: p.paidDate!,
-          description: `${label} (${p.paymentType.toLowerCase()} settled)`,
-          category: 'Supplier Payment',
-          cashIn: 0,
-          cashOut: p.total,
-        });
-    }
+    // Supplier payments (cash only, on the day paid) come in with `movements`.
     list.push(...movements.filter((m) => m.date === date));
     return list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -133,13 +115,17 @@ export function CashBookView({
       entries.filter((e) => cashCategory(e.category).isExpense),
       'cashOut',
     ),
+    suppliers: sum(
+      entries.filter((e) => e.category === 'Supplier Payment'),
+      'cashOut',
+    ),
     deposits: sum(
       entries.filter((e) => e.category === 'Bank Deposit'),
       'cashOut',
     ),
     dueOpen: due.filter((e) => e.status !== 'Done').reduce((s, e) => s + e.amount, 0),
     dueOpenCount: due.filter((e) => e.status !== 'Done').length,
-    supplierOpen: supplierBills.filter((p) => p.status !== 'Done').reduce((s, p) => s + p.total, 0),
+    supplierOpen: supplierBills.filter((p) => p.status !== 'Done').reduce((s, p) => s + (p.total - p.paidAmount), 0),
     supplierOpenCount: supplierBills.filter((p) => p.status !== 'Done').length,
   };
 
@@ -183,7 +169,7 @@ export function CashBookView({
         {card(
           'Cash Out',
           formatLKR(totals.cashOut),
-          `Expenses ${formatLKR(totals.expenses)} • Bank ${formatLKR(totals.deposits)}`,
+          `Expenses ${formatLKR(totals.expenses)} • Suppliers ${formatLKR(totals.suppliers)} • Bank ${formatLKR(totals.deposits)}`,
           ArrowDownCircle,
           'bg-rose-50 text-rose-600',
           () => setTab('cash'),
@@ -250,17 +236,21 @@ export function CashBookView({
           </div>
         </div>
         <div className="flex flex-wrap gap-2 self-start lg:self-auto">
-          <button
-            onClick={() => setHandOpen(true)}
-            disabled={closing <= 0}
-            title={closing <= 0 ? 'No cash in hand to hand over' : 'Give all cash in hand to the owner'}
-            className={btn('secondary')}
-          >
-            <HandCoins className="h-4 w-4" /> Hand Over Cash
-          </button>
-          <button onClick={() => setAddOpen(true)} className={btn('primary')}>
-            <Plus className="h-4 w-4" /> Add Entry
-          </button>
+          {can('cashbook', 'add') && (
+            <button
+              onClick={() => setHandOpen(true)}
+              disabled={closing <= 0}
+              title={closing <= 0 ? 'No cash in hand to hand over' : 'Give all cash in hand to the owner'}
+              className={btn('secondary')}
+            >
+              <HandCoins className="h-4 w-4" /> Hand Over Cash
+            </button>
+          )}
+          {can('cashbook', 'add') && (
+            <button onClick={() => setAddOpen(true)} className={btn('primary')}>
+              <Plus className="h-4 w-4" /> Add Entry
+            </button>
+          )}
         </div>
       </div>
 
@@ -291,7 +281,7 @@ export function CashBookView({
                     <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-emerald-700">{o.cashIn ? formatLKR(o.cashIn) : ''}</td>
                     <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{o.cashOut ? formatLKR(o.cashOut) : ''}</td>
                     <td className="px-4 py-2.5 text-right">
-                      {o.expenseId && (
+                      {o.expenseId && can('cashbook', 'delete') && (
                         <button
                           title="Delete"
                           disabled={pending}
@@ -367,18 +357,24 @@ export function CashBookView({
                       </td>
                       <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(e.amount)}</td>
                       <td className="px-4 py-2.5">
-                        <PayStatusSelect value={e.status} disabled={pending} onChange={(s) => run(() => setExpenseStatus(e.id, s))} />
+                        <PayStatusSelect
+                          value={e.status}
+                          disabled={pending || !can('cashbook', 'edit')}
+                          onChange={(s) => run(() => setExpenseStatus(e.id, s))}
+                        />
                         {e.paidDate && <div className="mt-1 text-[11px] text-slate-400">Paid {e.paidDate}</div>}
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        <button
-                          title="Delete"
-                          disabled={pending}
-                          onClick={() => confirm(`Delete "${e.description}" (${formatLKR(e.amount)})?`) && run(() => deleteExpense(e.id))}
-                          className="text-rose-400 hover:text-rose-700"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {can('cashbook', 'delete') && (
+                          <button
+                            title="Delete"
+                            disabled={pending}
+                            onClick={() => confirm(`Delete "${e.description}" (${formatLKR(e.amount)})?`) && run(() => deleteExpense(e.id))}
+                            className="text-rose-400 hover:text-rose-700"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -424,10 +420,12 @@ export function CashBookView({
                           {overdue && ' (overdue)'}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(p.total)}</td>
+                      <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
+                        {formatLKR(p.total)}
+                        {p.paidAmount > 0 && p.paidAmount < p.total && <div className="text-[11px] font-normal text-emerald-700">Paid {formatLKR(p.paidAmount)}</div>}
+                      </td>
                       <td className="px-4 py-2.5">
-                        <PayStatusSelect value={p.status} disabled={pending} onChange={(s) => run(() => setPurchaseStatus(p.id, s))} />
-                        {p.paidDate && <div className="mt-1 text-[11px] text-slate-400">Paid {p.paidDate}</div>}
+                        <SupplierPayCell bill={p} />
                       </td>
                     </tr>
                   );

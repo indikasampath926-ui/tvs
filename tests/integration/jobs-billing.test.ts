@@ -1,0 +1,172 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { addLaborToJob, addPartToJob, createJobCard, deleteJobCard, removeJobItem, updateJobCard, updateJobStatus } from '@/actions/jobs';
+import { createInvoice, recordCreditPayment, updateJobInvoice } from '@/actions/billing';
+import { getCashOpening } from '@/lib/data';
+import { query } from '@/lib/db';
+import type { LineItem } from '@/lib/types';
+import { addPartFixture, addStaffFixture, fails, ok, one, resetDb, signInAs, stockOf, tomorrow, type TestUsers } from './helpers';
+
+let u: TestUsers;
+let partId: number;
+let staffId: number;
+
+beforeEach(async () => {
+  u = await resetDb();
+  signInAs(u.manager);
+  partId = await addPartFixture('Engine Oil 1L', 2500, 10);
+  staffId = await addStaffFixture('Saman Kumara');
+});
+
+/** Opens a job card that also registers a new walk-in customer and bike. */
+async function openJob() {
+  ok(
+    await createJobCard({
+      customerId: 0,
+      newCustomer: { name: 'Nuwan Jayasinghe', phone: '0712223344' },
+      bikeId: 0,
+      newBike: { plateNumber: 'wpbaa4821', makeModel: 'Bajaj Pulsar NS200' },
+      odometerIn: 20500,
+      serviceTypes: 'Full Service, Oil Change',
+      reportedIssues: 'Chain noise',
+    }),
+  );
+  return one<{ id: number; customerId: number; bikeId: number; num: string }>(
+    'SELECT id, customer_id AS customerId, bike_id AS bikeId, job_number AS num FROM job_cards ORDER BY id DESC LIMIT 1',
+  );
+}
+const invoice = () =>
+  one<{ id: number; num: string; subtotal: number; discount: number; total: number; paid: number; status: string; method: string }>(
+    `SELECT id, invoice_number AS num, subtotal, discount, total_amount AS total, paid_amount AS paid, status, payment_method AS method FROM invoices ORDER BY id DESC LIMIT 1`,
+  );
+const jobItems = (jobId: number) =>
+  query<LineItem & { id: number }>(
+    `SELECT id, item_type AS type, part_id AS partId, staff_id AS staffId, description AS name, quantity AS qty, unit_price AS unitPrice, discount
+     FROM job_card_items WHERE job_card_id = ? ORDER BY id`,
+    [jobId],
+  );
+
+describe('job cards', () => {
+  it('opens a job card with a new customer + bike and saves service types separately from notes', async () => {
+    const job = await openJob();
+    expect(job.num).toMatch(/^JOB-\d{4}-/);
+    const row = await one<{ types: string; notes: string; status: string }>(
+      'SELECT service_types AS types, reported_issues AS notes, status FROM job_cards WHERE id = ?',
+      [job.id],
+    );
+    expect(row).toEqual({ types: 'Full Service, Oil Change', notes: 'Chain noise', status: 'Pending' });
+    expect((await one<{ km: number }>('SELECT current_mileage AS km FROM bikes WHERE id = ?', [job.bikeId])).km).toBe(20500);
+  });
+
+  it('edits odometer / service types / notes and raises the bike mileage', async () => {
+    const job = await openJob();
+    ok(await updateJobCard(job.id, { odometerIn: 21000, serviceTypes: 'Brake Service', reportedIssues: 'Front brake soft' }));
+    expect(await one('SELECT odometer_in AS km, service_types AS types FROM job_cards WHERE id = ?', [job.id])).toEqual({ km: 21000, types: 'Brake Service' });
+    expect((await one<{ km: number }>('SELECT current_mileage AS km FROM bikes WHERE id = ?', [job.bikeId])).km).toBe(21000);
+  });
+
+  it('deletes a job card that has no invoice (with its items)', async () => {
+    const job = await openJob();
+    ok(await addPartToJob(job.id, partId, 1));
+    ok(await deleteJobCard(job.id));
+    expect(await query('SELECT id FROM job_cards')).toHaveLength(0);
+    expect(await query('SELECT id FROM job_card_items')).toHaveLength(0);
+  });
+
+  it('Mechanic may edit job cards but not delete them or bill', async () => {
+    const job = await openJob();
+    signInAs(u.mechanic);
+    ok(await updateJobStatus(job.id, 'In Progress'));
+    fails(await deleteJobCard(job.id), /"Delete" privilege/);
+    fails(await createInvoice({ jobCardId: job.id, customerId: job.customerId, bikeId: job.bikeId, discount: 0, payments: [] }), /privilege/);
+  });
+});
+
+describe('invoicing a job card', () => {
+  async function billedJob() {
+    const job = await openJob();
+    ok(await addPartToJob(job.id, partId, 2)); // 2 × 2,500
+    ok(await addLaborToJob(job.id, staffId, 1500));
+    ok(await createInvoice({ jobCardId: job.id, customerId: job.customerId, bikeId: job.bikeId, discount: 500, payments: [{ method: 'Cash', amount: 3000 }] }));
+    return job;
+  }
+
+  it('issues the invoice: totals, part payment → credit, stock deducted, job Completed, cash recorded', async () => {
+    const job = await billedJob();
+    expect(await invoice()).toMatchObject({ subtotal: 6500, discount: 500, total: 6000, paid: 3000, status: 'Partial Credit', method: 'Credit' });
+    expect(await stockOf(partId)).toBe(8);
+    expect((await one<{ status: string }>('SELECT status FROM job_cards WHERE id = ?', [job.id])).status).toBe('Completed');
+    expect(await getCashOpening(tomorrow())).toBe(3000);
+  });
+
+  it('cannot invoice the same job twice, or delete an invoiced job', async () => {
+    const job = await billedJob();
+    fails(await createInvoice({ jobCardId: job.id, customerId: job.customerId, bikeId: job.bikeId, discount: 0, payments: [] }), /already been invoiced/);
+    fails(await deleteJobCard(job.id), /invoiced/);
+  });
+
+  it('locks an invoiced + Completed job card', async () => {
+    const job = await billedJob();
+    fails(await addPartToJob(job.id, partId, 1), /invoiced and Completed/);
+  });
+
+  it('reopening (status back to In Progress) lets items be added and updates the SAME invoice and stock', async () => {
+    const job = await billedJob();
+    const before = await invoice();
+    ok(await updateJobStatus(job.id, 'In Progress'));
+
+    ok(await addPartToJob(job.id, partId, 1)); // +2,500
+    let inv = await invoice();
+    expect(inv.num).toBe(before.num);
+    expect(inv).toMatchObject({ subtotal: 9000, total: 8500, paid: 3000, status: 'Partial Credit' });
+    expect(await stockOf(partId)).toBe(7);
+
+    const added = (await jobItems(job.id)).at(-1)!;
+    ok(await removeJobItem(added.id));
+    inv = await invoice();
+    expect(inv.total).toBe(6000);
+    expect(await stockOf(partId)).toBe(8); // returned to stock
+    expect(await query('SELECT id FROM invoices')).toHaveLength(1);
+  });
+
+  it('refuses to bring the bill below what was already paid', async () => {
+    const job = await billedJob();
+    ok(await updateJobStatus(job.id, 'In Progress'));
+    const items = await jobItems(job.id);
+    ok(await removeJobItem(items[1].id)); // labour off: total 4,500 ≥ 3,000 paid
+    const part = (await jobItems(job.id))[0];
+    fails(await removeJobItem(part.id), /already paid/); // would be 0 < 3,000
+  });
+
+  it('Update Invoice re-issues with new items, discount and a payment for the balance', async () => {
+    const job = await billedJob();
+    const before = await invoice();
+    ok(await updateJobStatus(job.id, 'In Progress'));
+    const items = (await jobItems(job.id)).map(({ id: _id, ...i }) => i);
+    items.push({ type: 'labor', partId: null, staffId, name: 'Saman Kumara', qty: 1, unitPrice: 1000, discount: 0 });
+    // subtotal 7,500 − discount 0 = 7,500; already paid 3,000 → pay 4,500 by card
+    ok(await updateJobInvoice({ jobCardId: job.id, items, discount: 0, payments: [{ method: 'Card', amount: 4500 }], nextServiceKm: 23000 }));
+    const inv = await invoice();
+    expect(inv).toMatchObject({ num: before.num, subtotal: 7500, discount: 0, total: 7500, paid: 7500, status: 'Paid', method: 'Split' });
+    expect((await one<{ status: string }>('SELECT status FROM job_cards WHERE id = ?', [job.id])).status).toBe('Completed');
+    expect((await one<{ km: number }>('SELECT next_service_km AS km FROM invoices')).km).toBe(23000);
+    expect(await getCashOpening(tomorrow())).toBe(3000); // the card payment is not cash
+  });
+
+  it('Update Invoice is refused while the job is still Completed', async () => {
+    const job = await billedJob();
+    const items = (await jobItems(job.id)).map(({ id: _id, ...i }) => i);
+    fails(await updateJobInvoice({ jobCardId: job.id, items, discount: 0, payments: [] }), /Completed/);
+  });
+
+  it('records credit installments and refuses overpayment', async () => {
+    await billedJob();
+    const inv = await invoice();
+    fails(await recordCreditPayment(inv.id, { payments: [{ method: 'Cash', amount: 5000 }] }), /exceed/);
+    ok(await recordCreditPayment(inv.id, { payments: [{ method: 'Bank Transfer', amount: 1000 }] }));
+    expect(await invoice()).toMatchObject({ paid: 4000, status: 'Partial Credit' });
+    ok(await recordCreditPayment(inv.id, { payments: [{ method: 'Cash', amount: 2000 }] }));
+    expect(await invoice()).toMatchObject({ paid: 6000, status: 'Paid' });
+    expect(await getCashOpening(tomorrow())).toBe(5000); // 3,000 + 2,000 cash (bank not counted)
+    fails(await recordCreditPayment(inv.id, { payments: [{ method: 'Cash', amount: 1 }] }), /already fully paid/);
+  });
+});

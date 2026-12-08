@@ -1,5 +1,6 @@
 'use server';
 
+import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, id, num, runAction, text } from '@/lib/action-utils';
 import { IMPORT_COLUMNS, MAX_IMPORT_ROWS, checkRow, type ImportKey, type ImportRow } from '@/lib/inventory-import';
@@ -14,6 +15,7 @@ export interface ImportOptions {
 /** Bulk create/update parts by SKU from a CSV/Excel upload (all-or-nothing). */
 export async function importParts(rows: ImportRow[], opts: ImportOptions) {
   return runAction(async () => {
+    await requirePermission('inventory', 'add');
     if (!Array.isArray(rows) || rows.length === 0) throw new UserError('The file has no rows to import.');
     if (rows.length > MAX_IMPORT_ROWS) throw new UserError(`Import at most ${MAX_IMPORT_ROWS} rows at a time.`);
     const existingMode = opts?.existing === 'skip' ? 'skip' : 'update';
@@ -86,6 +88,7 @@ function cleanPart(p: PartInput) {
 
 export async function addPart(input: PartInput) {
   return runAction(async () => {
+    await requirePermission('inventory', 'add');
     const p = cleanPart(input);
     await execute(
       `INSERT INTO inventory_parts (sku, part_name, category, cost_price, selling_price, stock_qty, min_stock_alert, warranty)
@@ -99,6 +102,7 @@ export async function addPart(input: PartInput) {
 
 export async function updatePart(partId: number, input: PartInput) {
   return runAction(async () => {
+    await requirePermission('inventory', 'edit');
     const p = cleanPart(input);
     const res = await execute(
       `UPDATE inventory_parts SET sku = ?, part_name = ?, category = ?, cost_price = ?, selling_price = ?,
@@ -113,6 +117,7 @@ export async function updatePart(partId: number, input: PartInput) {
 
 export async function restockPart(partId: number, qty: number | string) {
   return runAction(async () => {
+    await requirePermission('inventory', 'edit');
     const quantity = num(qty, 'Quantity', { min: 1, max: 100000, int: true });
     const pid = id(partId, 'Part');
     const res = await execute('UPDATE inventory_parts SET stock_qty = stock_qty + ? WHERE id = ?', [quantity, pid]);
