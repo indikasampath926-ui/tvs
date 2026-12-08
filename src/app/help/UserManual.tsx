@@ -429,7 +429,8 @@ export function UserManual() {
                 Open Parts Sales. The <B>New Sale</B> form is already showing.
               </>,
               <>
-                Leave the customer as walk-in, or pick a <B>Registered Customer</B>. Credit is only allowed for a registered customer.
+                Start typing in <B>Customer Name</B>. Registered customers with that name or phone number appear below; pick one to link the sale (and allow
+                credit). If the customer is not listed, just type the name. Leave it empty for a walk-in. Credit is only allowed for a registered customer.
               </>,
               <>
                 Add the parts, any <B>Bill Discount (LKR)</B> and the payment, and choose the cashier.

@@ -7,7 +7,6 @@ import { createPartsSale } from '@/actions/billing';
 import { InvoicePrintModal, invoiceBalance } from '@/components/InvoicePrint';
 import { LineItemsEditor } from '@/components/LineItemsEditor';
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
-import { SearchSelect } from '@/components/SearchSelect';
 import { Badge, EmptyRow, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Customer, Invoice, LineItem, Part, PaymentLine } from '@/lib/types';
@@ -333,7 +332,6 @@ function NewSaleForm({
   const [credit, setCredit] = useState(0);
   const { pending, run } = useAction();
 
-  const customerOptions = useMemo(() => customers.map((c) => ({ value: c.id, label: c.name, hint: c.phone })), [customers]);
   const subtotal = calcItemsSubtotal(items);
   const net = Math.max(0, subtotal - discount);
   const paid = sumPayments(paymentLines);
@@ -398,32 +396,50 @@ function NewSaleForm({
         )}
 
         <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <div>
-            <label className={labelCls}>Registered Customer</label>
-            <SearchSelect
-              options={customerOptions}
-              value={customerId}
-              onChange={(v) => {
-                setCustomerId(v);
-                if (!v) setCredit(0);
-              }}
-              clearable
-              placeholder="Walk-in (optional — pick to allow credit)"
-              emptyText="No customer with that name or phone"
-            />
-          </div>
-          {!customerId && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className={labelCls}>Customer Name</label>
-                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Optional" className={inputCls} />
-              </div>
-              <div>
-                <label className={labelCls}>Phone</label>
-                <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} placeholder="Optional" className={inputCls} />
-              </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Customer Name</label>
+              <CustomerNameInput
+                customers={customers}
+                name={name}
+                customerId={customerId}
+                onType={(v) => {
+                  // Typing after picking a registered customer turns it back into a walk-in name.
+                  setName(v);
+                  if (customerId) {
+                    setCustomerId(0);
+                    setPhone('');
+                    setCredit(0);
+                  }
+                }}
+                onPick={(c) => {
+                  setCustomerId(c.id);
+                  setName(c.name);
+                  setPhone(c.phone);
+                }}
+              />
             </div>
-          )}
+            <div>
+              <label className={labelCls}>Phone</label>
+              <input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                readOnly={!!customerId}
+                maxLength={20}
+                placeholder="Optional"
+                className={`${inputCls} ${customerId ? 'bg-slate-100 text-slate-600' : ''}`}
+              />
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            {customerId ? (
+              <span className="font-medium text-emerald-700">✓ Registered customer — credit is allowed.</span>
+            ) : name.trim() ? (
+              'Not a registered customer — sold as a walk-in (paid in full).'
+            ) : (
+              'Type a name to find a registered customer, or leave empty for a walk-in.'
+            )}
+          </p>
         </div>
 
         <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems partsOnly />
@@ -465,5 +481,94 @@ function NewSaleForm({
         </div>
       </div>
     </form>
+  );
+}
+
+/** One name box: typing lists matching registered customers (by name, phone or code); anything else is kept as a walk-in name. */
+function CustomerNameInput({
+  customers,
+  name,
+  customerId,
+  onType,
+  onPick,
+}: {
+  customers: Customer[];
+  name: string;
+  customerId: number;
+  onType: (v: string) => void;
+  onPick: (c: Customer) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const matches = useMemo(() => {
+    const s = name.trim().toLowerCase();
+    if (!s || customerId) return [];
+    const digits = s.replace(/\D/g, '');
+    return customers
+      .filter(
+        (c) => c.name.toLowerCase().includes(s) || c.code.toLowerCase().includes(s) || (digits.length >= 3 && c.phone.replace(/\D/g, '').includes(digits)),
+      )
+      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(s)) - Number(!b.name.toLowerCase().startsWith(s)) || a.name.localeCompare(b.name))
+      .slice(0, 8);
+  }, [customers, name, customerId]);
+  const show = open && matches.length > 0;
+  const pick = (c: Customer) => {
+    onPick(c);
+    setOpen(false);
+  };
+
+  return (
+    <div className="relative">
+      <input
+        value={name}
+        onChange={(e) => {
+          onType(e.target.value);
+          setOpen(true);
+          setActive(0);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (!show) return;
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActive((a) => Math.min(a + 1, matches.length - 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive((a) => Math.max(a - 1, 0));
+          } else if (e.key === 'Enter') {
+            e.preventDefault(); // pick the customer instead of submitting the sale
+            pick(matches[active]);
+          } else if (e.key === 'Escape') setOpen(false);
+        }}
+        maxLength={120}
+        autoComplete="off"
+        placeholder="Type a name — walk-in if left empty"
+        className={`${inputCls} ${customerId ? 'border-emerald-300 bg-emerald-50/40' : ''}`}
+      />
+      {show && (
+        <ul className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+          <li className="px-3 pt-1 pb-1.5 text-[10px] font-semibold tracking-wide text-slate-400 uppercase">Registered customers</li>
+          {matches.map((c, i) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                // mousedown (before the input's blur) so the click is not lost
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pick(c);
+                }}
+                onMouseEnter={() => setActive(i)}
+                className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm ${i === active ? 'bg-blue-50' : ''}`}
+              >
+                <span className="truncate font-medium text-slate-900">{c.name}</span>
+                <span className="shrink-0 text-xs text-slate-500">{c.phone}</span>
+              </button>
+            </li>
+          ))}
+          <li className="border-t border-slate-100 px-3 pt-1.5 pb-1 text-[11px] text-slate-500">Not listed? Keep typing — sold as a walk-in.</li>
+        </ul>
+      )}
+    </div>
   );
 }
