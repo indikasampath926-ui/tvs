@@ -74,7 +74,12 @@ export function PaymentLines({
             />
           </div>
           {remaining > 0 && (
-            <button type="button" onClick={() => fillRest(i)} className="shrink-0 text-xs font-medium text-blue-600 hover:underline" title="Add the remaining amount to this line">
+            <button
+              type="button"
+              onClick={() => fillRest(i)}
+              className="shrink-0 text-xs font-medium text-blue-600 hover:underline"
+              title="Add the remaining amount to this line"
+            >
               + rest
             </button>
           )}
@@ -151,7 +156,7 @@ export function PaymentGrid({
 
   const row = (key: string, label: React.ReactNode, amount: number, set: (v: number) => void, credit = false) => (
     <div key={key} className="flex items-center gap-2">
-      <span className={`w-40 shrink-0 text-sm font-medium ${credit ? 'text-amber-800' : 'text-slate-700'}`}>{label}</span>
+      <span className={`w-28 shrink-0 text-sm sm:w-40 font-medium ${credit ? 'text-amber-800' : 'text-slate-700'}`}>{label}</span>
       <div className="relative min-w-0 flex-1">
         <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400">Rs.</span>
         <input
