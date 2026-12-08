@@ -433,7 +433,12 @@ export function UserManual() {
                 credit). If the customer is not listed, just type the name. Leave it empty for a walk-in. Credit is only allowed for a registered customer.
               </>,
               <>
-                Add the parts, any <B>Bill Discount (LKR)</B> and the payment, and choose the cashier.
+                Add parts by tapping them in the product grid on the right (pick a <B>Category</B> to narrow it down), or type a name or SKU in the search box
+                and press Enter (a barcode scanner works the same way). Tapping a part again adds one more; use <B>−</B> and <B>+</B> to change the quantity and
+                the red <B>×</B> to remove a line. A part cannot be sold beyond its stock.
+              </>,
+              <>
+                Enter any <B>Bill Discount (LKR)</B> and the payment, and check the <B>Cashier Name</B> at the top.
               </>,
               <>
                 Press <B>Complete Sale</B>. The receipt opens for printing and the form clears for the next customer.
