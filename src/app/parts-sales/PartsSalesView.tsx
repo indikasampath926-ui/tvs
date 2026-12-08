@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImageIcon, LayoutGrid, ListChecks, Minus, PackageOpen, Plus, Printer, ScanSearch, Search, ShoppingCart, TrendingUp, User, X } from 'lucide-react';
 import { createPartsSale } from '@/actions/billing';
 import { InvoicePrintModal, invoiceBalance } from '@/components/InvoicePrint';
@@ -348,6 +348,9 @@ function NewSaleForm({
   const [paymentLines, setPaymentLines] = useState<PaymentLine[]>([]);
   const [credit, setCredit] = useState(0);
   const [search, setSearch] = useState('');
+  // The product search box keeps the cursor: on opening, and again after a product tile is tapped, so the next scan or search goes straight in.
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => searchRef.current?.focus(), []);
   const [category, setCategory] = useState('');
   const { pending, run } = useAction();
 
@@ -453,6 +456,7 @@ function NewSaleForm({
                 }
               }}
               autoComplete="off"
+              ref={searchRef}
               placeholder="Product name / SKU / scan bar code"
               className={`${inputCls} pl-9`}
             />
@@ -634,7 +638,10 @@ function NewSaleForm({
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => addPart(p)}
+                    onClick={() => {
+                      addPart(p);
+                      searchRef.current?.focus();
+                    }}
                     disabled={out}
                     title={out ? (p.stock <= 0 ? 'Out of stock' : 'All stock already in the cart') : `Add ${p.name} — ${formatLKR(p.sellingPrice)}`}
                     className={`relative flex flex-col items-center rounded-xl border bg-white px-2 py-2 text-center shadow-xs transition ${
