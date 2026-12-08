@@ -11,22 +11,54 @@ import type { Bike, Customer, Invoice, Part, PaymentLine } from '@/lib/types';
 
 type Props = { invoices: Invoice[]; customers: Customer[]; bikes: Bike[]; parts: Part[]; initialTab: 'all' | 'credit' };
 
+/** Where a bill came from: a job card, a counter parts sale, or any other invoice (POS). */
+type BillKind = 'job' | 'parts' | 'other';
+const kindOf = (i: Invoice): BillKind => (i.jobCardId ? 'job' : i.isPartsSale ? 'parts' : 'other');
+const KINDS: { key: 'all' | BillKind; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'job', label: 'Job Cards' },
+  { key: 'parts', label: 'Parts Sales' },
+  { key: 'other', label: 'Other bills' },
+];
+const KIND_BADGE: Record<BillKind, { label: string; cls: string }> = {
+  job: { label: 'Job Card', cls: 'border-blue-200 bg-blue-50 text-blue-700' },
+  parts: { label: 'Parts Sale', cls: 'border-violet-200 bg-violet-50 text-violet-700' },
+  other: { label: 'Other', cls: 'border-slate-200 bg-slate-50 text-slate-600' },
+};
+type DueFilter = 'any' | 'overdue' | 'week' | 'notdue';
 
 export function BillingView({ invoices, customers, bikes, parts, initialTab }: Props) {
   const [q, setQ] = useState('');
+  const [kind, setKind] = useState<'all' | BillKind>('all');
+  const [due, setDue] = useState<DueFilter>('any');
   const [receipt, setReceipt] = useState<Invoice | null>(null);
   const [payFor, setPayFor] = useState<Invoice | null>(null);
 
-  const credit = invoices.filter((i) => balanceOf(i) > 0);
-  const totals = {
-    outstanding: credit.reduce((s, i) => s + balanceOf(i), 0),
-  };
-
   // The ledger lists credit bills only (invoices with an unpaid balance).
+  const credit = useMemo(() => invoices.filter((i) => balanceOf(i) > 0), [invoices]);
+  const counts = useMemo(() => {
+    const c = { all: credit.length, job: 0, parts: 0, other: 0 };
+    for (const i of credit) c[kindOf(i)]++;
+    return c;
+  }, [credit]);
+
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return s ? credit.filter((i) => [i.invoiceNumber, i.customerName, i.plateNumber, i.customerPhone].some((v) => v.toLowerCase().includes(s))) : credit;
-  }, [q, credit]);
+    const today = isoDate();
+    const inWeek = isoDate(7);
+    return credit.filter((i) => {
+      if (kind !== 'all' && kindOf(i) !== kind) return false;
+      if (due === 'overdue' && !(i.dueDate < today)) return false;
+      if (due === 'week' && !(i.dueDate >= today && i.dueDate <= inWeek)) return false;
+      if (due === 'notdue' && !(i.dueDate >= today)) return false;
+      if (s && ![i.invoiceNumber, i.customerName, i.plateNumber, i.customerPhone, i.jobNumber ?? ''].some((v) => (v ?? '').toLowerCase().includes(s)))
+        return false;
+      return true;
+    });
+  }, [q, kind, due, credit]);
+  const filtered = kind !== 'all' || due !== 'any' || q.trim() !== '';
+  // The card follows the filters, so it shows e.g. what parts-sale customers still owe.
+  const totals = { outstanding: shown.reduce((s, i) => s + balanceOf(i), 0) };
 
   return (
     <>
@@ -41,7 +73,8 @@ export function BillingView({ invoices, customers, bikes, parts, initialTab }: P
           </div>
           <p className="mt-2 truncate text-xl font-bold text-amber-700 sm:text-2xl">{formatLKR(totals.outstanding)}</p>
           <p className="mt-1 text-xs text-slate-500">
-            Across {credit.length} credit invoice{credit.length === 1 ? '' : 's'}
+            Across {shown.length} credit invoice{shown.length === 1 ? '' : 's'}
+            {filtered && ' (filtered)'}
           </p>
         </div>
       </div>
@@ -50,8 +83,46 @@ export function BillingView({ invoices, customers, bikes, parts, initialTab }: P
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Invoice #, customer, plate…" className={`${inputCls} w-56 py-1.5 pl-8 text-xs`} />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Invoice #, customer, plate, job…"
+              className={`${inputCls} w-56 py-1.5 pl-8 text-xs`}
+            />
           </div>
+          <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1" role="tablist" aria-label="Bill type">
+            {KINDS.map((k) => (
+              <button
+                key={k.key}
+                type="button"
+                role="tab"
+                aria-selected={kind === k.key}
+                onClick={() => setKind(k.key)}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${kind === k.key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+              >
+                {k.label} <span className="text-slate-400">({counts[k.key]})</span>
+              </button>
+            ))}
+          </div>
+          <select value={due} onChange={(e) => setDue(e.target.value as DueFilter)} className={`${inputCls} w-auto py-1.5 text-xs`} aria-label="Due date">
+            <option value="any">Any due date</option>
+            <option value="overdue">Overdue</option>
+            <option value="week">Due in next 7 days</option>
+            <option value="notdue">Not yet due</option>
+          </select>
+          {filtered && (
+            <button
+              type="button"
+              onClick={() => {
+                setQ('');
+                setKind('all');
+                setDue('any');
+              }}
+              className="text-xs font-medium text-blue-600 hover:underline"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       </div>
 
@@ -71,7 +142,7 @@ export function BillingView({ invoices, customers, bikes, parts, initialTab }: P
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {shown.length === 0 && <EmptyRow colSpan={8}>{q.trim() ? 'No credit bills match your search.' : 'No outstanding credit bills. 🎉'}</EmptyRow>}
+              {shown.length === 0 && <EmptyRow colSpan={8}>{filtered ? 'No credit bills match these filters.' : 'No outstanding credit bills. 🎉'}</EmptyRow>}
               {shown.map((inv) => {
                 const bal = balanceOf(inv);
                 const overdue = bal > 0 && inv.dueDate < isoDate();
@@ -79,6 +150,7 @@ export function BillingView({ invoices, customers, bikes, parts, initialTab }: P
                   <tr key={inv.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3.5 font-semibold whitespace-nowrap text-slate-900">
                       {inv.invoiceNumber}
+                      <Badge cls={`ml-2 align-middle ${KIND_BADGE[kindOf(inv)].cls}`}>{KIND_BADGE[kindOf(inv)].label}</Badge>
                       <span className="block text-[11px] font-normal text-slate-400">
                         {describePaymentMethods(inv)}
                         {inv.jobNumber && ` • ${inv.jobNumber}`}
@@ -123,7 +195,6 @@ export function BillingView({ invoices, customers, bikes, parts, initialTab }: P
         </div>
       </div>
 
-
       <Modal open={!!payFor} onClose={() => setPayFor(null)} title={`Record Credit Payment — ${payFor?.invoiceNumber ?? ''}`} size="max-w-md">
         {payFor && <PaymentForm invoice={payFor} onClose={() => setPayFor(null)} />}
       </Modal>
@@ -154,7 +225,13 @@ function PaymentForm({ invoice, onClose }: { invoice: Invoice; onClose: () => vo
         <label className={labelCls}>Payment</label>
         <PaymentGrid due={balance} lines={lines} onChange={setLines} />
       </div>
-      <ModalFooter onCancel={onClose} submitLabel={`Save Payment${paid > 0 ? ` (${formatLKR(paid)})` : ''}`} pending={pending} disabled={paid <= 0 || paid > balance} variant="success" />
+      <ModalFooter
+        onCancel={onClose}
+        submitLabel={`Save Payment${paid > 0 ? ` (${formatLKR(paid)})` : ''}`}
+        pending={pending}
+        disabled={paid <= 0 || paid > balance}
+        variant="success"
+      />
     </form>
   );
 }
