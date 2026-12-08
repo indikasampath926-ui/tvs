@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { createPartsSale } from '@/actions/billing';
 import { InvoicePrintModal, invoiceBalance } from '@/components/InvoicePrint';
-import { downloadSoldPartsPdf, type PartRow } from './soldPartsPdf';
+import { downloadSalesPdf, downloadSoldPartsPdf, type PartRow } from './soldPartsPdf';
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
 import { Badge, EmptyRow, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
@@ -152,11 +152,26 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
       ]
         .filter(Boolean)
         .join('   |   ');
-      await downloadSoldPartsPdf(partRows, {
+      const opts = {
         period: !start ? 'All dates' : start === end ? start : `${start} to ${end}`,
         filters: note,
         fileDate: !start ? today : start === end ? start : `${start}_to_${end}`,
-      });
+      };
+      if (view === 'parts') await downloadSoldPartsPdf(partRows, opts);
+      else
+        await downloadSalesPdf(
+          shown.map((s) => ({
+            invoiceNumber: s.invoiceNumber,
+            date: s.date,
+            cashier: s.cashierName ?? '',
+            customer: s.customerPhone ? `${s.customerName} (${s.customerPhone})` : s.customerName,
+            parts: s.items.map((it) => `${it.qty} x ${it.name}`),
+            total: s.totalAmount,
+            balance: invoiceBalance(s),
+            status: s.status,
+          })),
+          opts,
+        );
     } finally {
       setPdfBusy(false);
     }
@@ -260,6 +275,15 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
                   <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={filterCls} title="To" />
                 </>
               )}
+              <select
+                value={view}
+                onChange={(e) => setView(e.target.value as typeof view)}
+                className={`${filterCls} font-medium ${view === 'parts' ? 'border-blue-400 text-blue-700' : ''}`}
+                title="Show"
+              >
+                <option value="sales">By sale</option>
+                <option value="parts">By part (qty)</option>
+              </select>
               <select value={partF} onChange={(e) => setPartF(e.target.value)} className={`${filterCls} max-w-56`} title="Part">
                 <option value="">All parts</option>
                 {partOptions.map((p) => (
@@ -286,30 +310,9 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
                   Clear filters
                 </button>
               )}
-              <div className="flex items-center gap-2 sm:ml-auto">
-                <div className="flex rounded-lg border border-slate-300 bg-white p-0.5 text-xs font-medium">
-                  {(
-                    [
-                      ['sales', 'By sale'],
-                      ['parts', 'By part'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setView(key)}
-                      className={`rounded-md px-3 py-1 ${view === key ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {view === 'parts' && (
-                  <button type="button" onClick={downloadPdf} disabled={pdfBusy} className={btn('primary', 'sm')}>
-                    <FileDown className="h-3.5 w-3.5" /> {pdfBusy ? 'Preparing…' : 'Download PDF'}
-                  </button>
-                )}
-              </div>
+              <button type="button" onClick={downloadPdf} disabled={pdfBusy} className={`${btn('primary', 'sm')} sm:ml-auto`}>
+                <FileDown className="h-3.5 w-3.5" /> {pdfBusy ? 'Preparing…' : 'Download PDF'}
+              </button>
             </div>
             <p className="text-xs text-slate-500">
               <B>{shown.length}</B> {shown.length === 1 ? 'sale' : 'sales'} · <B>{shownTotals.units}</B> {partF ? `× ${partF}` : 'parts'} · total{' '}
