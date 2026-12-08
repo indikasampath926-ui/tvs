@@ -20,9 +20,10 @@ import {
 } from 'lucide-react';
 import { createPartsSale } from '@/actions/billing';
 import { InvoicePrintModal, invoiceBalance } from '@/components/InvoicePrint';
+import { PartForm } from '@/app/inventory/InventoryView';
 import { downloadSalesPdf, downloadSoldPartsPdf, type PartRow } from './soldPartsPdf';
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
-import { Badge, EmptyRow, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
+import { Badge, EmptyRow, Modal, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Customer, Invoice, LineItem, Part, PaymentLine } from '@/lib/types';
 
@@ -476,6 +477,11 @@ function NewSaleForm({
   const [search, setSearch] = useState('');
   // The product search box keeps the cursor: on opening, and again after a product tile is tapped, so the next scan or search goes straight in.
   const searchRef = useRef<HTMLInputElement>(null);
+  const [addPartOpen, setAddPartOpen] = useState(false);
+  const closeAddPart = () => {
+    setAddPartOpen(false);
+    searchRef.current?.focus();
+  };
   useEffect(() => searchRef.current?.focus(), []);
   const [category, setCategory] = useState('');
   const { pending, run } = useAction();
@@ -516,317 +522,323 @@ function NewSaleForm({
   const setLine = (idx: number, patch: Partial<LineItem>) => setItems(items.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        run(
-          () =>
-            createPartsSale({
-              customerId: customerId || undefined,
-              name,
-              phone,
-              items,
-              cashierName: cashier,
-              discount,
-              payments: paymentLines.filter((p) => p.amount > 0),
-            }),
-          onSaved,
-        );
-      }}
-      // On wide screens the whole sale fits one screen: only the cart and the product grid scroll, inside their own boxes.
-      className="grid grid-cols-1 gap-4 xl:h-[calc(100vh-11.5rem)] xl:min-h-[560px] xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
-    >
-      {/* ------------------------------------------------ cart */}
-      <div className={`${cardCls} flex min-h-0 flex-col`}>
-        {/* Row 1: customer, phone, cashier. Row 2: product search + shortcut to add a new part. */}
-        <div className="grid grid-cols-1 gap-2 border-b border-slate-200 p-3 md:grid-cols-[minmax(0,1fr)_11rem_auto]">
-          <div className="flex items-stretch">
-            <span className="flex items-center rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 px-2.5 text-slate-500" title="Customer">
-              <User className="h-4 w-4" />
-            </span>
-            <div className="min-w-0 flex-1 [&_input]:rounded-l-none">
-              <CustomerNameInput
-                customers={customers}
-                name={name}
-                customerId={customerId}
-                onType={(v) => {
-                  // Typing after picking a registered customer turns it back into a walk-in name.
-                  setName(v);
-                  if (customerId) {
-                    setCustomerId(0);
-                    setPhone('');
-                    setCredit(0);
-                  }
-                }}
-                onPick={(c) => {
-                  setCustomerId(c.id);
-                  setName(c.name);
-                  setPhone(c.phone);
-                }}
-              />
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(
+            () =>
+              createPartsSale({
+                customerId: customerId || undefined,
+                name,
+                phone,
+                items,
+                cashierName: cashier,
+                discount,
+                payments: paymentLines.filter((p) => p.amount > 0),
+              }),
+            onSaved,
+          );
+        }}
+        // On wide screens the whole sale fits one screen: only the cart and the product grid scroll, inside their own boxes.
+        className="grid grid-cols-1 gap-4 xl:h-[calc(100vh-11.5rem)] xl:min-h-[560px] xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
+      >
+        {/* ------------------------------------------------ cart */}
+        <div className={`${cardCls} flex min-h-0 flex-col`}>
+          {/* Row 1: customer, phone, cashier. Row 2: product search + shortcut to add a new part. */}
+          <div className="grid grid-cols-1 gap-2 border-b border-slate-200 p-3 md:grid-cols-[minmax(0,1fr)_11rem_auto]">
+            <div className="flex items-stretch">
+              <span className="flex items-center rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 px-2.5 text-slate-500" title="Customer">
+                <User className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1 [&_input]:rounded-l-none">
+                <CustomerNameInput
+                  customers={customers}
+                  name={name}
+                  customerId={customerId}
+                  onType={(v) => {
+                    // Typing after picking a registered customer turns it back into a walk-in name.
+                    setName(v);
+                    if (customerId) {
+                      setCustomerId(0);
+                      setPhone('');
+                      setCredit(0);
+                    }
+                  }}
+                  onPick={(c) => {
+                    setCustomerId(c.id);
+                    setName(c.name);
+                    setPhone(c.phone);
+                  }}
+                />
+              </div>
             </div>
+            <input
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              readOnly={!!customerId}
+              maxLength={20}
+              inputMode="tel"
+              placeholder="Phone (optional)"
+              title={customerId ? 'Registered customer — credit allowed' : 'Walk-in customer (paid in full)'}
+              className={`${inputCls} ${customerId ? 'border-emerald-300 bg-emerald-50/40 text-slate-600' : ''}`}
+            />
+            <select
+              value={cashier}
+              onChange={(e) => {
+                setCashier(e.target.value);
+                localStorage.setItem('partsSaleCashier', e.target.value);
+              }}
+              title="Cashier Name"
+              className={`${inputCls} md:w-40`}
+            >
+              <option value="">Select cashier</option>
+              {cashiers.map((c) => (
+                <option key={c} value={c}>
+                  Cashier: {c}
+                </option>
+              ))}
+            </select>
+            <div className="flex flex-col gap-2 sm:flex-row md:col-span-3">
+              <div className="relative min-w-0 flex-1">
+                <ScanSearch className="absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Enter (or a barcode scanner) adds the exact SKU match, or the only product found.
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    const s = search.trim().toLowerCase();
+                    const hit = parts.find((p) => p.sku.toLowerCase() === s) ?? (products.length === 1 ? products[0] : undefined);
+                    if (hit) {
+                      addPart(hit);
+                      setSearch('');
+                    }
+                  }}
+                  autoComplete="off"
+                  ref={searchRef}
+                  placeholder="Product name / SKU / scan bar code"
+                  className={`${inputCls} pl-9`}
+                />
+              </div>
+              {/* Opens the Add New Spare Part form here (the cart is kept); the new part appears in the tiles after saving. */}
+              <button type="button" onClick={() => setAddPartOpen(true)} className={`${btn('secondary')} justify-center whitespace-nowrap`}>
+                <Plus className="h-4 w-4" /> Add New Part / Oil
+              </button>
+            </div>
+            {(customerId > 0 || cashiers.length === 0) && (
+              <div className="flex flex-wrap items-center gap-x-3 text-[11px] md:col-span-3">
+                {customerId > 0 && <span className="font-medium text-emerald-700">✓ Registered customer — credit allowed</span>}
+                {cashiers.length === 0 && (
+                  <span className="text-slate-500">
+                    No cashiers yet —{' '}
+                    <Link href="/settings/users" className="text-blue-600 hover:underline">
+                      add one in Settings
+                    </Link>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
-          <input
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            readOnly={!!customerId}
-            maxLength={20}
-            inputMode="tel"
-            placeholder="Phone (optional)"
-            title={customerId ? 'Registered customer — credit allowed' : 'Walk-in customer (paid in full)'}
-            className={`${inputCls} ${customerId ? 'border-emerald-300 bg-emerald-50/40 text-slate-600' : ''}`}
-          />
-          <select
-            value={cashier}
-            onChange={(e) => {
-              setCashier(e.target.value);
-              localStorage.setItem('partsSaleCashier', e.target.value);
-            }}
-            title="Cashier Name"
-            className={`${inputCls} md:w-40`}
-          >
-            <option value="">Select cashier</option>
-            {cashiers.map((c) => (
-              <option key={c} value={c}>
-                Cashier: {c}
-              </option>
-            ))}
-          </select>
-          <div className="flex flex-col gap-2 sm:flex-row md:col-span-3">
-            <div className="relative min-w-0 flex-1">
-              <ScanSearch className="absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  // Enter (or a barcode scanner) adds the exact SKU match, or the only product found.
-                  if (e.key !== 'Enter') return;
-                  e.preventDefault();
-                  const s = search.trim().toLowerCase();
-                  const hit = parts.find((p) => p.sku.toLowerCase() === s) ?? (products.length === 1 ? products[0] : undefined);
-                  if (hit) {
-                    addPart(hit);
-                    setSearch('');
-                  }
-                }}
-                autoComplete="off"
-                ref={searchRef}
-                placeholder="Product name / SKU / scan bar code"
-                className={`${inputCls} pl-9`}
-              />
-            </div>
-            {/* Opens Spare Parts with the Add New Spare Part form; comes back here after saving or cancelling. */}
-            <Link href="/inventory?new=1&back=/parts-sales" className={`${btn('secondary')} justify-center whitespace-nowrap`}>
-              <Plus className="h-4 w-4" /> Add New Part / Oil
-            </Link>
-          </div>
-          {(customerId > 0 || cashiers.length === 0) && (
-            <div className="flex flex-wrap items-center gap-x-3 text-[11px] md:col-span-3">
-              {customerId > 0 && <span className="font-medium text-emerald-700">✓ Registered customer — credit allowed</span>}
-              {cashiers.length === 0 && (
-                <span className="text-slate-500">
-                  No cashiers yet —{' '}
-                  <Link href="/settings/users" className="text-blue-600 hover:underline">
-                    add one in Settings
-                  </Link>
-                </span>
-              )}
-            </div>
-          )}
-        </div>
 
-        {/* Cart: scrolls on its own. Columns from tablet width up; on phones each line stacks (name on top, qty / price / subtotal below). */}
-        <div className="max-h-[55vh] min-h-[160px] flex-1 overflow-y-auto xl:max-h-none">
-          <div className="sticky top-0 z-10 hidden grid-cols-[minmax(0,1fr)_7rem_6.5rem_6.5rem_2rem] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid">
-            <span>Item</span>
-            <span>Qty</span>
-            <span className="text-right">Unit Price</span>
-            <span className="text-right">Subtotal</span>
-            <span />
-          </div>
-          {items.length === 0 && <p className="px-3 py-10 text-center text-xs text-slate-400">No parts yet — search above or tap a product.</p>}
-          <div className="divide-y divide-slate-100">
-            {items.map((it, idx) => {
-              const p = it.partId ? partById.get(it.partId) : undefined;
-              const stock = p?.stock ?? 0;
-              const over = it.qty > stock;
-              return (
-                <div
-                  key={`${it.partId}-${idx}`}
-                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-3 py-2 text-sm odd:bg-slate-50/50 sm:grid-cols-[minmax(0,1fr)_7rem_6.5rem_6.5rem_2rem] sm:py-1.5"
-                >
-                  <div className="min-w-0">
-                    <div className="leading-tight font-medium text-blue-700">{it.name}</div>
-                    <div className="text-[11px] text-slate-500">
-                      {p && <span className="text-blue-500">{p.sku}</span>} · {stock} in stock
-                    </div>
-                  </div>
-                  {/* Remove: top-right on phones, last column from tablet up */}
-                  <button
-                    type="button"
-                    onClick={() => setItems(items.filter((_, i) => i !== idx))}
-                    className="justify-self-end rounded p-1.5 text-rose-500 hover:bg-rose-50 sm:order-last"
-                    aria-label={`Remove ${it.name}`}
+          {/* Cart: scrolls on its own. Columns from tablet width up; on phones each line stacks (name on top, qty / price / subtotal below). */}
+          <div className="max-h-[55vh] min-h-[160px] flex-1 overflow-y-auto xl:max-h-none">
+            <div className="sticky top-0 z-10 hidden grid-cols-[minmax(0,1fr)_7rem_6.5rem_6.5rem_2rem] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid">
+              <span>Item</span>
+              <span>Qty</span>
+              <span className="text-right">Unit Price</span>
+              <span className="text-right">Subtotal</span>
+              <span />
+            </div>
+            {items.length === 0 && <p className="px-3 py-10 text-center text-xs text-slate-400">No parts yet — search above or tap a product.</p>}
+            <div className="divide-y divide-slate-100">
+              {items.map((it, idx) => {
+                const p = it.partId ? partById.get(it.partId) : undefined;
+                const stock = p?.stock ?? 0;
+                const over = it.qty > stock;
+                return (
+                  <div
+                    key={`${it.partId}-${idx}`}
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-3 py-2 text-sm odd:bg-slate-50/50 sm:grid-cols-[minmax(0,1fr)_7rem_6.5rem_6.5rem_2rem] sm:py-1.5"
                   >
-                    <X className="h-4 w-4" strokeWidth={3} />
-                  </button>
-                  <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
-                    <div>
-                      <div className="flex w-28 items-stretch">
-                        <button
-                          type="button"
-                          onClick={() => setLine(idx, { qty: Math.max(1, it.qty - 1) })}
-                          disabled={it.qty <= 1}
-                          className="rounded-l-lg border border-slate-300 px-2 text-rose-600 hover:bg-rose-50 disabled:opacity-40 sm:px-1.5"
-                          aria-label="One less"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
+                    <div className="min-w-0">
+                      <div className="leading-tight font-medium text-blue-700">{it.name}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {p && <span className="text-blue-500">{p.sku}</span>} · {stock} in stock
+                      </div>
+                    </div>
+                    {/* Remove: top-right on phones, last column from tablet up */}
+                    <button
+                      type="button"
+                      onClick={() => setItems(items.filter((_, i) => i !== idx))}
+                      className="justify-self-end rounded p-1.5 text-rose-500 hover:bg-rose-50 sm:order-last"
+                      aria-label={`Remove ${it.name}`}
+                    >
+                      <X className="h-4 w-4" strokeWidth={3} />
+                    </button>
+                    <div className="col-span-2 flex items-center justify-between gap-2 sm:contents">
+                      <div>
+                        <div className="flex w-28 items-stretch">
+                          <button
+                            type="button"
+                            onClick={() => setLine(idx, { qty: Math.max(1, it.qty - 1) })}
+                            disabled={it.qty <= 1}
+                            className="rounded-l-lg border border-slate-300 px-2 text-rose-600 hover:bg-rose-50 disabled:opacity-40 sm:px-1.5"
+                            aria-label="One less"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            step={1}
+                            value={it.qty}
+                            onChange={(e) => setLine(idx, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })}
+                            className={`w-full border-y px-1 py-1 text-center text-sm focus:outline-none sm:py-0.5 ${over ? 'border-rose-400 text-rose-600' : 'border-slate-300'}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setLine(idx, { qty: it.qty + 1 })}
+                            disabled={it.qty >= stock}
+                            className="rounded-r-lg border border-slate-300 px-2 text-emerald-600 hover:bg-emerald-50 disabled:opacity-40 sm:px-1.5"
+                            aria-label="One more"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        {over && <p className="mt-0.5 text-[10px] font-semibold text-rose-600">Only {stock} available</p>}
+                      </div>
+                      <div className="flex items-center gap-1 sm:justify-end">
+                        <span className="text-[11px] text-slate-400 sm:hidden">@</span>
                         <input
                           type="number"
-                          inputMode="numeric"
-                          min={1}
-                          step={1}
-                          value={it.qty}
-                          onChange={(e) => setLine(idx, { qty: Math.max(1, Math.floor(Number(e.target.value) || 1)) })}
-                          className={`w-full border-y px-1 py-1 text-center text-sm focus:outline-none sm:py-0.5 ${over ? 'border-rose-400 text-rose-600' : 'border-slate-300'}`}
+                          inputMode="decimal"
+                          min={0}
+                          step="0.01"
+                          value={it.unitPrice}
+                          onChange={(e) => setLine(idx, { unitPrice: Math.max(0, Number(e.target.value) || 0) })}
+                          aria-label="Unit price"
+                          className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-right text-sm focus:border-blue-500 focus:outline-none sm:py-0.5"
                         />
-                        <button
-                          type="button"
-                          onClick={() => setLine(idx, { qty: it.qty + 1 })}
-                          disabled={it.qty >= stock}
-                          className="rounded-r-lg border border-slate-300 px-2 text-emerald-600 hover:bg-emerald-50 disabled:opacity-40 sm:px-1.5"
-                          aria-label="One more"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
                       </div>
-                      {over && <p className="mt-0.5 text-[10px] font-semibold text-rose-600">Only {stock} available</p>}
+                      <div className="text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(it.qty * it.unitPrice - (it.discount ?? 0))}</div>
                     </div>
-                    <div className="flex items-center gap-1 sm:justify-end">
-                      <span className="text-[11px] text-slate-400 sm:hidden">@</span>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        step="0.01"
-                        value={it.unitPrice}
-                        onChange={(e) => setLine(idx, { unitPrice: Math.max(0, Number(e.target.value) || 0) })}
-                        aria-label="Unit price"
-                        className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-right text-sm focus:border-blue-500 focus:outline-none sm:py-0.5"
-                      />
-                    </div>
-                    <div className="text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(it.qty * it.unitPrice - (it.discount ?? 0))}</div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-8 gap-y-1 rounded-b-xl border-t border-slate-200 bg-slate-50 px-4 py-2.5">
-          <span>
-            <span className="font-semibold text-slate-700">Items:</span> <span className="font-bold text-slate-900">{units}</span>
-          </span>
-          <span>
-            <span className="font-semibold text-slate-700">Total:</span> <span className="font-bold text-slate-900">{formatLKR(subtotal)}</span>
-          </span>
-        </div>
-      </div>
-
-      {/* ------------------------------------------------ products + checkout */}
-      {/* Phones: stacked. Tablets: products and checkout side by side under the cart. Desktop: one column beside the cart. */}
-      <div className="flex min-h-0 flex-col gap-3 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,21rem)] md:items-start xl:flex">
-        <div className="flex items-center gap-2 md:col-span-2">
-          <span className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm">
-            <LayoutGrid className="h-4 w-4" /> Category
-          </span>
-          <select value={category} onChange={(e) => setCategory(e.target.value)} className={`${inputCls} flex-1`}>
-            <option value="">All categories ({parts.length})</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c} ({parts.filter((p) => p.category === c).length})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Product grid: scrolls on its own */}
-        <div className="max-h-[50vh] min-h-[150px] flex-1 overflow-y-auto pr-1 md:max-h-[460px] xl:max-h-none">
-          {products.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-300 bg-white py-10 text-center text-xs text-slate-400">No products match.</p>
-          ) : (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-              {products.map((p) => {
-                const added = inCart.get(p.id) ?? 0;
-                const left = p.stock - added;
-                const out = left <= 0;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      addPart(p);
-                      searchRef.current?.focus();
-                    }}
-                    disabled={out}
-                    title={out ? (p.stock <= 0 ? 'Out of stock' : 'All stock already in the cart') : `Add ${p.name} — ${formatLKR(p.sellingPrice)}`}
-                    className={`relative flex flex-col items-center rounded-xl border bg-white px-2 py-2 text-center shadow-xs transition ${
-                      out ? 'cursor-not-allowed border-slate-200 opacity-50' : 'border-slate-200 hover:border-blue-400 hover:shadow-md'
-                    } ${added ? 'ring-2 ring-blue-500' : ''}`}
-                  >
-                    {added > 0 && <span className="absolute top-1 right-1 rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white">{added}</span>}
-                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
-                      <ImageIcon className="h-4 w-4" />
-                    </span>
-                    <span className="mt-1 line-clamp-2 text-[11px] leading-tight font-medium text-slate-700 uppercase">{p.name}</span>
-                    <span className="text-[10px] text-slate-500">({p.sku})</span>
-                    <span className="text-[11px] font-semibold text-slate-800">{formatLKR(p.sellingPrice)}</span>
-                    <span className={`text-[10px] ${left <= 0 ? 'font-semibold text-rose-600' : 'text-emerald-700'}`}>
-                      {p.stock <= 0 ? 'Out of stock' : `${Math.max(0, left)} in stock`}
-                    </span>
-                  </button>
                 );
               })}
             </div>
-          )}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-1 rounded-b-xl border-t border-slate-200 bg-slate-50 px-4 py-2.5">
+            <span>
+              <span className="font-semibold text-slate-700">Items:</span> <span className="font-bold text-slate-900">{units}</span>
+            </span>
+            <span>
+              <span className="font-semibold text-slate-700">Total:</span> <span className="font-bold text-slate-900">{formatLKR(subtotal)}</span>
+            </span>
+          </div>
         </div>
 
-        {/* Checkout */}
-        <div className={`${cardCls} space-y-2.5 p-3`}>
-          <div className="flex items-end gap-3">
-            <div className="w-36">
-              <label className="mb-1 block text-xs font-medium text-slate-600">Bill Discount (LKR)</label>
-              <input
-                type="number"
-                min={0}
-                max={subtotal}
-                value={discount}
-                onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
-                className={`${inputCls} py-1.5`}
-              />
-            </div>
-            <div className="ml-auto text-right">
-              <p className="text-xs text-slate-500">Net Total</p>
-              <p className="text-xl leading-tight font-bold text-slate-900">{formatLKR(net)}</p>
-            </div>
+        {/* ------------------------------------------------ products + checkout */}
+        {/* Phones: stacked. Tablets: products and checkout side by side under the cart. Desktop: one column beside the cart. */}
+        <div className="flex min-h-0 flex-col gap-3 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,21rem)] md:items-start xl:flex">
+          <div className="flex items-center gap-2 md:col-span-2">
+            <span className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm">
+              <LayoutGrid className="h-4 w-4" /> Category
+            </span>
+            <select value={category} onChange={(e) => setCategory(e.target.value)} className={`${inputCls} flex-1`}>
+              <option value="">All categories ({parts.length})</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c} ({parts.filter((p) => p.category === c).length})
+                </option>
+              ))}
+            </select>
           </div>
-          {customerId ? (
-            <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} credit={credit} onCreditChange={setCredit} />
-          ) : (
-            <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} />
-          )}
-          {!customerId && <p className="text-[11px] text-slate-500">Walk-in sales are paid in full. Pick a registered customer to sell on credit.</p>}
-          <div className="flex gap-2">
-            <button type="button" onClick={onClear} disabled={pending} className={btn('secondary')}>
-              Clear
-            </button>
-            <button type="submit" disabled={pending || items.length === 0 || overStock || !balanced} className={`${btn('success')} flex-1 justify-center`}>
-              {pending ? 'Saving…' : `Complete Sale · ${formatLKR(net)}`}
-            </button>
+
+          {/* Product grid: scrolls on its own */}
+          <div className="max-h-[50vh] min-h-[150px] flex-1 overflow-y-auto pr-1 md:max-h-[460px] xl:max-h-none">
+            {products.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-300 bg-white py-10 text-center text-xs text-slate-400">No products match.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                {products.map((p) => {
+                  const added = inCart.get(p.id) ?? 0;
+                  const left = p.stock - added;
+                  const out = left <= 0;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        addPart(p);
+                        searchRef.current?.focus();
+                      }}
+                      disabled={out}
+                      title={out ? (p.stock <= 0 ? 'Out of stock' : 'All stock already in the cart') : `Add ${p.name} — ${formatLKR(p.sellingPrice)}`}
+                      className={`relative flex flex-col items-center rounded-xl border bg-white px-2 py-2 text-center shadow-xs transition ${
+                        out ? 'cursor-not-allowed border-slate-200 opacity-50' : 'border-slate-200 hover:border-blue-400 hover:shadow-md'
+                      } ${added ? 'ring-2 ring-blue-500' : ''}`}
+                    >
+                      {added > 0 && <span className="absolute top-1 right-1 rounded-full bg-blue-600 px-1.5 text-[10px] font-bold text-white">{added}</span>}
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
+                        <ImageIcon className="h-4 w-4" />
+                      </span>
+                      <span className="mt-1 line-clamp-2 text-[11px] leading-tight font-medium text-slate-700 uppercase">{p.name}</span>
+                      <span className="text-[10px] text-slate-500">({p.sku})</span>
+                      <span className="text-[11px] font-semibold text-slate-800">{formatLKR(p.sellingPrice)}</span>
+                      <span className={`text-[10px] ${left <= 0 ? 'font-semibold text-rose-600' : 'text-emerald-700'}`}>
+                        {p.stock <= 0 ? 'Out of stock' : `${Math.max(0, left)} in stock`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Checkout */}
+          <div className={`${cardCls} space-y-2.5 p-3`}>
+            <div className="flex items-end gap-3">
+              <div className="w-36">
+                <label className="mb-1 block text-xs font-medium text-slate-600">Bill Discount (LKR)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={subtotal}
+                  value={discount}
+                  onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
+                  className={`${inputCls} py-1.5`}
+                />
+              </div>
+              <div className="ml-auto text-right">
+                <p className="text-xs text-slate-500">Net Total</p>
+                <p className="text-xl leading-tight font-bold text-slate-900">{formatLKR(net)}</p>
+              </div>
+            </div>
+            {customerId ? (
+              <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} credit={credit} onCreditChange={setCredit} />
+            ) : (
+              <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} />
+            )}
+            {!customerId && <p className="text-[11px] text-slate-500">Walk-in sales are paid in full. Pick a registered customer to sell on credit.</p>}
+            <div className="flex gap-2">
+              <button type="button" onClick={onClear} disabled={pending} className={btn('secondary')}>
+                Clear
+              </button>
+              <button type="submit" disabled={pending || items.length === 0 || overStock || !balanced} className={`${btn('success')} flex-1 justify-center`}>
+                {pending ? 'Saving…' : `Complete Sale · ${formatLKR(net)}`}
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    </form>
+      </form>
+      {/* Outside the sale <form> so saving the part never submits the sale. */}
+      <Modal open={addPartOpen} onClose={closeAddPart} title="Add New Spare Part">
+        {addPartOpen && <PartForm part={null} onClose={closeAddPart} />}
+      </Modal>
+    </>
   );
 }
 
