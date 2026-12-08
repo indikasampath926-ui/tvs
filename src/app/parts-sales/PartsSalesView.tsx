@@ -142,8 +142,8 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
 
   return (
     <>
-      {/* Big summary cards on Sold Parts only; the New Sale screen keeps them as small figures beside the tabs so the sale fits one screen. */}
-      {tab === 'sold' && (
+      {/* Big summary cards on Sold Parts and Sold Qty & Stock; the New Sale screen keeps them as small figures beside the tabs so the sale fits one screen. */}
+      {tab !== 'new' && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {card('Parts Sales Today', formatLKR(stats.todayTotal), `${stats.todayUnits} parts sold`, TrendingUp, 'bg-emerald-50 text-emerald-600')}
           {card('Parts Sales This Month', formatLKR(stats.monthTotal), `${stats.monthUnits} parts sold`, PackageOpen, 'bg-blue-50 text-blue-600')}
