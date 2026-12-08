@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Download, Pencil, Plus, Search, Upload } from 'lucide-react';
 import { addPart, restockPart, updatePart, type PartInput } from '@/actions/inventory';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
@@ -10,18 +11,30 @@ import { IMPORT_COLUMNS } from '@/lib/inventory-import';
 import { PART_CATEGORIES, WARRANTY_SUGGESTIONS, type Part } from '@/lib/types';
 import { ImportPartsModal } from './ImportPartsModal';
 
-export function InventoryView({ parts }: { parts: Part[] }) {
+/** openNew: open the Add New Spare Part form straight away (shortcut from Parts Sale); backTo: page to return to after it closes. */
+export function InventoryView({ parts, openNew = false, backTo }: { parts: Part[]; openNew?: boolean; backTo?: string }) {
   const [q, setQ] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
-  const [editing, setEditing] = useState<Part | 'new' | null>(null);
+  const [editing, setEditing] = useState<Part | 'new' | null>(openNew ? 'new' : null);
+  const [returnTo, setReturnTo] = useState(backTo);
+  const router = useRouter();
+  // Drop ?new=1 from the address so a refresh does not reopen the form.
+  useEffect(() => {
+    if (openNew) window.history.replaceState(null, '', '/inventory');
+  }, [openNew]);
+  const closeForm = () => {
+    setEditing(null);
+    if (returnTo) {
+      setReturnTo(undefined);
+      router.push(returnTo);
+    }
+  };
   const [restock, setRestock] = useState<Part | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return parts.filter(
-      (p) => (!lowOnly || p.stock <= p.minStock) && (!s || [p.name, p.sku, p.category].some((v) => v.toLowerCase().includes(s))),
-    );
+    return parts.filter((p) => (!lowOnly || p.stock <= p.minStock) && (!s || [p.name, p.sku, p.category].some((v) => v.toLowerCase().includes(s))));
   }, [parts, q, lowOnly]);
 
   const stockValue = parts.reduce((s, p) => s + p.costPrice * p.stock, 0);
@@ -33,7 +46,12 @@ export function InventoryView({ parts }: { parts: Part[] }) {
         <div className="flex flex-1 flex-wrap items-center gap-3">
           <div className="relative max-w-md min-w-60 flex-1">
             <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search spare parts by SKU, name, or category…" className={`${inputCls} pl-9`} />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search spare parts by SKU, name, or category…"
+              className={`${inputCls} pl-9`}
+            />
           </div>
           <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
             <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} className="rounded" />
@@ -117,8 +135,8 @@ export function InventoryView({ parts }: { parts: Part[] }) {
         </div>
       </div>
 
-      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add New Spare Part' : 'Edit Spare Part'}>
-        {editing && <PartForm part={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      <Modal open={!!editing} onClose={closeForm} title={editing === 'new' ? 'Add New Spare Part' : 'Edit Spare Part'}>
+        {editing && <PartForm part={editing === 'new' ? null : editing} onClose={closeForm} />}
       </Modal>
       <Modal open={!!restock} onClose={() => setRestock(null)} title={`Restock — ${restock?.name ?? ''}`} size="max-w-md">
         {restock && <RestockForm part={restock} onClose={() => setRestock(null)} />}

@@ -538,7 +538,8 @@ function NewSaleForm({
     >
       {/* ------------------------------------------------ cart */}
       <div className={`${cardCls} flex min-h-0 flex-col`}>
-        <div className="grid grid-cols-1 gap-2 border-b border-slate-200 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+        {/* Row 1: customer, phone, cashier. Row 2: product search + shortcut to add a new part. */}
+        <div className="grid grid-cols-1 gap-2 border-b border-slate-200 p-3 md:grid-cols-[minmax(0,1fr)_11rem_auto]">
           <div className="flex items-stretch">
             <span className="flex items-center rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 px-2.5 text-slate-500" title="Customer">
               <User className="h-4 w-4" />
@@ -565,28 +566,16 @@ function NewSaleForm({
               />
             </div>
           </div>
-          <div className="relative">
-            <ScanSearch className="absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                // Enter (or a barcode scanner) adds the exact SKU match, or the only product found.
-                if (e.key !== 'Enter') return;
-                e.preventDefault();
-                const s = search.trim().toLowerCase();
-                const hit = parts.find((p) => p.sku.toLowerCase() === s) ?? (products.length === 1 ? products[0] : undefined);
-                if (hit) {
-                  addPart(hit);
-                  setSearch('');
-                }
-              }}
-              autoComplete="off"
-              ref={searchRef}
-              placeholder="Product name / SKU / scan bar code"
-              className={`${inputCls} pl-9`}
-            />
-          </div>
+          <input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            readOnly={!!customerId}
+            maxLength={20}
+            inputMode="tel"
+            placeholder="Phone (optional)"
+            title={customerId ? 'Registered customer — credit allowed' : 'Walk-in customer (paid in full)'}
+            className={`${inputCls} ${customerId ? 'border-emerald-300 bg-emerald-50/40 text-slate-600' : ''}`}
+          />
           <select
             value={cashier}
             onChange={(e) => {
@@ -603,33 +592,47 @@ function NewSaleForm({
               </option>
             ))}
           </select>
-          <div className="flex items-center gap-2 md:col-span-3">
-            <input
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              readOnly={!!customerId}
-              maxLength={20}
-              placeholder="Phone (optional)"
-              className={`${inputCls} w-40 py-1 text-xs ${customerId ? 'bg-slate-100 text-slate-600' : ''}`}
-            />
-            <span className="text-[11px] text-slate-500">
-              {customerId ? (
-                <span className="font-medium text-emerald-700">✓ Registered customer — credit allowed</span>
-              ) : name.trim() ? (
-                'Walk-in (paid in full)'
-              ) : (
-                'Walk-In Customer'
-              )}
-            </span>
-            {cashiers.length === 0 && (
-              <span className="ml-auto text-[11px] text-slate-500">
-                No cashiers yet —{' '}
-                <Link href="/settings/users" className="text-blue-600 hover:underline">
-                  add one in Settings
-                </Link>
-              </span>
-            )}
+          <div className="flex flex-col gap-2 sm:flex-row md:col-span-3">
+            <div className="relative min-w-0 flex-1">
+              <ScanSearch className="absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  // Enter (or a barcode scanner) adds the exact SKU match, or the only product found.
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  const s = search.trim().toLowerCase();
+                  const hit = parts.find((p) => p.sku.toLowerCase() === s) ?? (products.length === 1 ? products[0] : undefined);
+                  if (hit) {
+                    addPart(hit);
+                    setSearch('');
+                  }
+                }}
+                autoComplete="off"
+                ref={searchRef}
+                placeholder="Product name / SKU / scan bar code"
+                className={`${inputCls} pl-9`}
+              />
+            </div>
+            {/* Opens Spare Parts with the Add New Spare Part form; comes back here after saving or cancelling. */}
+            <Link href="/inventory?new=1&back=/parts-sales" className={`${btn('secondary')} justify-center whitespace-nowrap`}>
+              <Plus className="h-4 w-4" /> Add New Part / Oil
+            </Link>
           </div>
+          {(customerId > 0 || cashiers.length === 0) && (
+            <div className="flex flex-wrap items-center gap-x-3 text-[11px] md:col-span-3">
+              {customerId > 0 && <span className="font-medium text-emerald-700">✓ Registered customer — credit allowed</span>}
+              {cashiers.length === 0 && (
+                <span className="text-slate-500">
+                  No cashiers yet —{' '}
+                  <Link href="/settings/users" className="text-blue-600 hover:underline">
+                    add one in Settings
+                  </Link>
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Cart: scrolls on its own. Columns from tablet width up; on phones each line stacks (name on top, qty / price / subtotal below). */}
