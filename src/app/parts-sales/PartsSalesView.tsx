@@ -127,29 +127,9 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
     }
   }, [waitingAfter, latest]);
 
-  const card = (label: string, value: string, sub: string, Icon: typeof TrendingUp, tone: string) => (
-    <div className={`${cardCls} p-4`}>
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-slate-500">{label}</span>
-        <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${tone}`}>
-          <Icon className="h-4 w-4" />
-        </div>
-      </div>
-      <p className="mt-2 truncate text-xl font-bold text-slate-900 sm:text-2xl">{value}</p>
-      <p className="mt-1 text-xs text-slate-500">{sub}</p>
-    </div>
-  );
-
   return (
     <>
-      {/* Big summary cards on Sold Parts and Sold Qty & Stock; the New Sale screen keeps them as small figures beside the tabs so the sale fits one screen. */}
-      {tab !== 'new' && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {card('Parts Sales Today', formatLKR(stats.todayTotal), `${stats.todayUnits} parts sold`, TrendingUp, 'bg-emerald-50 text-emerald-600')}
-          {card('Parts Sales This Month', formatLKR(stats.monthTotal), `${stats.monthUnits} parts sold`, PackageOpen, 'bg-blue-50 text-blue-600')}
-        </div>
-      )}
-
+      {/* Tabs with today's / this month's figures beside them (same on every tab). */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex w-fit gap-1 rounded-xl border border-slate-200 bg-white p-1">
           {(
@@ -171,18 +151,16 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
             </button>
           ))}
         </div>
-        {tab === 'new' && (
-          <div className="flex flex-wrap gap-2 text-xs">
-            <span className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-slate-500">
-              <TrendingUp className="h-3.5 w-3.5 text-emerald-600" /> Today <b className="text-slate-900">{formatLKR(stats.todayTotal)}</b> · {stats.todayUnits}{' '}
-              parts
-            </span>
-            <span className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-slate-500">
-              <PackageOpen className="h-3.5 w-3.5 text-blue-600" /> This month <b className="text-slate-900">{formatLKR(stats.monthTotal)}</b> ·{' '}
-              {stats.monthUnits} parts
-            </span>
-          </div>
-        )}
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-slate-500">
+            <TrendingUp className="h-3.5 w-3.5 text-emerald-600" /> Today <b className="text-slate-900">{formatLKR(stats.todayTotal)}</b> · {stats.todayUnits}{' '}
+            parts
+          </span>
+          <span className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-slate-500">
+            <PackageOpen className="h-3.5 w-3.5 text-blue-600" /> This month <b className="text-slate-900">{formatLKR(stats.monthTotal)}</b> ·{' '}
+            {stats.monthUnits} parts
+          </span>
+        </div>
       </div>
 
       {tab === 'new' && (
