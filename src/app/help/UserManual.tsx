@@ -112,10 +112,10 @@ export function UserManual() {
             ]}
           />
           <P>A wrong username or password shows “Wrong username or password.” A disabled account cannot sign in. Ask the Admin to enable it.</P>
-          <H3>Setting up the first Admin</H3>
+          <H3>Getting an account</H3>
           <P>
-            When the system has no active Admin yet, the sign-in page shows <B>Create the first Admin</B> instead. Enter the owner&apos;s name, a username and a
-            password twice, then save. This screen disappears once an Admin exists.
+            Accounts are created only by an Admin, in <B>Settings → System Users</B>. If you don&apos;t have a username yet, ask your Admin to create one for
+            you.
           </P>
           <Note>Passwords must be at least 8 characters and contain both letters and numbers.</Note>
           <H3>Finding your way around</H3>
