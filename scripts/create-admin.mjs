@@ -1,7 +1,7 @@
 // Emergency/first-time Admin: creates an Admin user, or resets an existing user's password and makes them an active Admin.
 // The sign-in page never offers this — normally an Admin adds users in Settings → System Users.
 //
-//   node scripts/create-admin.mjs --username=owner --password=Secret123 [--name="Owner Name"] [--env=.env.cloud]
+//   node scripts/create-admin.mjs --username=owner --password=Secret123 [--name="Owner Name"] [--env=.env.cloud] [--allow-weak]
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, scrypt as scryptCb } from 'node:crypto';
@@ -29,7 +29,10 @@ const username = (arg('username') ?? '').toLowerCase();
 const password = arg('password') ?? '';
 const name = arg('name') ?? username;
 if (!/^[a-z0-9._-]{3,50}$/.test(username)) throw new Error('--username: 3–50 characters (letters, numbers, dot, dash, underscore)');
-if (password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) throw new Error('--password: at least 8 characters with letters and numbers');
+// --allow-weak skips the length/letters+numbers rule for this one account (owner's explicit choice; not recommended).
+if (!password) throw new Error('--password is required');
+if (!process.argv.includes('--allow-weak') && (password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)))
+  throw new Error('--password: at least 8 characters with letters and numbers (or add --allow-weak)');
 
 const scrypt = promisify(scryptCb);
 const salt = randomBytes(16);
