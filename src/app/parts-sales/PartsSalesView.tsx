@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { PackageOpen, Printer, Search, ShoppingCart, TrendingUp } from 'lucide-react';
+import { ListChecks, PackageOpen, Printer, Search, ShoppingCart, TrendingUp } from 'lucide-react';
 import { createPartsSale } from '@/actions/billing';
 import { InvoicePrintModal, invoiceBalance } from '@/components/InvoicePrint';
 import { LineItemsEditor } from '@/components/LineItemsEditor';
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
 import { SearchSelect } from '@/components/SearchSelect';
-import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
+import { Badge, EmptyRow, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Customer, Invoice, LineItem, Part, PaymentLine } from '@/lib/types';
 
@@ -20,7 +20,10 @@ const STATUS_CLS: Record<Invoice['status'], string> = {
 
 export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: Invoice[]; customers: Customer[]; parts: Part[]; cashiers: string[] }) {
   const [q, setQ] = useState('');
-  const [newOpen, setNewOpen] = useState(false);
+  // The page opens on the New Sale form; the second tab lists the sales already made.
+  const [tab, setTab] = useState<'new' | 'sold'>('new');
+  // Bumped after each sale (or "Clear") to give the cashier a fresh, empty form.
+  const [formKey, setFormKey] = useState(0);
   const [receipt, setReceipt] = useState<Invoice | null>(null);
   // Id of the newest sale when "Complete Sale" was clicked; the receipt opens once a newer one arrives.
   const [waitingAfter, setWaitingAfter] = useState<number | null>(null);
@@ -44,8 +47,7 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
     if (!s) return sales;
     return sales.filter(
       (i) =>
-        [i.invoiceNumber, i.customerName, i.customerPhone].some((v) => v.toLowerCase().includes(s)) ||
-        i.items.some((it) => it.name.toLowerCase().includes(s)),
+        [i.invoiceNumber, i.customerName, i.customerPhone].some((v) => v.toLowerCase().includes(s)) || i.items.some((it) => it.name.toLowerCase().includes(s)),
     );
   }, [sales, q]);
 
@@ -78,88 +80,118 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
         {card('Parts Sales This Month', formatLKR(stats.monthTotal), `${stats.monthUnits} parts sold`, PackageOpen, 'bg-blue-50 text-blue-600')}
       </div>
 
-      <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center`}>
-        <div className="relative">
-          <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Sale #, customer, phone, part…" className={`${inputCls} w-64 py-1.5 pl-8 text-xs`} />
-        </div>
-        <button onClick={() => setNewOpen(true)} className={`${btn('primary')} self-start sm:self-auto`}>
-          <ShoppingCart className="h-4 w-4" /> New Sale
-        </button>
+      <div className="flex w-fit gap-1 rounded-xl border border-slate-200 bg-white p-1">
+        {(
+          [
+            ['new', 'New Sale', ShoppingCart],
+            ['sold', `Sold Parts (${sales.length})`, ListChecks],
+          ] as const
+        ).map(([key, label, Icon]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium transition ${
+              tab === key ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Icon className="h-4 w-4" /> {label}
+          </button>
+        ))}
       </div>
 
-      <div className={`${cardCls} overflow-hidden`}>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className={theadRowCls}>
-                <th className="px-4 py-3">Sale #</th>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3">Customer</th>
-                <th className="px-4 py-3">Parts</th>
-                <th className="px-4 py-3 text-right">Total</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Receipt</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
-              {shown.length === 0 && <EmptyRow colSpan={7}>{q ? 'No sales match your search.' : 'No parts sales yet — click “New Sale”.'}</EmptyRow>}
-              {shown.map((s) => {
-                const bal = invoiceBalance(s);
-                return (
-                  <tr key={s.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-semibold whitespace-nowrap text-slate-900">{s.invoiceNumber}</td>
-                    <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-600">
-                      {s.date}
-                      {s.cashierName && <div className="text-[11px] text-slate-400">Cashier: {s.cashierName}</div>}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{s.customerName}</div>
-                      {s.customerPhone && <div className="text-xs text-slate-500">{s.customerPhone}</div>}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      {s.items.slice(0, 2).map((it, i) => (
-                        <div key={i}>
-                          {it.qty} × {it.name}
-                        </div>
-                      ))}
-                      {s.items.length > 2 && <div className="text-slate-400">+ {s.items.length - 2} more</div>}
-                    </td>
-                    <td className="px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-900">
-                      {formatLKR(s.totalAmount)}
-                      {bal > 0 && <div className="text-[11px] font-medium text-amber-700">Credit {formatLKR(bal)}</div>}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge cls={STATUS_CLS[s.status]}>{s.status}</Badge>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button onClick={() => setReceipt(s)} className={btn('secondary', 'sm')}>
-                        <Printer className="h-3.5 w-3.5" /> Print
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <Modal open={newOpen} onClose={() => setNewOpen(false)} title="New Spare Parts Sale" size="max-w-3xl">
-        {newOpen && (
+      {tab === 'new' && (
+        <div className={cardCls}>
           <NewSaleForm
+            key={formKey}
             customers={customers}
             parts={parts}
             cashiers={cashiers}
-            onClose={() => setNewOpen(false)}
+            onClear={() => setFormKey((k) => k + 1)}
             onSaved={() => {
-              setNewOpen(false);
+              setFormKey((k) => k + 1);
               setReceipt(null);
               setWaitingAfter(sales[0]?.id ?? 0);
             }}
           />
-        )}
-      </Modal>
+        </div>
+      )}
+
+      {tab === 'sold' && (
+        <>
+          <div className={`${cardCls} p-4`}>
+            <div className="relative w-fit">
+              <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Sale #, customer, phone, part…"
+                className={`${inputCls} w-64 py-1.5 pl-8 text-xs`}
+              />
+            </div>
+          </div>
+
+          <div className={`${cardCls} overflow-hidden`}>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className={theadRowCls}>
+                    <th className="px-4 py-3">Sale #</th>
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Parts</th>
+                    <th className="px-4 py-3 text-right">Total</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Receipt</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {shown.length === 0 && (
+                    <EmptyRow colSpan={7}>{q ? 'No sales match your search.' : 'No parts sales yet — make one in the “New Sale” tab.'}</EmptyRow>
+                  )}
+                  {shown.map((s) => {
+                    const bal = invoiceBalance(s);
+                    return (
+                      <tr key={s.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-semibold whitespace-nowrap text-slate-900">{s.invoiceNumber}</td>
+                        <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-600">
+                          {s.date}
+                          {s.cashierName && <div className="text-[11px] text-slate-400">Cashier: {s.cashierName}</div>}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-900">{s.customerName}</div>
+                          {s.customerPhone && <div className="text-xs text-slate-500">{s.customerPhone}</div>}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">
+                          {s.items.slice(0, 2).map((it, i) => (
+                            <div key={i}>
+                              {it.qty} × {it.name}
+                            </div>
+                          ))}
+                          {s.items.length > 2 && <div className="text-slate-400">+ {s.items.length - 2} more</div>}
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-900">
+                          {formatLKR(s.totalAmount)}
+                          {bal > 0 && <div className="text-[11px] font-medium text-amber-700">Credit {formatLKR(bal)}</div>}
+                        </td>
+                        <td className="px-4 py-3">
+                          <Badge cls={STATUS_CLS[s.status]}>{s.status}</Badge>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button onClick={() => setReceipt(s)} className={btn('secondary', 'sm')}>
+                            <Printer className="h-3.5 w-3.5" /> Print
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
       <InvoicePrintModal invoice={receipt} onClose={() => setReceipt(null)} />
     </>
   );
@@ -169,24 +201,26 @@ function NewSaleForm({
   customers,
   parts,
   cashiers,
-  onClose,
+  onClear,
   onSaved,
 }: {
   customers: Customer[];
   parts: Part[];
   /** Active System Users with the Cashier role. */
   cashiers: string[];
-  onClose: () => void;
+  onClear: () => void;
   onSaved: () => void;
 }) {
   const [customerId, setCustomerId] = useState(0);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   // Last cashier picked on this computer is selected again (if they are still a cashier).
-  const [cashier, setCashier] = useState(() => {
-    const last = typeof window === 'undefined' ? '' : (localStorage.getItem('partsSaleCashier') ?? '');
-    return cashiers.includes(last) ? last : cashiers.length === 1 ? cashiers[0] : '';
-  });
+  // (Read after mount: the form is rendered on the server too, where localStorage does not exist.)
+  const [cashier, setCashier] = useState(cashiers.length === 1 ? cashiers[0] : '');
+  useEffect(() => {
+    const last = localStorage.getItem('partsSaleCashier') ?? '';
+    if (cashiers.includes(last)) setCashier(last);
+  }, [cashiers]);
   const [items, setItems] = useState<LineItem[]>([]);
   const [discount, setDiscount] = useState(0);
   const [paymentLines, setPaymentLines] = useState<PaymentLine[]>([]);
@@ -283,7 +317,14 @@ function NewSaleForm({
       <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr]">
         <div>
           <label className={labelCls}>Bill Discount (LKR)</label>
-          <input type="number" min={0} max={subtotal} value={discount} onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))} className={inputCls} />
+          <input
+            type="number"
+            min={0}
+            max={subtotal}
+            value={discount}
+            onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
+            className={inputCls}
+          />
           <p className="mt-3 text-xs text-slate-500">Net Total</p>
           <p className="text-lg font-bold text-slate-900">{formatLKR(net)}</p>
         </div>
@@ -300,7 +341,14 @@ function NewSaleForm({
         </div>
       </div>
 
-      <ModalFooter onCancel={onClose} submitLabel="Complete Sale" pending={pending} disabled={items.length === 0 || !balanced} variant="success" />
+      <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+        <button type="button" onClick={onClear} disabled={pending} className={btn('secondary')}>
+          Clear
+        </button>
+        <button type="submit" disabled={pending || items.length === 0 || !balanced} className={btn('success')}>
+          {pending ? 'Saving…' : 'Complete Sale'}
+        </button>
+      </div>
     </form>
   );
 }

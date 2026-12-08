@@ -426,7 +426,7 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                Press <B>New Spare Parts Sale</B>.
+                Open Parts Sales. The <B>New Sale</B> form is already showing.
               </>,
               <>
                 Leave the customer as walk-in, or pick a <B>Registered Customer</B>. Credit is only allowed for a registered customer.
@@ -435,11 +435,14 @@ export function UserManual() {
                 Add the parts, any <B>Bill Discount (LKR)</B> and the payment, and choose the cashier.
               </>,
               <>
-                Save, then <B>Print</B> the receipt.
+                Press <B>Complete Sale</B>. The receipt opens for printing and the form clears for the next customer.
               </>,
             ]}
           />
-          <P>Stock is deducted immediately, and the cash part of the payment goes into the Cashbook.</P>
+          <P>
+            Earlier sales are in the <B>Sold Parts</B> tab, where you can search them and <B>Print</B> a receipt again. Stock is deducted immediately, and the
+            cash part of the payment goes into the Cashbook.
+          </P>
         </Section>
 
         <Section id="cashbook">
