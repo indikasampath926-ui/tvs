@@ -120,27 +120,6 @@ export async function resetSystemUserPassword(userId: number, password: string) 
   });
 }
 
-/** True when no active Admin exists yet — the sign-in page then offers to create the first one. */
-export async function needsFirstAdmin(): Promise<boolean> {
-  const [{ n }] = await query<{ n: number }>(`SELECT COUNT(*) AS n FROM users WHERE role = 'Admin' AND is_active = 1`);
-  return Number(n) === 0;
-}
-
-/** One-time setup: create the first Admin (only while there is no active Admin). */
-export async function createFirstAdmin(input: { name: string; username: string; password: string }) {
-  return runAction(async () => {
-    if (!(await needsFirstAdmin())) throw new UserError('An Admin user already exists — sign in instead.');
-    const name = text(input.name, 'Full name', { required: true, max: 120 });
-    const username = cleanUsername(input.username);
-    const password = cleanPassword(input.password);
-    const [taken] = await query('SELECT 1 FROM users WHERE username = ?', [username]);
-    if (taken) throw new UserError(`Username "${username}" is already taken.`);
-    await execute(`INSERT INTO users (full_name, username, role, password_hash) VALUES (?, ?, 'Admin', ?)`, [name, username, await hashPassword(password)]);
-    await logActivity(undefined, 'Settings', `Created the first Admin user ${name} (@${username})`, name);
-    return `Admin @${username} created — signing in…`;
-  });
-}
-
 /** Admin only: tick a user's own privileges (null = go back to the role's defaults). */
 export async function saveUserPrivileges(userId: number, permissions: Permissions | null) {
   return runAction(async () => {

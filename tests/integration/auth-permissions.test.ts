@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { login, logout } from '@/actions/auth';
-import { createFirstAdmin, needsFirstAdmin, saveUserPrivileges, setSystemUserActive, updateSystemUser } from '@/actions/users';
+import { createSystemUser, saveUserPrivileges, setSystemUserActive, updateSystemUser, type NewUserInput } from '@/actions/users';
 import { addServiceCategory } from '@/actions/service-categories';
 import { getSessionUser } from '@/lib/session';
 import { execute } from '@/lib/db';
@@ -50,22 +50,37 @@ describe('sign in / sign out', () => {
   });
 });
 
-describe('first Admin setup', () => {
-  it('is offered only while no active Admin exists', async () => {
-    expect(await needsFirstAdmin()).toBe(false);
-    fails(await createFirstAdmin({ name: 'X', username: 'boss', password: 'Boss12345' }), /already exists/);
+describe('creating users (Settings → System Users)', () => {
+  const newUser = (over: Partial<NewUserInput> = {}): NewUserInput => ({ name: 'Ruwan', username: 'ruwan', role: 'Cashier', password: 'Ruwan1234', ...over });
 
-    await execute(`DELETE FROM users WHERE role = 'Admin'`);
-    expect(await needsFirstAdmin()).toBe(true);
-    ok(await createFirstAdmin({ name: 'Owner', username: 'owner', password: 'Owner1234' }));
-    expect(await needsFirstAdmin()).toBe(false);
-    ok(await login('owner', 'Owner1234'));
+  it('an Admin creates a user, who can then sign in', async () => {
+    signInAs(u.admin);
+    ok(await createSystemUser(newUser()));
+    signOut();
+    ok(await login('ruwan', 'Ruwan1234'));
+    fails(await createSystemUser(newUser({ username: 'ruwan2' })), /privilege/); // a Cashier cannot add users
   });
 
-  it('enforces the password rules', async () => {
-    await execute(`DELETE FROM users WHERE role = 'Admin'`);
-    fails(await createFirstAdmin({ name: 'Owner', username: 'owner', password: 'short1' }), /at least 8/);
-    fails(await createFirstAdmin({ name: 'Owner', username: 'owner', password: 'onlyletters' }), /letters and numbers/);
+  it('Managers and signed-out visitors cannot create users by default', async () => {
+    signInAs(u.manager);
+    fails(await createSystemUser(newUser()), /privilege/);
+    signOut();
+    fails(await createSystemUser(newUser()), /sign in again/);
+  });
+
+  it('enforces username and password rules', async () => {
+    signInAs(u.admin);
+    fails(await createSystemUser(newUser({ password: 'short1' })), /at least 8/);
+    fails(await createSystemUser(newUser({ password: 'onlyletters' })), /letters and numbers/);
+    fails(await createSystemUser(newUser({ username: 'cashier' })), /already taken/);
+  });
+
+  it('only an Admin can create another Admin, even with the Add Users privilege', async () => {
+    signInAs(u.admin);
+    ok(await saveUserPrivileges(u.manager, { users: ['view', 'add'] }));
+    signInAs(u.manager);
+    ok(await createSystemUser(newUser()));
+    fails(await createSystemUser(newUser({ username: 'boss', role: 'Admin' })), /Only an Admin/);
   });
 });
 
