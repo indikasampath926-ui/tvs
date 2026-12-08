@@ -191,6 +191,8 @@ export interface InvoiceInput {
   dueDate?: string;
   /** Optional next-service date (YYYY-MM-DD) — creates a service reminder for the bike. */
   reminderDate?: string;
+  /** Service types planned for the next service (e.g. "Full Service, Oil Change") — saved as the reminder note. */
+  reminderServices?: string;
   /** Optional odometer reading (km) for the next service — printed on the bill. */
   nextServiceKm?: number | string;
 }
@@ -203,6 +205,7 @@ export async function createInvoice(input: InvoiceInput) {
     let bikeId = id(input.bikeId, 'Motorcycle');
     const reminderDate = input.reminderDate ? dateStr(input.reminderDate, 'Service reminder date') : null;
     const nextServiceKm = input.nextServiceKm ? num(input.nextServiceKm, 'Next service km', { min: 1, int: true }) : null;
+    const reminderServices = text(input.reminderServices, 'Next service types', { max: 200 });
 
     return withTransaction(async (conn) => {
       let items: LineItem[];
@@ -275,7 +278,11 @@ export async function createInvoice(input: InvoiceInput) {
       if (reminderDate) {
         await execute(
           'INSERT INTO service_reminders (bike_id, reminder_date, note) VALUES (?, ?, ?)',
-          [bikeId, reminderDate, `Set on ${invoiceNumber}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`],
+          [
+            bikeId,
+            reminderDate,
+            `${reminderServices || `Set on ${invoiceNumber}`}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`,
+          ],
           conn,
         );
       }
@@ -331,6 +338,8 @@ export interface UpdateJobInvoiceInput {
   /** Money received now for the extra amount. Empty = goes on credit. */
   payments: PaymentLine[];
   reminderDate?: string;
+  /** Service types planned for the next service (e.g. "Full Service, Oil Change") — saved as the reminder note. */
+  reminderServices?: string;
   nextServiceKm?: number | string;
 }
 
@@ -345,6 +354,7 @@ export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
     const discount = num(input.discount || 0, 'Discount', { min: 0 });
     const reminderDate = input.reminderDate ? dateStr(input.reminderDate, 'Service reminder date') : null;
     const nextServiceKm = input.nextServiceKm ? num(input.nextServiceKm, 'Next service km', { min: 1, int: true }) : null;
+    const reminderServices = text(input.reminderServices, 'Next service types', { max: 200 });
 
     return withTransaction(async (conn) => {
       const [job] = await query<{ num: string; bikeId: number; status: string; invoiced: number | null }>(
@@ -384,7 +394,11 @@ export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
       if (reminderDate) {
         await execute(
           'INSERT INTO service_reminders (bike_id, reminder_date, note) VALUES (?, ?, ?)',
-          [job.bikeId, reminderDate, `Set on ${inv.num}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`],
+          [
+            job.bikeId,
+            reminderDate,
+            `${reminderServices || `Set on ${inv.num}`}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`,
+          ],
           conn,
         );
       }

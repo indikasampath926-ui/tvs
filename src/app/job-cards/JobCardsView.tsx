@@ -269,6 +269,7 @@ Its spare parts and labor lines are deleted too. This cannot be undone.`) && run
         customers={customers}
         bikes={bikes}
         parts={parts}
+        serviceCategories={serviceCategories.map((c) => c.name)}
       />
       <InvoicePrintModal invoice={printInvoice} onClose={() => setPrintJobId(null)} />
     </>

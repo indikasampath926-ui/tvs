@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { addLaborToJob, addPartToJob, createJobCard, deleteJobCard, removeJobItem, updateJobCard, updateJobStatus } from '@/actions/jobs';
 import { createInvoice, recordCreditPayment, updateJobInvoice } from '@/actions/billing';
 import { getCashOpening } from '@/lib/data';
+import { isoDate } from '@/lib/format';
 import { query } from '@/lib/db';
 import type { LineItem } from '@/lib/types';
 import { addPartFixture, addStaffFixture, fails, ok, one, resetDb, signInAs, stockOf, tomorrow, type TestUsers } from './helpers';
@@ -96,6 +97,28 @@ describe('invoicing a job card', () => {
     expect(await stockOf(partId)).toBe(8);
     expect((await one<{ status: string }>('SELECT status FROM job_cards WHERE id = ?', [job.id])).status).toBe('Completed');
     expect(await getCashOpening(tomorrow())).toBe(3000);
+  });
+
+  it('sets the next service reminder with the chosen service types and km', async () => {
+    const job = await openJob();
+    ok(await addLaborToJob(job.id, staffId, 1500));
+    const date = isoDate(90);
+    ok(
+      await createInvoice({
+        jobCardId: job.id,
+        customerId: job.customerId,
+        bikeId: job.bikeId,
+        discount: 0,
+        payments: [{ method: 'Cash', amount: 1500 }],
+        reminderDate: date,
+        reminderServices: 'Full Service, Oil Change',
+        nextServiceKm: 23000,
+      }),
+    );
+    const r = await one<{ date: string; note: string; status: string }>('SELECT reminder_date AS date, note, status FROM service_reminders WHERE bike_id = ?', [
+      job.bikeId,
+    ]);
+    expect(r).toEqual({ date, note: 'Full Service, Oil Change — next service at 23,000 km', status: 'Pending' });
   });
 
   it('cannot invoice the same job twice, or delete an invoiced job', async () => {

@@ -7,6 +7,7 @@ import type { Bike, Customer, Invoice, JobCard, LineItem, Part, PaymentLine } fr
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
 import { LineItemsEditor } from './LineItemsEditor';
 import { PaymentGrid, sumPayments } from './PaymentLines';
+import { ServiceTypeSelect } from './ServiceTypeSelect';
 import { Modal, ModalFooter, inputCls, labelCls, useAction } from './ui';
 
 /** POS invoice (free items) or invoice for a job card (items locked to the job). */
@@ -21,9 +22,11 @@ type InvoiceModalProps = {
   customers: Customer[];
   bikes: Bike[];
   parts: Part[];
+  /** Service type names offered in the "Select next service" dropdown. */
+  serviceCategories?: string[];
 };
 
-export function InvoiceModal({ open, onClose, onCreated, job, existing, customers, bikes, parts }: InvoiceModalProps) {
+export function InvoiceModal({ open, onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories = [] }: InvoiceModalProps) {
   if (!open) return null;
   const title = job
     ? existing
@@ -32,12 +35,12 @@ export function InvoiceModal({ open, onClose, onCreated, job, existing, customer
     : 'New POS / Credit Invoice';
   return (
     <Modal open onClose={onClose} title={title} size="max-w-3xl">
-      <InvoiceForm {...{ onClose, onCreated, job, existing, customers, bikes, parts }} />
+      <InvoiceForm {...{ onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories }} />
     </Modal>
   );
 }
 
-function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, parts }: Omit<InvoiceModalProps, 'open'>) {
+function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories = [] }: Omit<InvoiceModalProps, 'open'>) {
   const [sel, setSel] = useState(() => defaultSelection(bikes, customers, job?.customerId, job?.bikeId));
   const [items, setItems] = useState<LineItem[]>(job ? job.items : []);
   const [discount, setDiscount] = useState(existing ? Number(existing.discount) : (job?.suggestedDiscount ?? 0));
@@ -46,6 +49,7 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
   const [credit, setCredit] = useState(0);
   const [wantReminder, setWantReminder] = useState(false);
   const [reminderDate, setReminderDate] = useState('');
+  const [nextServices, setNextServices] = useState<string[]>([]);
   const [nextServiceKm, setNextServiceKm] = useState(existing?.nextServiceKm ? String(existing.nextServiceKm) : '');
   // Bike's latest odometer reading, as a hint for the next-service km.
   const currentKm = bikes.find((b) => b.id === sel.bikeId)?.mileage ?? 0;
@@ -67,6 +71,7 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
       discount,
       payments: payments.filter((p) => p.amount > 0),
       reminderDate: wantReminder && reminderDate ? reminderDate : undefined,
+      reminderServices: wantReminder ? nextServices.join(', ') : undefined,
       nextServiceKm: nextServiceKm || undefined,
     };
     if (existing && job) {
@@ -89,6 +94,7 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
           discount,
           payments: payments.filter((p) => p.amount > 0),
           reminderDate: wantReminder && reminderDate ? reminderDate : undefined,
+          reminderServices: wantReminder ? nextServices.join(', ') : undefined,
           nextServiceKm: nextServiceKm || undefined,
         }),
       () => {
@@ -117,22 +123,33 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
               checked={wantReminder}
               onChange={(e) => {
                 setWantReminder(e.target.checked);
-                if (!e.target.checked) setReminderDate('');
+                if (!e.target.checked) {
+                  setReminderDate('');
+                  setNextServices([]);
+                }
               }}
               className="h-4 w-4 rounded border-slate-300 accent-blue-600"
             />
             Set next service reminder
           </label>
-          {wantReminder && (
-            <input
-              type="date"
-              required
-              autoFocus
-              min={isoDate()}
-              value={reminderDate}
-              onChange={(e) => setReminderDate(e.target.value)}
-              className={`${inputCls} mt-2`}
+          {/* Next service type(s): picking one also turns the reminder on. */}
+          <div className="mt-2">
+            <ServiceTypeSelect
+              options={serviceCategories}
+              selected={nextServices}
+              onToggle={(name) => {
+                const next = nextServices.includes(name) ? nextServices.filter((s) => s !== name) : [...nextServices, name];
+                setNextServices(next);
+                if (next.length) setWantReminder(true);
+              }}
+              placeholder="Select next service"
             />
+          </div>
+          {wantReminder && (
+            <div className="mt-2">
+              <label className="mb-1 block text-[11px] font-medium text-slate-500">Next service date</label>
+              <input type="date" required min={isoDate()} value={reminderDate} onChange={(e) => setReminderDate(e.target.value)} className={inputCls} />
+            </div>
           )}
         </div>
         <div>
