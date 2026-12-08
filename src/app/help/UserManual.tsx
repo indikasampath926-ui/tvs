@@ -440,8 +440,8 @@ export function UserManual() {
             ]}
           />
           <P>
-            Earlier sales are in the <B>Sold Parts</B> tab, where you can search them and <B>Print</B> a receipt again. Stock is deducted immediately, and the
-            cash part of the payment goes into the Cashbook.
+            Earlier sales are in the <B>Sold Parts</B> tab, where you can search them, filter by date, part, paid or credit and cashier, and <B>Print</B> a
+            receipt again. Stock is deducted immediately, and the cash part of the payment goes into the Cashbook.
           </P>
         </Section>
 

@@ -18,6 +18,10 @@ const STATUS_CLS: Record<Invoice['status'], string> = {
   'Unpaid Credit': 'border-rose-200 bg-rose-50 text-rose-700',
 };
 
+type Period = 'all' | 'today' | 'week' | 'month' | 'custom';
+const filterCls = 'rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none';
+const B = ({ children }: { children: React.ReactNode }) => <span className="font-semibold text-slate-800">{children}</span>;
+
 export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: Invoice[]; customers: Customer[]; parts: Part[]; cashiers: string[] }) {
   const [q, setQ] = useState('');
   // The page opens on the New Sale form; the second tab lists the sales already made.
@@ -42,14 +46,63 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
     };
   }, [sales, today, month]);
 
+  // Sold Parts filters.
+  const [period, setPeriod] = useState<Period>('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [status, setStatus] = useState<'all' | 'paid' | 'credit'>('all');
+  const [cashierF, setCashierF] = useState('');
+  const [partF, setPartF] = useState('');
+  const filtered = period !== 'all' || status !== 'all' || !!cashierF || !!partF || !!q;
+  const clearFilters = () => {
+    setPeriod('all');
+    setFrom('');
+    setTo('');
+    setStatus('all');
+    setCashierF('');
+    setPartF('');
+    setQ('');
+  };
+
+  // Options come from the sales themselves, so only cashiers / parts that were actually sold are listed.
+  const cashierOptions = useMemo(() => [...new Set(sales.map((s) => s.cashierName).filter((c): c is string => !!c))].sort(), [sales]);
+  const partOptions = useMemo(() => [...new Set(sales.flatMap((s) => s.items.map((it) => it.name)))].sort((a, b) => a.localeCompare(b)), [sales]);
+
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!s) return sales;
-    return sales.filter(
-      (i) =>
-        [i.invoiceNumber, i.customerName, i.customerPhone].some((v) => v.toLowerCase().includes(s)) || i.items.some((it) => it.name.toLowerCase().includes(s)),
-    );
-  }, [sales, q]);
+    const [start, end] =
+      period === 'today'
+        ? [today, today]
+        : period === 'week'
+          ? [isoDate(-6), today]
+          : period === 'month'
+            ? [`${month}-01`, today]
+            : period === 'custom'
+              ? [from, to]
+              : ['', ''];
+    return sales.filter((i) => {
+      if (start && i.date < start) return false;
+      if (end && i.date > end) return false;
+      if (status === 'paid' && i.status !== 'Paid') return false;
+      if (status === 'credit' && i.status === 'Paid') return false;
+      if (cashierF && i.cashierName !== cashierF) return false;
+      if (partF && !i.items.some((it) => it.name === partF)) return false;
+      if (!s) return true;
+      return (
+        [i.invoiceNumber, i.customerName, i.customerPhone].some((v) => v.toLowerCase().includes(s)) || i.items.some((it) => it.name.toLowerCase().includes(s))
+      );
+    });
+  }, [sales, q, period, from, to, status, cashierF, partF, today, month]);
+
+  const shownTotals = useMemo(
+    () => ({
+      amount: shown.reduce((t, i) => t + i.totalAmount, 0),
+      // With a part picked, count only that part's units.
+      units: shown.reduce((t, i) => t + i.items.filter((it) => !partF || it.name === partF).reduce((u, it) => u + it.qty, 0), 0),
+      credit: shown.reduce((t, i) => t + invoiceBalance(i), 0),
+    }),
+    [shown, partF],
+  );
 
   // Right after a sale is saved, open its receipt as soon as the new sale shows up in the list.
   const latest = sales[0];
@@ -123,16 +176,68 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
 
       {tab === 'sold' && (
         <>
-          <div className={`${cardCls} p-4`}>
-            <div className="relative w-fit">
-              <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Sale #, customer, phone, part…"
-                className={`${inputCls} w-64 py-1.5 pl-8 text-xs`}
-              />
+          <div className={`${cardCls} space-y-3 p-4`}>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="relative">
+                <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Sale #, customer, phone, part…"
+                  className={`${inputCls} w-64 py-1.5 pl-8 text-xs`}
+                />
+              </div>
+              <select value={period} onChange={(e) => setPeriod(e.target.value as Period)} className={filterCls} title="Date">
+                <option value="all">All dates</option>
+                <option value="today">Today</option>
+                <option value="week">Last 7 days</option>
+                <option value="month">This month</option>
+                <option value="custom">Pick dates…</option>
+              </select>
+              {period === 'custom' && (
+                <>
+                  <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={filterCls} title="From" />
+                  <span className="self-center text-xs text-slate-400">to</span>
+                  <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={filterCls} title="To" />
+                </>
+              )}
+              <select value={partF} onChange={(e) => setPartF(e.target.value)} className={`${filterCls} max-w-56`} title="Part">
+                <option value="">All parts</option>
+                {partOptions.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+              <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className={filterCls} title="Payment">
+                <option value="all">Paid &amp; credit</option>
+                <option value="paid">Paid only</option>
+                <option value="credit">On credit</option>
+              </select>
+              <select value={cashierF} onChange={(e) => setCashierF(e.target.value)} className={filterCls} title="Cashier">
+                <option value="">All cashiers</option>
+                {cashierOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              {filtered && (
+                <button type="button" onClick={clearFilters} className="self-center text-xs font-medium text-blue-600 hover:underline">
+                  Clear filters
+                </button>
+              )}
             </div>
+            <p className="text-xs text-slate-500">
+              <B>{shown.length}</B> {shown.length === 1 ? 'sale' : 'sales'} · <B>{shownTotals.units}</B> {partF ? `× ${partF}` : 'parts'} · total{' '}
+              <B>{formatLKR(shownTotals.amount)}</B>
+              {shownTotals.credit > 0 && (
+                <>
+                  {' '}
+                  · unpaid credit <span className="font-semibold text-amber-700">{formatLKR(shownTotals.credit)}</span>
+                </>
+              )}
+            </p>
           </div>
 
           <div className={`${cardCls} overflow-hidden`}>
@@ -151,7 +256,7 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {shown.length === 0 && (
-                    <EmptyRow colSpan={7}>{q ? 'No sales match your search.' : 'No parts sales yet — make one in the “New Sale” tab.'}</EmptyRow>
+                    <EmptyRow colSpan={7}>{filtered ? 'No sales match these filters.' : 'No parts sales yet — make one in the “New Sale” tab.'}</EmptyRow>
                   )}
                   {shown.map((s) => {
                     const bal = invoiceBalance(s);
