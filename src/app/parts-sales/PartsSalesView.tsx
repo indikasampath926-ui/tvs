@@ -2,9 +2,25 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ImageIcon, LayoutGrid, ListChecks, Minus, PackageOpen, Plus, Printer, ScanSearch, Search, ShoppingCart, TrendingUp, User, X } from 'lucide-react';
+import {
+  ClipboardList,
+  ImageIcon,
+  LayoutGrid,
+  ListChecks,
+  Minus,
+  PackageOpen,
+  Plus,
+  Printer,
+  ScanSearch,
+  Search,
+  ShoppingCart,
+  TrendingUp,
+  User,
+  X,
+} from 'lucide-react';
 import { createPartsSale } from '@/actions/billing';
 import { InvoicePrintModal, invoiceBalance } from '@/components/InvoicePrint';
+import { SoldPartsReport } from './SoldPartsReport';
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
 import { Badge, EmptyRow, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
@@ -23,7 +39,7 @@ const B = ({ children }: { children: React.ReactNode }) => <span className="font
 export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: Invoice[]; customers: Customer[]; parts: Part[]; cashiers: string[] }) {
   const [q, setQ] = useState('');
   // The page opens on the New Sale form; the second tab lists the sales already made.
-  const [tab, setTab] = useState<'new' | 'sold'>('new');
+  const [tab, setTab] = useState<'new' | 'sold' | 'qty'>('new');
   // Bumped after each sale (or "Clear") to give the cashier a fresh, empty form.
   const [formKey, setFormKey] = useState(0);
   const [receipt, setReceipt] = useState<Invoice | null>(null);
@@ -140,6 +156,7 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
             [
               ['new', 'New Sale', ShoppingCart],
               ['sold', `Sold Parts (${sales.length})`, ListChecks],
+              ['qty', 'Sold Qty & Stock', ClipboardList],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
@@ -185,6 +202,7 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
           />
         </div>
       )}
+      {tab === 'qty' && <SoldPartsReport />}
 
       {tab === 'sold' && (
         <>

@@ -109,10 +109,7 @@ export async function getDashboardPeriods(today: string, month: string): Promise
     );
     return { jobs: Number(row.jobs), partsSold: Number(row.partsSold), credit: Number(row.credit), collected: Number(row.collected) };
   };
-  const [d, m] = await Promise.all([
-    figures((c) => `DATE(${c})`, today),
-    figures((c) => `DATE_FORMAT(${c}, '%Y-%m')`, month),
-  ]);
+  const [d, m] = await Promise.all([figures((c) => `DATE(${c})`, today), figures((c) => `DATE_FORMAT(${c}, '%Y-%m')`, month)]);
   return { today: d, month: m };
 }
 
@@ -145,9 +142,7 @@ export async function getBikes(customerId?: number): Promise<Bike[]> {
 }
 
 export async function getJobCountsByCustomer(): Promise<Record<number, number>> {
-  const rows = await query<{ customerId: number; n: number }>(
-    'SELECT customer_id AS customerId, COUNT(*) AS n FROM job_cards GROUP BY customer_id',
-  );
+  const rows = await query<{ customerId: number; n: number }>('SELECT customer_id AS customerId, COUNT(*) AS n FROM job_cards GROUP BY customer_id');
   return Object.fromEntries(rows.map((r) => [r.customerId, Number(r.n)]));
 }
 
@@ -198,7 +193,11 @@ export async function getJobCards(opts: { activeOnly?: boolean; customerId?: num
      ORDER BY j.created_at DESC, j.id DESC`,
     params,
   );
-  const items = await itemsByParent('job_card_items', 'job_card_id', jobs.map((j) => j.id));
+  const items = await itemsByParent(
+    'job_card_items',
+    'job_card_id',
+    jobs.map((j) => j.id),
+  );
   return jobs.map((j) => ({ ...j, items: items.get(j.id) ?? [] }));
 }
 
@@ -218,7 +217,11 @@ export async function getQuotations(): Promise<Quotation[]> {
     LEFT JOIN customers c ON c.id = q.customer_id
     LEFT JOIN bikes b ON b.id = q.bike_id
     ORDER BY q.created_at DESC, q.id DESC`);
-  const items = await itemsByParent('quotation_items', 'quotation_id', rows.map((q) => q.id));
+  const items = await itemsByParent(
+    'quotation_items',
+    'quotation_id',
+    rows.map((q) => q.id),
+  );
   return rows.map((q) => ({ ...q, items: items.get(q.id) ?? [] }));
 }
 
@@ -294,7 +297,8 @@ export async function getAttendanceMonth(month: string): Promise<AttendanceSumma
     [month],
   );
   return rows.map((r) => {
-    const present = Number(r.present), halfDay = Number(r.halfDay);
+    const present = Number(r.present),
+      halfDay = Number(r.halfDay);
     return { staffId: r.staffId, name: r.name, present, halfDay, absent: Number(r.absent), leave: Number(r.leaveDays), daysWorked: present + halfDay / 2 };
   });
 }
@@ -519,7 +523,9 @@ export async function getCashCategories(): Promise<CashCategory[]> {
   const rows = await query<{ id: number; name: string; flow: 'in' | 'out'; isExpense: number; canBeDue: number }>(
     'SELECT id, name, flow, is_expense AS isExpense, can_be_due AS canBeDue FROM cash_categories ORDER BY flow, name',
   );
-  const subs = await query<{ id: number; categoryId: number; name: string }>('SELECT id, category_id AS categoryId, name FROM cash_subcategories ORDER BY name');
+  const subs = await query<{ id: number; categoryId: number; name: string }>(
+    'SELECT id, category_id AS categoryId, name FROM cash_subcategories ORDER BY name',
+  );
   return rows.map((r) => ({
     ...r,
     isExpense: Boolean(r.isExpense),
@@ -640,4 +646,41 @@ export async function getReminderNotesByBike(): Promise<Record<number, { date: s
   const out: Record<number, { date: string; note: string }[]> = {};
   for (const r of rows) (out[r.bikeId] ??= []).push({ date: r.date, note: r.note });
   return out;
+}
+
+// ---------------------------------------------------------------- sold parts (stock taking)
+
+/** One part's sold quantity for a period: over the counter (Parts Sales) and on job-card / other invoices. */
+export interface SoldPartRow {
+  partId: number | null;
+  sku: string;
+  name: string;
+  category: string;
+  counterQty: number;
+  jobQty: number;
+  /** Line value after line discounts (LKR). */
+  amount: number;
+  /** Part of `amount` sold over the counter (Parts Sales). */
+  counterAmount: number;
+  /** Stock on hand now (null if the part was deleted). */
+  stock: number | null;
+}
+
+/** Parts that left stock on invoices dated from–to (inclusive, YYYY-MM-DD), one row per part. */
+export async function getSoldPartsSummary(from: string, to: string): Promise<SoldPartRow[]> {
+  return query<SoldPartRow>(
+    `SELECT ii.part_id AS partId, COALESCE(p.sku, '') AS sku, COALESCE(p.part_name, ii.description) AS name, COALESCE(p.category, '') AS category,
+            CAST(COALESCE(SUM(CASE WHEN i.is_parts_sale = 1 THEN ii.quantity ELSE 0 END), 0) AS SIGNED) AS counterQty,
+            CAST(COALESCE(SUM(CASE WHEN i.is_parts_sale = 1 THEN 0 ELSE ii.quantity END), 0) AS SIGNED) AS jobQty,
+            COALESCE(SUM(GREATEST(ii.quantity * ii.unit_price - ii.discount, 0)), 0) AS amount,
+            COALESCE(SUM(CASE WHEN i.is_parts_sale = 1 THEN GREATEST(ii.quantity * ii.unit_price - ii.discount, 0) ELSE 0 END), 0) AS counterAmount,
+            p.stock_qty AS stock
+     FROM invoice_items ii
+     JOIN invoices i ON i.id = ii.invoice_id
+     LEFT JOIN inventory_parts p ON p.id = ii.part_id
+     WHERE ii.item_type = 'part' AND i.invoice_date BETWEEN ? AND ?
+     GROUP BY ii.part_id, COALESCE(p.sku, ''), COALESCE(p.part_name, ii.description), COALESCE(p.category, ''), p.stock_qty
+     ORDER BY name`,
+    [from, to],
+  );
 }
