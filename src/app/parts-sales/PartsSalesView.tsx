@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ClipboardList,
+  FileDown,
   ImageIcon,
   LayoutGrid,
   ListChecks,
@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { createPartsSale } from '@/actions/billing';
 import { InvoicePrintModal, invoiceBalance } from '@/components/InvoicePrint';
-import { SoldPartsReport } from './SoldPartsReport';
+import { downloadSoldPartsPdf, type PartRow } from './soldPartsPdf';
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
 import { Badge, EmptyRow, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
@@ -82,9 +82,8 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
   const cashierOptions = useMemo(() => [...new Set(sales.map((s) => s.cashierName).filter((c): c is string => !!c))].sort(), [sales]);
   const partOptions = useMemo(() => [...new Set(sales.flatMap((s) => s.items.map((it) => it.name)))].sort((a, b) => a.localeCompare(b)), [sales]);
 
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    const [start, end] =
+  const [start, end] = useMemo(
+    () =>
       period === 'today'
         ? [today, today]
         : period === 'week'
@@ -93,7 +92,12 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
             ? [`${month}-01`, today]
             : period === 'custom'
               ? [from, to]
-              : ['', ''];
+              : ['', ''],
+    [period, today, month, from, to],
+  );
+
+  const shown = useMemo(() => {
+    const s = q.trim().toLowerCase();
     return sales.filter((i) => {
       if (start && i.date < start) return false;
       if (end && i.date > end) return false;
@@ -106,7 +110,57 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
         [i.invoiceNumber, i.customerName, i.customerPhone].some((v) => v.toLowerCase().includes(s)) || i.items.some((it) => it.name.toLowerCase().includes(s))
       );
     });
-  }, [sales, q, period, from, to, status, cashierF, partF, today, month]);
+  }, [sales, q, start, end, status, cashierF, partF]);
+
+  // Same filtered sales, shown "By sale" (one row per bill) or "By part" (quantity per part, for stock taking).
+  const [view, setView] = useState<'sales' | 'parts'>('sales');
+  const partRows = useMemo<PartRow[]>(() => {
+    const byId = new Map(parts.map((p) => [p.id, p]));
+    const rows = new Map<string, PartRow>();
+    for (const sale of shown) {
+      for (const it of sale.items) {
+        if (partF && it.name !== partF) continue;
+        const p = it.partId ? byId.get(it.partId) : undefined;
+        const key = it.partId ? `p${it.partId}` : `n${it.name}`;
+        const row = rows.get(key) ?? {
+          key,
+          name: p?.name ?? it.name,
+          sku: p?.sku ?? '',
+          category: p?.category ?? '',
+          bills: 0,
+          qty: 0,
+          value: 0,
+          stock: p ? p.stock : null,
+        };
+        row.bills += 1;
+        row.qty += it.qty;
+        row.value += Math.max(0, it.qty * it.unitPrice - (it.discount ?? 0));
+        rows.set(key, row);
+      }
+    }
+    return [...rows.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
+  }, [shown, parts, partF]);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const downloadPdf = async () => {
+    setPdfBusy(true);
+    try {
+      const note = [
+        partF && `Part: ${partF}`,
+        status !== 'all' && (status === 'paid' ? 'Paid only' : 'On credit'),
+        cashierF && `Cashier: ${cashierF}`,
+        q.trim() && `Search: "${q.trim()}"`,
+      ]
+        .filter(Boolean)
+        .join('   |   ');
+      await downloadSoldPartsPdf(partRows, {
+        period: !start ? 'All dates' : start === end ? start : `${start} to ${end}`,
+        filters: note,
+        fileDate: !start ? today : start === end ? start : `${start}_to_${end}`,
+      });
+    } finally {
+      setPdfBusy(false);
+    }
+  };
 
   const shownTotals = useMemo(
     () => ({
@@ -232,6 +286,30 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
                   Clear filters
                 </button>
               )}
+              <div className="flex items-center gap-2 sm:ml-auto">
+                <div className="flex rounded-lg border border-slate-300 bg-white p-0.5 text-xs font-medium">
+                  {(
+                    [
+                      ['sales', 'By sale'],
+                      ['parts', 'By part'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setView(key)}
+                      className={`rounded-md px-3 py-1 ${view === key ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {view === 'parts' && (
+                  <button type="button" onClick={downloadPdf} disabled={pdfBusy} className={btn('primary', 'sm')}>
+                    <FileDown className="h-3.5 w-3.5" /> {pdfBusy ? 'Preparing…' : 'Download PDF'}
+                  </button>
+                )}
+              </div>
             </div>
             <p className="text-xs text-slate-500">
               <B>{shown.length}</B> {shown.length === 1 ? 'sale' : 'sales'} · <B>{shownTotals.units}</B> {partF ? `× ${partF}` : 'parts'} · total{' '}
@@ -245,7 +323,59 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
             </p>
           </div>
 
-          <div className={`${cardCls} overflow-hidden`}>
+          {view === 'parts' && (
+            <div className={`${cardCls} overflow-hidden`}>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className={theadRowCls}>
+                      <th className="px-4 py-3">#</th>
+                      <th className="px-4 py-3">Part</th>
+                      <th className="px-4 py-3">SKU</th>
+                      <th className="px-4 py-3 text-right">Bills</th>
+                      <th className="px-4 py-3 text-right">Qty Sold</th>
+                      <th className="px-4 py-3 text-right">Value</th>
+                      <th className="px-4 py-3 text-right">Stock Now</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {partRows.length === 0 && <EmptyRow colSpan={7}>{filtered ? 'No parts sold for these filters.' : 'No parts sold yet.'}</EmptyRow>}
+                    {partRows.map((r, i) => (
+                      <tr key={r.key} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2.5 text-xs text-slate-400">{i + 1}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-slate-900">{r.name}</div>
+                          {r.category && <div className="text-[11px] text-slate-400">{r.category}</div>}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-slate-600">{r.sku || '—'}</td>
+                        <td className="px-4 py-2.5 text-right text-slate-600">{r.bills}</td>
+                        <td className="px-4 py-2.5 text-right font-bold text-slate-900">{r.qty}</td>
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap text-slate-700">{formatLKR(r.value)}</td>
+                        <td className={`px-4 py-2.5 text-right font-medium ${r.stock != null && r.stock <= 0 ? 'text-rose-600' : 'text-slate-700'}`}>
+                          {r.stock ?? '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  {partRows.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-200 bg-slate-50 text-sm font-semibold">
+                        <td className="px-4 py-2.5" colSpan={3}>
+                          Total · {partRows.length} parts
+                        </td>
+                        <td className="px-4 py-2.5 text-right">{shown.length}</td>
+                        <td className="px-4 py-2.5 text-right">{partRows.reduce((s, r) => s + r.qty, 0)}</td>
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">{formatLKR(partRows.reduce((s, r) => s + r.value, 0))}</td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className={`${cardCls} overflow-hidden ${view === 'parts' ? 'hidden' : ''}`}>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left">
                 <thead>
@@ -303,11 +433,6 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
               </table>
             </div>
           </div>
-          {/* Quantity per part (with its own filters and PDF) under the sales list. */}
-          <h3 className="flex items-center gap-2 pt-2 text-base font-semibold text-slate-900">
-            <ClipboardList className="h-4 w-4 text-blue-600" /> Sold Qty &amp; Stock
-          </h3>
-          <SoldPartsReport />
         </>
       )}
 

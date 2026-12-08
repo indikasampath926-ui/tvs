@@ -7,7 +7,6 @@ import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import { insertItems, sanitizeItems } from '@/lib/line-items';
 import { settleInvoice, syncJobInvoice } from '@/lib/invoice-sync';
 import { SETTLEMENT_METHODS, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
-import { getSoldPartsSummary, type SoldPartRow } from '@/lib/data';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -411,19 +410,4 @@ export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
       return `Invoice ${inv.num} updated`;
     });
   });
-}
-
-/** Sold-parts report for the Parts Sales page (quantities per part for a date range). Read-only. */
-export async function getSoldPartsReport(from: string, to: string): Promise<{ ok: true; rows: SoldPartRow[] } | { ok: false; error: string }> {
-  try {
-    await requirePermission('parts_sales', 'view');
-    const f = dateStr(from, 'From date');
-    const t = dateStr(to, 'To date');
-    if (f > t) throw new UserError('The From date is after the To date.');
-    return { ok: true, rows: await getSoldPartsSummary(f, t) };
-  } catch (err) {
-    if (err instanceof UserError) return { ok: false, error: err.message };
-    console.error(err);
-    return { ok: false, error: 'Could not load the sold parts report.' };
-  }
 }
