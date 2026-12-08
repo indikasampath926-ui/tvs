@@ -39,7 +39,7 @@ const B = ({ children }: { children: React.ReactNode }) => <span className="font
 export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: Invoice[]; customers: Customer[]; parts: Part[]; cashiers: string[] }) {
   const [q, setQ] = useState('');
   // The page opens on the New Sale form; the second tab lists the sales already made.
-  const [tab, setTab] = useState<'new' | 'sold' | 'qty'>('new');
+  const [tab, setTab] = useState<'new' | 'sold'>('new');
   // Bumped after each sale (or "Clear") to give the cashier a fresh, empty form.
   const [formKey, setFormKey] = useState(0);
   const [receipt, setReceipt] = useState<Invoice | null>(null);
@@ -136,7 +136,6 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
             [
               ['new', 'New Sale', ShoppingCart],
               ['sold', `Sold Parts (${sales.length})`, ListChecks],
-              ['qty', 'Sold Qty & Stock', ClipboardList],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
@@ -180,8 +179,6 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
           />
         </div>
       )}
-      {tab === 'qty' && <SoldPartsReport />}
-
       {tab === 'sold' && (
         <>
           <div className={`${cardCls} space-y-3 p-4`}>
@@ -306,6 +303,11 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
               </table>
             </div>
           </div>
+          {/* Quantity per part (with its own filters and PDF) under the sales list. */}
+          <h3 className="flex items-center gap-2 pt-2 text-base font-semibold text-slate-900">
+            <ClipboardList className="h-4 w-4 text-blue-600" /> Sold Qty &amp; Stock
+          </h3>
+          <SoldPartsReport />
         </>
       )}
 

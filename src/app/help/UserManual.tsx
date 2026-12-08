@@ -451,9 +451,9 @@ export function UserManual() {
             receipt again. Stock is deducted immediately, and the cash part of the payment goes into the Cashbook.
           </P>
           <P>
-            For stock taking, open <B>Sold Qty &amp; Stock</B>. It lists each part with the quantity sold over the counter and on job cards for the chosen
-            period (Today by default), the total, its value and the stock on hand now. Press <B>Download PDF</B> for a printable sheet with a blank{' '}
-            <B>Counted</B> column to write the shelf count in.
+            For stock taking, use the <B>Sold Qty &amp; Stock</B> table under the sales list in the <B>Sold Parts</B> tab. It lists each part with the quantity
+            sold over the counter and on job cards for the chosen period (Today by default), the total, its value and the stock on hand now. Press{' '}
+            <B>Download PDF</B> for a printable sheet with a blank <B>Counted</B> column to write the shelf count in.
           </P>
         </Section>
 
