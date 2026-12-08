@@ -101,7 +101,11 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
       </div>
 
       {tab === 'new' && (
-        <div className={cardCls}>
+        // Same width and heading as the old "New Spare Parts Sale" popup.
+        <div className={`${cardCls} w-full max-w-3xl overflow-hidden`}>
+          <div className="border-b border-slate-200 px-6 py-4">
+            <h3 className="text-base font-semibold text-slate-900">New Spare Parts Sale</h3>
+          </div>
           <NewSaleForm
             key={formKey}
             customers={customers}
