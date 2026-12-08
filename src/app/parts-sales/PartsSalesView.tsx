@@ -156,9 +156,6 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
       {tab === 'new' && (
         // Same width and heading as the old "New Spare Parts Sale" popup.
         <div className={`${cardCls} w-full max-w-3xl overflow-hidden`}>
-          <div className="border-b border-slate-200 px-6 py-4">
-            <h3 className="text-base font-semibold text-slate-900">New Spare Parts Sale</h3>
-          </div>
           <NewSaleForm
             key={formKey}
             customers={customers}
@@ -362,27 +359,36 @@ function NewSaleForm({
           onSaved,
         );
       }}
-      className="space-y-4 p-6"
     >
-      <div className="max-w-xs">
-        <label className={labelCls}>Cashier Name</label>
-        <select
-          value={cashier}
-          onChange={(e) => {
-            setCashier(e.target.value);
-            localStorage.setItem('partsSaleCashier', e.target.value);
-          }}
-          className={inputCls}
-        >
-          <option value="">Select cashier</option>
-          {cashiers.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+      {/* Heading row: title on the left, cashier picker on the right. */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-3">
+        <h3 className="text-base font-semibold text-slate-900">New Spare Parts Sale</h3>
+        <div className="flex items-center gap-2">
+          <label htmlFor="sale-cashier" className="text-xs font-medium whitespace-nowrap text-slate-600">
+            Cashier Name
+          </label>
+          <select
+            id="sale-cashier"
+            value={cashier}
+            onChange={(e) => {
+              setCashier(e.target.value);
+              localStorage.setItem('partsSaleCashier', e.target.value);
+            }}
+            className={`${inputCls} w-48 py-1.5`}
+          >
+            <option value="">Select cashier</option>
+            {cashiers.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="space-y-4 p-6">
         {cashiers.length === 0 && (
-          <p className="mt-1 text-[11px] text-slate-500">
+          <p className="-mt-2 text-right text-[11px] text-slate-500">
             No cashiers yet — add a user with the Cashier role in{' '}
             <Link href="/settings/users" className="text-blue-600 hover:underline">
               Settings → System Users
@@ -390,73 +396,73 @@ function NewSaleForm({
             .
           </p>
         )}
-      </div>
 
-      <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-        <div>
-          <label className={labelCls}>Registered Customer</label>
-          <SearchSelect
-            options={customerOptions}
-            value={customerId}
-            onChange={(v) => {
-              setCustomerId(v);
-              if (!v) setCredit(0);
-            }}
-            clearable
-            placeholder="Walk-in (optional — pick to allow credit)"
-            emptyText="No customer with that name or phone"
-          />
-        </div>
-        {!customerId && (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className={labelCls}>Customer Name</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Optional" className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>Phone</label>
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} placeholder="Optional" className={inputCls} />
-            </div>
+        <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div>
+            <label className={labelCls}>Registered Customer</label>
+            <SearchSelect
+              options={customerOptions}
+              value={customerId}
+              onChange={(v) => {
+                setCustomerId(v);
+                if (!v) setCredit(0);
+              }}
+              clearable
+              placeholder="Walk-in (optional — pick to allow credit)"
+              emptyText="No customer with that name or phone"
+            />
           </div>
-        )}
-      </div>
-
-      <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems partsOnly />
-
-      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr]">
-        <div>
-          <label className={labelCls}>Bill Discount (LKR)</label>
-          <input
-            type="number"
-            min={0}
-            max={subtotal}
-            value={discount}
-            onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
-            className={inputCls}
-          />
-          <p className="mt-3 text-xs text-slate-500">Net Total</p>
-          <p className="text-lg font-bold text-slate-900">{formatLKR(net)}</p>
-        </div>
-        <div>
-          <label className={labelCls}>Payment</label>
-          {customerId ? (
-            <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} credit={credit} onCreditChange={setCredit} />
-          ) : (
-            <>
-              <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} />
-              <p className="mt-1 text-[11px] text-slate-500">Walk-in sales are paid in full. Pick a registered customer above to sell on credit.</p>
-            </>
+          {!customerId && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className={labelCls}>Customer Name</label>
+                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Optional" className={inputCls} />
+              </div>
+              <div>
+                <label className={labelCls}>Phone</label>
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={20} placeholder="Optional" className={inputCls} />
+              </div>
+            </div>
           )}
         </div>
-      </div>
 
-      <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
-        <button type="button" onClick={onClear} disabled={pending} className={btn('secondary')}>
-          Clear
-        </button>
-        <button type="submit" disabled={pending || items.length === 0 || !balanced} className={btn('success')}>
-          {pending ? 'Saving…' : 'Complete Sale'}
-        </button>
+        <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems partsOnly />
+
+        <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr]">
+          <div>
+            <label className={labelCls}>Bill Discount (LKR)</label>
+            <input
+              type="number"
+              min={0}
+              max={subtotal}
+              value={discount}
+              onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
+              className={inputCls}
+            />
+            <p className="mt-3 text-xs text-slate-500">Net Total</p>
+            <p className="text-lg font-bold text-slate-900">{formatLKR(net)}</p>
+          </div>
+          <div>
+            <label className={labelCls}>Payment</label>
+            {customerId ? (
+              <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} credit={credit} onCreditChange={setCredit} />
+            ) : (
+              <>
+                <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} />
+                <p className="mt-1 text-[11px] text-slate-500">Walk-in sales are paid in full. Pick a registered customer above to sell on credit.</p>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+          <button type="button" onClick={onClear} disabled={pending} className={btn('secondary')}>
+            Clear
+          </button>
+          <button type="submit" disabled={pending || items.length === 0 || !balanced} className={btn('success')}>
+            {pending ? 'Saving…' : 'Complete Sale'}
+          </button>
+        </div>
       </div>
     </form>
   );
