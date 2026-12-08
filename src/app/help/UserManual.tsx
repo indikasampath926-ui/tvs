@@ -438,7 +438,8 @@ export function UserManual() {
                 the red <B>×</B> to remove a line. A part cannot be sold beyond its stock.
               </>,
               <>
-                Enter any <B>Bill Discount (LKR)</B> and the payment, and check the <B>Cashier Name</B> at the top.
+                Enter any <B>Bill Discount (LKR)</B> and the payment, and check the cashier at the top of the cart. Payment and <B>Complete Sale</B> are on the
+                right, under the products.
               </>,
               <>
                 Press <B>Complete Sale</B>. The receipt opens for printing and the form clears for the next customer.
