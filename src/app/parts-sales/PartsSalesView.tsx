@@ -623,7 +623,7 @@ function NewSaleForm({
                 />
               </div>
               {/* Opens the Add New Spare Part form here (the cart is kept); the new part appears in the tiles after saving. */}
-              <button type="button" onClick={() => setAddPartOpen(true)} className={`${btn('secondary')} justify-center whitespace-nowrap`}>
+              <button type="button" onClick={() => setAddPartOpen(true)} className={`${btn('primary')} justify-center whitespace-nowrap`}>
                 <Plus className="h-4 w-4" /> Add New Part / Oil
               </button>
             </div>
