@@ -27,6 +27,9 @@ const CATEGORY_CLS: Record<string, string> = {
 };
 
 /** One cash movement on the day (Cash In / Out tab). */
+/** Filter dropdowns: compact, not full width. */
+const filterSelCls = 'w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none sm:w-56';
+
 type Entry = {
   key: string;
   date: string;
@@ -66,6 +69,8 @@ export function CashBookView({
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('cash');
   const [addOpen, setAddOpen] = useState(false);
+  // Bumped after saving (or Cancel) to give the inline entry form a fresh, empty state.
+  const [entryKey, setEntryKey] = useState(0);
   const [handOpen, setHandOpen] = useState(false);
   const { pending, run } = useAction();
   const can = useCan();
@@ -274,7 +279,8 @@ export function CashBookView({
               <HandCoins className="h-4 w-4" /> Hand Over Cash
             </button>
           )}
-          {can('cashbook', 'add') && (
+          {/* On Cash In / Out the entry form is already open on the left. */}
+          {can('cashbook', 'add') && tab !== 'cash' && (
             <button onClick={() => setAddOpen(true)} className={btn('primary')}>
               <Plus className="h-4 w-4" /> Add Entry
             </button>
@@ -282,248 +288,271 @@ export function CashBookView({
         </div>
       </div>
 
-      {tab !== 'supplier' && (
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={catF}
-            onChange={(e) => {
-              setCatF(e.target.value);
-              setSubF('');
-            }}
-            title="Category"
-            className={`${inputCls} w-auto py-1.5 text-xs ${catF ? 'border-blue-400 text-blue-700' : ''}`}
-          >
-            <option value="">All categories</option>
-            {catOptions.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <select
-            value={subF}
-            onChange={(e) => setSubF(e.target.value)}
-            disabled={!catF || subOptions.length === 0}
-            title={!catF ? 'Pick a category first' : 'Sub category'}
-            className={`${inputCls} w-auto py-1.5 text-xs disabled:opacity-50 ${subF ? 'border-blue-400 text-blue-700' : ''}`}
-          >
-            <option value="">{!catF ? 'Sub category (pick a category)' : subOptions.length ? 'All sub categories' : 'No sub categories'}</option>
-            {subOptions.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          {filterOn && (
-            <button
-              type="button"
-              onClick={() => {
-                setCatF('');
-                setSubF('');
+      {/* Cash In / Out: the entry form stays open on the left; the day's entries, filters and balances on the right. */}
+      <div className={tab === 'cash' && can('cashbook', 'add') ? 'grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]' : ''}>
+        {tab === 'cash' && can('cashbook', 'add') && (
+          <div className={`${cardCls} overflow-hidden lg:sticky lg:top-4`}>
+            <div className="border-b border-slate-200 px-5 py-3">
+              <h3 className="text-base font-semibold text-slate-900">Add Cash Ledger Entry</h3>
+            </div>
+            <EntryForm
+              key={`${entryKey}-${date}`}
+              categories={categories}
+              defaultDate={date}
+              onClose={() => setEntryKey((k) => k + 1)}
+              onAdded={(isDue) => {
+                if (isDue) setTab('due');
               }}
-              className="text-xs font-medium text-blue-600 hover:underline"
-            >
-              Clear filter
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className={`${cardCls} overflow-hidden`}>
-        <div className="overflow-x-auto">
-          {tab === 'cash' && (
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className={theadRowCls}>
-                  <th className="px-4 py-3">Date</th>
-                  <th className="px-4 py-3">Description</th>
-                  <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3 text-right">Cash In</th>
-                  <th className="px-4 py-3 text-right">Cash Out</th>
-                  <th className="w-10 px-4 py-3" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {shownEntries.length === 0 && (
-                  <EmptyRow colSpan={6}>{filterOn ? `No ${subF || catF} entries on ${dayName}.` : `No cash in or out on ${dayName}.`}</EmptyRow>
-                )}
-                {shownEntries.map((o) => (
-                  <tr key={o.key} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{o.date}</td>
-                    <td className="px-4 py-2.5 font-medium text-slate-900">{o.description}</td>
-                    <td className="px-4 py-2.5">
-                      <Badge cls={categoryCls(o.category)}>{o.category}</Badge>
-                      {o.subcategory && <div className="mt-0.5 text-[11px] text-slate-500">› {o.subcategory}</div>}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-emerald-700">{o.cashIn ? formatLKR(o.cashIn) : ''}</td>
-                    <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{o.cashOut ? formatLKR(o.cashOut) : ''}</td>
-                    <td className="px-4 py-2.5 text-right">
-                      {o.expenseId && can('cashbook', 'delete') && (
-                        <button
-                          title="Delete"
-                          disabled={pending}
-                          onClick={() => confirm(`Delete "${o.description}"?`) && run(() => deleteExpense(o.expenseId!))}
-                          className="text-rose-400 hover:text-rose-700"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
+            />
+          </div>
+        )}
+        <div className="min-w-0 space-y-3">
+          {tab !== 'supplier' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={catF}
+                onChange={(e) => {
+                  setCatF(e.target.value);
+                  setSubF('');
+                }}
+                title="Category"
+                className={`${filterSelCls} ${catF ? 'border-blue-400 text-blue-700' : ''}`}
+              >
+                <option value="">All categories</option>
+                {catOptions.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
                 ))}
-              </tbody>
-              <tfoot className="border-t border-slate-200 bg-slate-50 text-sm">
-                {filterOn && (
-                  <tr className="bg-blue-50/60">
-                    <td colSpan={3} className="px-4 py-2 text-right font-semibold text-blue-800">
-                      {subF ? `${catF} › ${subF}` : catF} on {dayName}
-                    </td>
-                    <td className="px-4 py-2 text-right font-bold text-emerald-700">{formatLKR(sum(shownEntries, 'cashIn'))}</td>
-                    <td className="px-4 py-2 text-right font-bold text-slate-900">{formatLKR(sum(shownEntries, 'cashOut'))}</td>
-                    <td />
-                  </tr>
-                )}
-                <tr>
-                  <td colSpan={3} className="px-4 py-2 text-right text-slate-600">
-                    Opening balance
-                  </td>
-                  <td colSpan={2} className="px-4 py-2 text-right font-semibold text-slate-900">
-                    {formatLKR(opening)}
-                  </td>
-                  <td />
-                </tr>
-                <tr>
-                  <td colSpan={3} className="px-4 py-2 text-right font-semibold text-slate-600">
-                    Totals for {dayName}
-                  </td>
-                  <td className="px-4 py-2 text-right font-bold text-emerald-700">{formatLKR(totals.cashIn)}</td>
-                  <td className="px-4 py-2 text-right font-bold text-slate-900">{formatLKR(totals.cashOut)}</td>
-                  <td />
-                </tr>
-                <tr className="border-t border-slate-200">
-                  <td colSpan={3} className="px-4 py-2.5 text-right font-bold text-slate-700">
-                    Closing balance (cash in hand)
-                  </td>
-                  <td colSpan={2} className={`px-4 py-2.5 text-right text-base font-bold ${closing < 0 ? 'text-rose-600' : 'text-blue-700'}`}>
-                    {formatLKR(closing)}
-                  </td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
+              </select>
+              <select
+                value={subF}
+                onChange={(e) => setSubF(e.target.value)}
+                disabled={!catF || subOptions.length === 0}
+                title={!catF ? 'Pick a category first' : 'Sub category'}
+                className={`${filterSelCls} disabled:opacity-50 ${subF ? 'border-blue-400 text-blue-700' : ''}`}
+              >
+                <option value="">{!catF ? 'Sub category (pick a category)' : subOptions.length ? 'All sub categories' : 'No sub categories'}</option>
+                {subOptions.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              {filterOn && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatF('');
+                    setSubF('');
+                  }}
+                  className="text-xs font-medium text-blue-600 hover:underline"
+                >
+                  Clear filter
+                </button>
+              )}
+            </div>
           )}
 
-          {tab === 'due' && (
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className={theadRowCls}>
-                  <th className="px-4 py-3">Added</th>
-                  <th className="px-4 py-3">Description</th>
-                  <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3">Due Date</th>
-                  <th className="px-4 py-3 text-right">Amount</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="w-10 px-4 py-3" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {shownDue.length === 0 && (
-                  <EmptyRow colSpan={7}>{filterOn ? 'No due payments in this category.' : 'No due payments. Use “Add Entry” → Due Payment.'}</EmptyRow>
-                )}
-                {shownDue.map((e) => {
-                  const overdue = e.status !== 'Done' && e.dueDate && e.dueDate < today;
-                  return (
-                    <tr key={e.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{e.date}</td>
-                      <td className="px-4 py-2.5 font-medium text-slate-900">{e.description}</td>
-                      <td className="px-4 py-2.5">
-                        <Badge cls={categoryCls(e.category)}>{e.category}</Badge>
-                        {e.subcategory && <div className="mt-0.5 text-[11px] text-slate-500">› {e.subcategory}</div>}
-                      </td>
-                      <td className={`px-4 py-2.5 text-xs whitespace-nowrap ${overdue ? 'font-semibold text-rose-600' : 'text-slate-600'}`}>
-                        {e.dueDate ?? '—'}
-                        {overdue && ' (overdue)'}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(e.amount)}</td>
-                      <td className="px-4 py-2.5">
-                        <PayStatusSelect
-                          value={e.status}
-                          disabled={pending || !can('cashbook', 'edit')}
-                          onChange={(s) => run(() => setExpenseStatus(e.id, s))}
-                        />
-                        {e.paidDate && <div className="mt-1 text-[11px] text-slate-400">Paid {e.paidDate}</div>}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        {can('cashbook', 'delete') && (
-                          <button
-                            title="Delete"
-                            disabled={pending}
-                            onClick={() => confirm(`Delete "${e.description}" (${formatLKR(e.amount)})?`) && run(() => deleteExpense(e.id))}
-                            className="text-rose-400 hover:text-rose-700"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </td>
+          <div className={`${cardCls} overflow-hidden`}>
+            <div className="overflow-x-auto">
+              {tab === 'cash' && (
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className={theadRowCls}>
+                      <th className="px-4 py-3">Date</th>
+                      <th className="px-4 py-3">Description</th>
+                      <th className="px-4 py-3">Category</th>
+                      <th className="px-4 py-3 text-right">Cash In</th>
+                      <th className="px-4 py-3 text-right">Cash Out</th>
+                      <th className="w-10 px-4 py-3" />
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {shownEntries.length === 0 && (
+                      <EmptyRow colSpan={6}>{filterOn ? `No ${subF || catF} entries on ${dayName}.` : `No cash in or out on ${dayName}.`}</EmptyRow>
+                    )}
+                    {shownEntries.map((o) => (
+                      <tr key={o.key} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{o.date}</td>
+                        <td className="px-4 py-2.5 font-medium text-slate-900">{o.description}</td>
+                        <td className="px-4 py-2.5">
+                          <Badge cls={categoryCls(o.category)}>{o.category}</Badge>
+                          {o.subcategory && <div className="mt-0.5 text-[11px] text-slate-500">› {o.subcategory}</div>}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-emerald-700">{o.cashIn ? formatLKR(o.cashIn) : ''}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{o.cashOut ? formatLKR(o.cashOut) : ''}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          {o.expenseId && can('cashbook', 'delete') && (
+                            <button
+                              title="Delete"
+                              disabled={pending}
+                              onClick={() => confirm(`Delete "${o.description}"?`) && run(() => deleteExpense(o.expenseId!))}
+                              className="text-rose-400 hover:text-rose-700"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="border-t border-slate-200 bg-slate-50 text-sm">
+                    {filterOn && (
+                      <tr className="bg-blue-50/60">
+                        <td colSpan={3} className="px-4 py-2 text-right font-semibold text-blue-800">
+                          {subF ? `${catF} › ${subF}` : catF} on {dayName}
+                        </td>
+                        <td className="px-4 py-2 text-right font-bold text-emerald-700">{formatLKR(sum(shownEntries, 'cashIn'))}</td>
+                        <td className="px-4 py-2 text-right font-bold text-slate-900">{formatLKR(sum(shownEntries, 'cashOut'))}</td>
+                        <td />
+                      </tr>
+                    )}
+                    <tr>
+                      <td colSpan={3} className="px-4 py-2 text-right text-slate-600">
+                        Opening balance
+                      </td>
+                      <td colSpan={2} className="px-4 py-2 text-right font-semibold text-slate-900">
+                        {formatLKR(opening)}
+                      </td>
+                      <td />
+                    </tr>
+                    <tr>
+                      <td colSpan={3} className="px-4 py-2 text-right font-semibold text-slate-600">
+                        Totals for {dayName}
+                      </td>
+                      <td className="px-4 py-2 text-right font-bold text-emerald-700">{formatLKR(totals.cashIn)}</td>
+                      <td className="px-4 py-2 text-right font-bold text-slate-900">{formatLKR(totals.cashOut)}</td>
+                      <td />
+                    </tr>
+                    <tr className="border-t border-slate-200">
+                      <td colSpan={3} className="px-4 py-2.5 text-right font-bold text-slate-700">
+                        Closing balance (cash in hand)
+                      </td>
+                      <td colSpan={2} className={`px-4 py-2.5 text-right text-base font-bold ${closing < 0 ? 'text-rose-600' : 'text-blue-700'}`}>
+                        {formatLKR(closing)}
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+              )}
 
-          {tab === 'supplier' && (
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className={theadRowCls}>
-                  <th className="px-4 py-3">Bill Date</th>
-                  <th className="px-4 py-3">Supplier / Invoice</th>
-                  <th className="px-4 py-3">Payment</th>
-                  <th className="px-4 py-3 text-right">Amount</th>
-                  <th className="px-4 py-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {supplierBills.length === 0 && (
-                  <EmptyRow colSpan={5}>No credit or cheque supplier bills. Add them under Spare Parts → Supplier Invoices.</EmptyRow>
-                )}
-                {supplierBills.map((p) => {
-                  const overdue = p.status !== 'Done' && p.dueDate && p.dueDate < today;
-                  return (
-                    <tr key={p.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{p.billDate}</td>
-                      <td className="px-4 py-2.5">
-                        <div className="font-medium text-slate-900">{p.supplierName}</div>
-                        {p.billNo && <div className="text-xs text-slate-500">Invoice #{p.billNo}</div>}
-                      </td>
-                      <td className="px-4 py-2.5 text-xs">
-                        <Badge cls={p.paymentType === 'Cheque' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-amber-200 bg-amber-50 text-amber-800'}>
-                          {p.paymentType}
-                        </Badge>
-                        <div className={`mt-1 ${overdue ? 'font-semibold text-rose-600' : 'text-slate-500'}`}>
-                          {p.paymentType === 'Cheque'
-                            ? `#${p.chequeNo}${p.chequeBank ? ` • ${p.chequeBank}` : ''} • dated ${p.dueDate}`
-                            : p.dueDate
-                              ? `Due ${p.dueDate}`
-                              : 'No due date'}
-                          {overdue && ' (overdue)'}
-                        </div>
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
-                        {formatLKR(p.total)}
-                        {p.paidAmount > 0 && p.paidAmount < p.total && (
-                          <div className="text-[11px] font-normal text-emerald-700">Paid {formatLKR(p.paidAmount)}</div>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <SupplierPayCell bill={p} />
-                      </td>
+              {tab === 'due' && (
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className={theadRowCls}>
+                      <th className="px-4 py-3">Added</th>
+                      <th className="px-4 py-3">Description</th>
+                      <th className="px-4 py-3">Category</th>
+                      <th className="px-4 py-3">Due Date</th>
+                      <th className="px-4 py-3 text-right">Amount</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="w-10 px-4 py-3" />
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {shownDue.length === 0 && (
+                      <EmptyRow colSpan={7}>{filterOn ? 'No due payments in this category.' : 'No due payments. Use “Add Entry” → Due Payment.'}</EmptyRow>
+                    )}
+                    {shownDue.map((e) => {
+                      const overdue = e.status !== 'Done' && e.dueDate && e.dueDate < today;
+                      return (
+                        <tr key={e.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{e.date}</td>
+                          <td className="px-4 py-2.5 font-medium text-slate-900">{e.description}</td>
+                          <td className="px-4 py-2.5">
+                            <Badge cls={categoryCls(e.category)}>{e.category}</Badge>
+                            {e.subcategory && <div className="mt-0.5 text-[11px] text-slate-500">› {e.subcategory}</div>}
+                          </td>
+                          <td className={`px-4 py-2.5 text-xs whitespace-nowrap ${overdue ? 'font-semibold text-rose-600' : 'text-slate-600'}`}>
+                            {e.dueDate ?? '—'}
+                            {overdue && ' (overdue)'}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(e.amount)}</td>
+                          <td className="px-4 py-2.5">
+                            <PayStatusSelect
+                              value={e.status}
+                              disabled={pending || !can('cashbook', 'edit')}
+                              onChange={(s) => run(() => setExpenseStatus(e.id, s))}
+                            />
+                            {e.paidDate && <div className="mt-1 text-[11px] text-slate-400">Paid {e.paidDate}</div>}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            {can('cashbook', 'delete') && (
+                              <button
+                                title="Delete"
+                                disabled={pending}
+                                onClick={() => confirm(`Delete "${e.description}" (${formatLKR(e.amount)})?`) && run(() => deleteExpense(e.id))}
+                                className="text-rose-400 hover:text-rose-700"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+
+              {tab === 'supplier' && (
+                <table className="w-full border-collapse text-left">
+                  <thead>
+                    <tr className={theadRowCls}>
+                      <th className="px-4 py-3">Bill Date</th>
+                      <th className="px-4 py-3">Supplier / Invoice</th>
+                      <th className="px-4 py-3">Payment</th>
+                      <th className="px-4 py-3 text-right">Amount</th>
+                      <th className="px-4 py-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {supplierBills.length === 0 && (
+                      <EmptyRow colSpan={5}>No credit or cheque supplier bills. Add them under Spare Parts → Supplier Invoices.</EmptyRow>
+                    )}
+                    {supplierBills.map((p) => {
+                      const overdue = p.status !== 'Done' && p.dueDate && p.dueDate < today;
+                      return (
+                        <tr key={p.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{p.billDate}</td>
+                          <td className="px-4 py-2.5">
+                            <div className="font-medium text-slate-900">{p.supplierName}</div>
+                            {p.billNo && <div className="text-xs text-slate-500">Invoice #{p.billNo}</div>}
+                          </td>
+                          <td className="px-4 py-2.5 text-xs">
+                            <Badge
+                              cls={p.paymentType === 'Cheque' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-amber-200 bg-amber-50 text-amber-800'}
+                            >
+                              {p.paymentType}
+                            </Badge>
+                            <div className={`mt-1 ${overdue ? 'font-semibold text-rose-600' : 'text-slate-500'}`}>
+                              {p.paymentType === 'Cheque'
+                                ? `#${p.chequeNo}${p.chequeBank ? ` • ${p.chequeBank}` : ''} • dated ${p.dueDate}`
+                                : p.dueDate
+                                  ? `Due ${p.dueDate}`
+                                  : 'No due date'}
+                              {overdue && ' (overdue)'}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
+                            {formatLKR(p.total)}
+                            {p.paidAmount > 0 && p.paidAmount < p.total && (
+                              <div className="text-[11px] font-normal text-emerald-700">Paid {formatLKR(p.paidAmount)}</div>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <SupplierPayCell bill={p} />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -569,11 +598,22 @@ function HandOverForm({ date, amount, onClose, onDone }: { date: string; amount:
   );
 }
 
-function EntryForm({ categories, onClose, onAdded }: { categories: CashCategory[]; onClose: () => void; onAdded: (isDue: boolean) => void }) {
+function EntryForm({
+  categories,
+  onClose,
+  onAdded,
+  defaultDate,
+}: {
+  categories: CashCategory[];
+  onClose: () => void;
+  onAdded: (isDue: boolean) => void;
+  /** Pre-filled date (the Cash Ledger day being viewed); today if not given. */
+  defaultDate?: string;
+}) {
   const [category, setCategory] = useState<string>(() => (categories.some((c) => c.name === 'Expense') ? 'Expense' : (categories[0]?.name ?? '')));
   const [subcategory, setSubcategory] = useState('');
   const [payType, setPayType] = useState<'Cash' | 'Due'>('Cash');
-  const [date, setDate] = useState(isoDate());
+  const [date, setDate] = useState(defaultDate ?? isoDate());
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [dueDate, setDueDate] = useState('');
