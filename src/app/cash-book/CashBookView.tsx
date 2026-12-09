@@ -258,60 +258,6 @@ export function CashBookView({
               {t.label} ({t.count})
             </button>
           ))}
-          {/* Date range: From – To (one day when both are the same). Arrows move the whole range. */}
-          <div className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              title={single ? 'Previous day' : `Previous ${span} days`}
-              onClick={() => goRange(addDays(from, -span), addDays(date, -span))}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <input
-              type="date"
-              value={from}
-              max={date}
-              title="From"
-              onChange={(e) => e.target.value && goRange(e.target.value, date)}
-              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
-            />
-            <span className="px-0.5 text-xs text-slate-400">to</span>
-            <input
-              type="date"
-              value={date}
-              min={from}
-              max={today}
-              title="To"
-              onChange={(e) => e.target.value && goRange(from, e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
-            />
-            <button
-              type="button"
-              title={single ? 'Next day' : `Next ${span} days`}
-              disabled={date >= today}
-              onClick={() => {
-                const t = addDays(date, span) > today ? today : addDays(date, span);
-                goRange(addDays(t, -(span - 1)), t);
-              }}
-              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-            <select
-              value=""
-              onChange={(e) => quick(e.target.value)}
-              title="Quick range"
-              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
-            >
-              <option value="">Quick range…</option>
-              <option value="today">Today</option>
-              <option value="yesterday">Yesterday</option>
-              <option value="week">Last 7 days</option>
-              <option value="month">This month</option>
-              <option value="lastmonth">Last month</option>
-            </select>
-          </div>
         </div>
         <div className="flex flex-wrap gap-2 self-start lg:self-auto">
           {can('cashbook', 'add') && (
@@ -384,6 +330,60 @@ export function CashBookView({
                   </option>
                 ))}
               </select>
+              {/* Date range: From – To (one day when both are the same). Arrows move the whole range. */}
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  title={single ? 'Previous day' : `Previous ${span} days`}
+                  onClick={() => goRange(addDays(from, -span), addDays(date, -span))}
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <input
+                  type="date"
+                  value={from}
+                  max={date}
+                  title="From"
+                  onChange={(e) => e.target.value && goRange(e.target.value, date)}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+                />
+                <span className="px-0.5 text-xs text-slate-400">to</span>
+                <input
+                  type="date"
+                  value={date}
+                  min={from}
+                  max={today}
+                  title="To"
+                  onChange={(e) => e.target.value && goRange(from, e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  title={single ? 'Next day' : `Next ${span} days`}
+                  disabled={date >= today}
+                  onClick={() => {
+                    const t = addDays(date, span) > today ? today : addDays(date, span);
+                    goRange(addDays(t, -(span - 1)), t);
+                  }}
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+                <select
+                  value=""
+                  onChange={(e) => quick(e.target.value)}
+                  title="Quick range"
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+                >
+                  <option value="">Quick range…</option>
+                  <option value="today">Today</option>
+                  <option value="yesterday">Yesterday</option>
+                  <option value="week">Last 7 days</option>
+                  <option value="month">This month</option>
+                  <option value="lastmonth">Last month</option>
+                </select>
+              </div>
               {filterOn && (
                 <button
                   type="button"
