@@ -98,7 +98,7 @@ export function LaborSplit({ laborLines, staff, onChange }: { laborLines: LineIt
       {/* One row: total labour charge · mechanic · % · Add */}
       <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
         <span className="shrink-0 text-xs font-semibold text-emerald-800">Total Labour Charge</span>
-        <div className="relative w-36 shrink-0">
+        <div className="relative min-w-0 flex-1 sm:w-36 sm:flex-none">
           <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400">Rs.</span>
           <input
             type="number"
@@ -115,7 +115,7 @@ export function LaborSplit({ laborLines, staff, onChange }: { laborLines: LineIt
             setDraftStaff(Number(e.target.value));
             setDraftPct('');
           }}
-          className={`${small} min-w-0 flex-1`}
+          className={`${small} min-w-0 basis-full sm:flex-1 sm:basis-auto`}
         >
           <option value={0}>Select mechanic…</option>
           {staff.map((s) => (
@@ -149,7 +149,7 @@ export function LaborSplit({ laborLines, staff, onChange }: { laborLines: LineIt
           onClick={addMechanic}
           disabled={!canAdd}
           title={!draftStaff ? 'Pick a mechanic first' : !canAdd ? 'The mechanics already have 100%' : 'Add this mechanic'}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+          className="inline-flex flex-1 shrink-0 items-center justify-center gap-1 rounded-lg bg-emerald-600 sm:flex-none px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
         >
           <Plus className="h-3.5 w-3.5" /> Add
         </button>

@@ -116,7 +116,7 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
           disabled={!!job}
           onChange={(customerId, bikeId) => setSel({ customerId, bikeId })}
         />
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
           <div>
             {/* Optional: tick to set a date — the 🔔 shows this bike on that day (Service Reminders page lists them all). */}
             <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
@@ -148,14 +148,12 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
               />
             </div>
           </div>
-          <div>
-            {wantReminder && (
-              <>
-                <label className={labelCls}>Next service date</label>
-                <input type="date" required min={isoDate()} value={reminderDate} onChange={(e) => setReminderDate(e.target.value)} className={inputCls} />
-              </>
-            )}
-          </div>
+          {wantReminder && (
+            <div>
+              <label className={labelCls}>Next service date</label>
+              <input type="date" required min={isoDate()} value={reminderDate} onChange={(e) => setReminderDate(e.target.value)} className={inputCls} />
+            </div>
+          )}
           <div>
             <label className={labelCls}>Next Service (km)</label>
             {/* Optional: printed on the bill and in the WhatsApp message. */}
