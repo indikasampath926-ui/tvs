@@ -349,7 +349,6 @@ export function CashBookView({
               key={entryKey}
               categories={categories}
               defaultDate={today}
-              lockDate
               onClose={() => setEntryKey((k) => k + 1)}
               onAdded={(isDue) => {
                 if (isDue) setTab('due');
@@ -654,15 +653,12 @@ function EntryForm({
   onClose,
   onAdded,
   defaultDate,
-  lockDate = false,
 }: {
   categories: CashCategory[];
   onClose: () => void;
   onAdded: (isDue: boolean) => void;
   /** Pre-filled date; today if not given. */
   defaultDate?: string;
-  /** The date cannot be changed (inline form: entries are always for today). */
-  lockDate?: boolean;
 }) {
   const [category, setCategory] = useState<string>(() => (categories.some((c) => c.name === 'Expense') ? 'Expense' : (categories[0]?.name ?? '')));
   const [subcategory, setSubcategory] = useState('');
@@ -766,16 +762,7 @@ function EntryForm({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelCls}>Date *</label>
-          <input
-            type="date"
-            required
-            max={isoDate()}
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            readOnly={lockDate}
-            title={lockDate ? 'Entries here are always for today' : undefined}
-            className={`${inputCls} ${lockDate ? 'cursor-not-allowed bg-slate-100 text-slate-600' : ''}`}
-          />
+          <input type="date" required max={isoDate()} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
         </div>
         <div>
           <label className={labelCls}>Amount (LKR) *</label>
