@@ -346,9 +346,12 @@ export function CashBookView({
               <h3 className="text-base font-semibold text-slate-900">Add Cash Ledger Entry</h3>
             </div>
             <EntryForm
-              key={`${entryKey}-${date}`}
+              key={`${entryKey}-${from}-${date}`}
               categories={categories}
-              defaultDate={date}
+              defaultDate={today}
+              lockDate
+              locked={from !== today || date !== today}
+              onGoToday={() => goRange(today, today)}
               onClose={() => setEntryKey((k) => k + 1)}
               onAdded={(isDue) => {
                 if (isDue) setTab('due');
@@ -653,12 +656,21 @@ function EntryForm({
   onClose,
   onAdded,
   defaultDate,
+  lockDate = false,
+  locked = false,
+  onGoToday,
 }: {
   categories: CashCategory[];
   onClose: () => void;
   onAdded: (isDue: boolean) => void;
-  /** Pre-filled date (the Cash Ledger day being viewed); today if not given. */
+  /** Pre-filled date; today if not given. */
   defaultDate?: string;
+  /** The date cannot be changed (inline form: entries are always for today). */
+  lockDate?: boolean;
+  /** Whole form disabled (a past day or a date range is being viewed). */
+  locked?: boolean;
+  /** Shown with `locked`: jump back to today. */
+  onGoToday?: () => void;
 }) {
   const [category, setCategory] = useState<string>(() => (categories.some((c) => c.name === 'Expense') ? 'Expense' : (categories[0]?.name ?? '')));
   const [subcategory, setSubcategory] = useState('');
@@ -697,118 +709,139 @@ function EntryForm({
       }}
       className="space-y-4 p-6"
     >
-      <div>
-        <label className={labelCls}>Category *</label>
-        <select
-          value={category}
-          onChange={(e) => {
-            setCategory(e.target.value);
-            setSubcategory('');
-          }}
-          className={inputCls}
-        >
-          {categories
-            .filter((c) => c.name !== 'Cash Handover')
-            .map((c) => (
-              <option key={c.id} value={c.name}>
-                {c.name} {c.flow === 'in' ? '(cash in)' : ''}
-              </option>
-            ))}
-        </select>
-        <p className="mt-1 text-[11px] text-slate-500">
-          {cat.flow === 'in' ? 'Cash coming into the cash ledger' : cat.isExpense ? 'Cash out — counted as an expense' : 'Cash out — not an expense'}
-          {' · '}
-          <a href="/settings/cash-categories" className="text-blue-600 hover:underline">
-            Manage categories
-          </a>
-        </p>
-      </div>
-
-      {cat.subcategories.length > 0 && (
-        <div>
-          <label className={labelCls}>Sub Category</label>
-          <select value={subcategory} onChange={(e) => setSubcategory(e.target.value)} className={inputCls}>
-            <option value="">— None —</option>
-            {cat.subcategories.map((s) => (
-              <option key={s.id} value={s.name}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {canBeDue && (
-        <div className="grid grid-cols-2 gap-2">
-          {(['Cash', 'Due'] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setPayType(t)}
-              className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
-                payType === t
-                  ? t === 'Cash'
-                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-rose-600 bg-rose-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              {t === 'Cash' ? 'Paid now (cash)' : 'Due Payment (pay later)'}
+      {locked && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          New entries can only be added for today. You are viewing another date or a date range.{' '}
+          {onGoToday && (
+            <button type="button" onClick={onGoToday} className="font-semibold text-blue-700 hover:underline">
+              Go to today
             </button>
-          ))}
+          )}
         </div>
       )}
-
-      <div className="grid grid-cols-2 gap-3">
+      <fieldset disabled={locked} className="m-0 min-w-0 space-y-4 border-0 p-0 disabled:opacity-60">
         <div>
-          <label className={labelCls}>Date *</label>
-          <input type="date" required max={isoDate()} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+          <label className={labelCls}>Category *</label>
+          <select
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setSubcategory('');
+            }}
+            className={inputCls}
+          >
+            {categories
+              .filter((c) => c.name !== 'Cash Handover')
+              .map((c) => (
+                <option key={c.id} value={c.name}>
+                  {c.name} {c.flow === 'in' ? '(cash in)' : ''}
+                </option>
+              ))}
+          </select>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {cat.flow === 'in' ? 'Cash coming into the cash ledger' : cat.isExpense ? 'Cash out — counted as an expense' : 'Cash out — not an expense'}
+            {' · '}
+            <a href="/settings/cash-categories" className="text-blue-600 hover:underline">
+              Manage categories
+            </a>
+          </p>
+        </div>
+
+        {cat.subcategories.length > 0 && (
+          <div>
+            <label className={labelCls}>Sub Category</label>
+            <select value={subcategory} onChange={(e) => setSubcategory(e.target.value)} className={inputCls}>
+              <option value="">— None —</option>
+              {cat.subcategories.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {canBeDue && (
+          <div className="grid grid-cols-2 gap-2">
+            {(['Cash', 'Due'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setPayType(t)}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                  payType === t
+                    ? t === 'Cash'
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-rose-600 bg-rose-600 text-white'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {t === 'Cash' ? 'Paid now (cash)' : 'Due Payment (pay later)'}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Date *</label>
+            <input
+              type="date"
+              required
+              max={isoDate()}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              readOnly={lockDate}
+              title={lockDate ? 'Entries here are always for today' : undefined}
+              className={`${inputCls} ${lockDate ? 'cursor-not-allowed bg-slate-100 text-slate-600' : ''}`}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Amount (LKR) *</label>
+            <input
+              type="number"
+              required
+              min={0.01}
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0.00"
+              className={inputCls}
+            />
+          </div>
         </div>
         <div>
-          <label className={labelCls}>Amount (LKR) *</label>
+          <label className={labelCls}>
+            Description <span className="font-normal text-slate-400">(optional)</span>
+          </label>
+          {/* Optional: left empty, the entry is saved with its sub category or category name. */}
           <input
-            type="number"
-            required
-            min={0.01}
-            step="0.01"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder="0.00"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            maxLength={200}
+            placeholder={
+              category === 'Bank Deposit'
+                ? 'e.g. Deposit to BOC current account'
+                : category === 'Cash In / Top-up'
+                  ? 'e.g. Cash from owner for the cash ledger'
+                  : 'e.g. Electricity bill, Tea & lunch — optional'
+            }
             className={inputCls}
           />
         </div>
-      </div>
-      <div>
-        <label className={labelCls}>
-          Description <span className="font-normal text-slate-400">(optional)</span>
-        </label>
-        {/* Optional: left empty, the entry is saved with its sub category or category name. */}
-        <input
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          maxLength={200}
-          placeholder={
-            category === 'Bank Deposit'
-              ? 'e.g. Deposit to BOC current account'
-              : category === 'Cash In / Top-up'
-                ? 'e.g. Cash from owner for the cash ledger'
-                : 'e.g. Electricity bill, Tea & lunch — optional'
-          }
-          className={inputCls}
+        {isDue && (
+          <div>
+            <label className={labelCls}>Pay By (due date)</label>
+            <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} />
+          </div>
+        )}
+        <ModalFooter
+          onCancel={onClose}
+          submitLabel={isDue ? 'Save Due Payment' : `Save ${category === 'Cash In / Top-up' ? 'Cash In' : category}`}
+          pending={pending}
+          disabled={!amount}
         />
-      </div>
-      {isDue && (
-        <div>
-          <label className={labelCls}>Pay By (due date)</label>
-          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} />
-        </div>
-      )}
-      <ModalFooter
-        onCancel={onClose}
-        submitLabel={isDue ? 'Save Due Payment' : `Save ${category === 'Cash In / Top-up' ? 'Cash In' : category}`}
-        pending={pending}
-        disabled={!amount}
-      />
+      </fieldset>
     </form>
   );
 }
