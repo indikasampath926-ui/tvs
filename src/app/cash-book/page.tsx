@@ -6,7 +6,7 @@ import { requirePage } from '@/lib/session';
 export default async function CashBookPage({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
   await requirePage('cashbook');
   const { date: d } = await searchParams;
-  // The cashbook works one day at a time — today by default.
+  // The cash ledger works one day at a time — today by default.
   const date = d && /^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(d) ? d : isoDate();
   const month = date.slice(0, 7);
   const [expenses, purchases, categories, movements, opening] = await Promise.all([

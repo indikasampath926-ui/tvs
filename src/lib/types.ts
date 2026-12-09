@@ -31,24 +31,27 @@ export const PART_CATEGORIES = [
   'Other',
 ] as const;
 
-export const ACTIVITY_MODULES = [
-  'Customers',
-  'Job Cards',
-  'Quotations',
-  'Billing & Credit',
-  'Inventory',
-  'Payroll',
-  'Settings',
-] as const;
+export const ACTIVITY_MODULES = ['Customers', 'Job Cards', 'Quotations', 'Billing & Credit', 'Inventory', 'Payroll', 'Settings'] as const;
 
 /** Designations offered when adding workshop staff (Payroll → Add Mechanic / Staff). */
 export const STAFF_DESIGNATIONS = [
-  { group: 'Workshop', options: ['Senior Mechanic', 'Mechanic', 'Junior Technician', 'Trainee Mechanic', 'Engine & Electrical Specialist', 'Body & Paint Technician', 'Tyre & Wheel Technician'] },
+  {
+    group: 'Workshop',
+    options: [
+      'Senior Mechanic',
+      'Mechanic',
+      'Junior Technician',
+      'Trainee Mechanic',
+      'Engine & Electrical Specialist',
+      'Body & Paint Technician',
+      'Tyre & Wheel Technician',
+    ],
+  },
   { group: 'Service', options: ['Service Advisor', 'Service Wash Attendant'] },
   { group: 'Office', options: ['Workshop Manager', 'Cashier', 'Store Keeper / Parts Clerk'] },
 ] as const;
 
-export const USER_ROLES =['Admin', 'Manager', 'Cashier', 'Mechanic'] as const;
+export const USER_ROLES = ['Admin', 'Manager', 'Cashier', 'Mechanic'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
@@ -350,7 +353,7 @@ export interface PurchaseItem {
 }
 
 /** A supplier's invoice for spare parts bought (stock was added when it was saved). */
-/** How a supplier bill was paid. Only Cash moves the Cashbook. */
+/** How a supplier bill was paid. Only Cash moves the Cash Ledger. */
 export type SupplierPayMethod = 'Cash' | 'Bank Transfer' | 'Cheque';
 
 export interface SupplierPayment {
@@ -389,7 +392,7 @@ export interface PurchaseInvoice {
   items: PurchaseItem[];
 }
 
-/** Cashbook entry: cash in or out (by category), paid now or due later. */
+/** Cash Ledger entry: cash in or out (by category), paid now or due later. */
 export interface Expense {
   id: number;
   date: string;
@@ -429,11 +432,11 @@ export interface SalesReport {
   list: { id: number; number: string; date: string; customer: string; kind: 'Job' | 'Parts sale'; total: number; paid: number; status: string }[];
 }
 
-/** Settings → Cash Categories: a kind of Cashbook entry. */
+/** Settings → Cash Categories: a kind of Cash Ledger entry. */
 export interface CashCategory {
   id: number;
   name: string;
-  /** 'in' = cash coming into the cashbook; 'out' = cash taken out. */
+  /** 'in' = cash coming into the cash ledger; 'out' = cash taken out. */
   flow: 'in' | 'out';
   /** Counted in the Expenses card / totals. */
   isExpense: boolean;

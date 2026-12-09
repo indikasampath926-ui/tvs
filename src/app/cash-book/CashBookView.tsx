@@ -438,7 +438,7 @@ export function CashBookView({
         </div>
       </div>
 
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Cashbook Entry" size="max-w-md">
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Cash Ledger Entry" size="max-w-md">
         {addOpen && <EntryForm categories={categories} onClose={() => setAddOpen(false)} onAdded={(isDue) => setTab(isDue ? 'due' : 'cash')} />}
       </Modal>
 
@@ -537,7 +537,7 @@ function EntryForm({ categories, onClose, onAdded }: { categories: CashCategory[
             ))}
         </select>
         <p className="mt-1 text-[11px] text-slate-500">
-          {cat.flow === 'in' ? 'Cash coming into the cashbook' : cat.isExpense ? 'Cash out — counted as an expense' : 'Cash out — not an expense'}
+          {cat.flow === 'in' ? 'Cash coming into the cash ledger' : cat.isExpense ? 'Cash out — counted as an expense' : 'Cash out — not an expense'}
           {' · '}
           <a href="/settings/cash-categories" className="text-blue-600 hover:underline">
             Manage categories
@@ -612,7 +612,7 @@ function EntryForm({ categories, onClose, onAdded }: { categories: CashCategory[
             category === 'Bank Deposit'
               ? 'e.g. Deposit to BOC current account'
               : category === 'Cash In / Top-up'
-                ? 'e.g. Cash from owner for the cashbook'
+                ? 'e.g. Cash from owner for the cash ledger'
                 : 'e.g. Electricity bill, Tea & lunch — optional'
           }
           className={inputCls}

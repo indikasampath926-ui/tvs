@@ -98,8 +98,9 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
                       title="Remove this payment"
                       disabled={pending}
                       onClick={() =>
-                        confirm(`Remove the ${p.method} payment of ${formatLKR(p.amount)} on ${p.date}?${p.method === 'Cash' ? '\n\nIt is taken off the Cashbook too.' : ''}`) &&
-                        run(() => deleteSupplierPayment(p.id))
+                        confirm(
+                          `Remove the ${p.method} payment of ${formatLKR(p.amount)} on ${p.date}?${p.method === 'Cash' ? '\n\nIt is taken off the Cash Ledger too.' : ''}`,
+                        ) && run(() => deleteSupplierPayment(p.id))
                       }
                       className="text-slate-300 hover:text-rose-600"
                     >
@@ -151,7 +152,9 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
               ))}
             </div>
             <p className={`mt-1.5 text-[11px] ${method === 'Cash' ? 'text-amber-700' : 'text-slate-500'}`}>
-              {method === 'Cash' ? `Cash — taken out of the Cashbook on ${date || 'the payment date'}.` : 'Bank / cheque — not counted in the Cashbook (cash in hand).'}
+              {method === 'Cash'
+                ? `Cash — taken out of the Cash Ledger on ${date || 'the payment date'}.`
+                : 'Bank / cheque — not counted in the Cash Ledger (cash in hand).'}
             </p>
           </div>
           {method === 'Cheque' && (

@@ -109,7 +109,7 @@ export function CashCategoriesView({ categories }: { categories: CashCategory[] 
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className={theadRowCls}>
-              <th className="px-4 py-3">Cashbook Category ({categories.length})</th>
+              <th className="px-4 py-3">Cash Ledger Category ({categories.length})</th>
               <th className="px-4 py-3">Direction</th>
               <th className="px-4 py-3">Expense</th>
               <th className="px-4 py-3">Can be due</th>

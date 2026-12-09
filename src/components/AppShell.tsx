@@ -86,7 +86,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     section: 'Finance & Stock',
     items: [
       { href: '/parts-sales', label: 'Parts Sales', icon: ShoppingCart, title: 'Spare Parts Sales', subtitle: '' },
-      { href: '/cash-book', label: 'Cashbook', icon: BookOpen, title: 'Cashbook', subtitle: '' },
+      { href: '/cash-book', label: 'Cash Ledger', icon: BookOpen, title: 'Cash Ledger', subtitle: '' },
       {
         href: '/billing',
         label: 'Credit Ledger',

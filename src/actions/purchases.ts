@@ -47,7 +47,8 @@ export async function createPurchaseInvoice(input: PurchaseInput) {
     const supplierId = id(input.supplierId, 'Supplier');
     const billNo = text(input.billNo, 'Invoice no', { max: 50 }) || null;
     const billDate = dateStr(input.billDate, 'Invoice date');
-    const creditDays = input.creditDays === undefined || input.creditDays === '' ? null : num(input.creditDays, 'Credit period', { min: 0, max: 365, int: true });
+    const creditDays =
+      input.creditDays === undefined || input.creditDays === '' ? null : num(input.creditDays, 'Credit period', { min: 0, max: 365, int: true });
     const deliveryDate = input.deliveryDate ? dateStr(input.deliveryDate, 'Delivery date') : null;
     const orderNo = text(input.orderNo, 'CO no', { max: 50 }) || null;
     const paymentType = oneOf(input.paymentType, PAY_TYPES, 'payment type');
@@ -58,13 +59,14 @@ export async function createPurchaseInvoice(input: PurchaseInput) {
     let dueDate: string | null = null;
     let chequeNo: string | null = null;
     let chequeBank: string | null = null;
-    if (paymentType === 'Credit') dueDate = input.dueDate ? dateStr(input.dueDate, 'Due date') : creditDays !== null ? isoDate(creditDays, new Date(`${billDate}T12:00:00`)) : null;
+    if (paymentType === 'Credit')
+      dueDate = input.dueDate ? dateStr(input.dueDate, 'Due date') : creditDays !== null ? isoDate(creditDays, new Date(`${billDate}T12:00:00`)) : null;
     if (paymentType === 'Cheque') {
       chequeNo = text(input.chequeNo, 'Cheque no', { required: true, max: 50 });
       chequeBank = text(input.chequeBank, 'Bank', { max: 80 }) || null;
       dueDate = dateStr(input.dueDate, 'Cheque date');
     }
-    // Cash is paid on the spot; credit / cheque bills start unpaid and are paid with "Pay" (Cashbook or Supplier Invoices).
+    // Cash is paid on the spot; credit / cheque bills start unpaid and are paid with "Pay" (Cash Ledger or Supplier Invoices).
     const status: PayStatus = paymentType === 'Cash' ? 'Done' : 'Pending';
 
     return withTransaction(async (conn) => {
@@ -113,12 +115,25 @@ export async function createPurchaseInvoice(input: PurchaseInput) {
                                         cheque_no, cheque_bank, status, paid_date, note)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          supplierId, billNo, billDate, creditDays, deliveryDate, orderNo, total, paymentType === 'Cash' ? total : 0, paymentType, dueDate,
-          chequeNo, chequeBank, status, paymentType === 'Cash' ? billDate : null, note,
+          supplierId,
+          billNo,
+          billDate,
+          creditDays,
+          deliveryDate,
+          orderNo,
+          total,
+          paymentType === 'Cash' ? total : 0,
+          paymentType,
+          dueDate,
+          chequeNo,
+          chequeBank,
+          status,
+          paymentType === 'Cash' ? billDate : null,
+          note,
         ],
         conn,
       );
-      // A cash bill is paid in cash on the bill date (shows in the Cashbook that day).
+      // A cash bill is paid in cash on the bill date (shows in the Cash Ledger that day).
       if (paymentType === 'Cash' && total > 0) {
         await execute(
           `INSERT INTO purchase_payments (purchase_id, pay_date, amount, method, note) VALUES (?, ?, ?, 'Cash', 'Paid with the bill')`,
@@ -167,7 +182,7 @@ export interface SupplierPaymentInput {
   note?: string;
 }
 
-/** Pay a supplier bill (all or part). Cash payments are taken out of the Cashbook on that date; bank / cheque are not. */
+/** Pay a supplier bill (all or part). Cash payments are taken out of the Cash Ledger on that date; bank / cheque are not. */
 export async function recordSupplierPayment(purchaseId: number, input: SupplierPaymentInput) {
   return runAction(async () => {
     await requirePermission('inventory', 'edit');
@@ -207,7 +222,7 @@ export async function recordSupplierPayment(purchaseId: number, input: SupplierP
   });
 }
 
-/** Undo a supplier payment entered by mistake (the Cashbook is corrected too). */
+/** Undo a supplier payment entered by mistake (the Cash Ledger is corrected too). */
 export async function deleteSupplierPayment(paymentId: number) {
   return runAction(async () => {
     await requirePermission('inventory', 'edit');

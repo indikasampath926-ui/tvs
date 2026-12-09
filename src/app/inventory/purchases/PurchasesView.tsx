@@ -39,7 +39,12 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
             <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Supplier, bill no, cheque, part…" className={`${inputCls} w-64 py-1.5 pl-8 text-xs`} />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Supplier, bill no, cheque, part…"
+              className={`${inputCls} w-64 py-1.5 pl-8 text-xs`}
+            />
           </div>
           <span className="text-xs text-slate-500">
             Unpaid credit / cheques: <strong className="text-amber-700">{formatLKR(outstanding)}</strong>
@@ -64,13 +69,20 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {shown.length === 0 && <EmptyRow colSpan={6}>{q ? 'No supplier invoices match your search.' : 'No supplier invoices yet — click “Add Supplier Invoice”.'}</EmptyRow>}
+              {shown.length === 0 && (
+                <EmptyRow colSpan={6}>{q ? 'No supplier invoices match your search.' : 'No supplier invoices yet — click “Add Supplier Invoice”.'}</EmptyRow>
+              )}
               {shown.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/70">
                   <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-600">{p.billDate}</td>
                   <td className="px-4 py-3">
                     <div className="font-medium text-slate-900">{p.supplierName}</div>
-                    {p.billNo && <div className="text-xs text-slate-500">Invoice #{p.billNo}{p.orderNo ? ` • CO ${p.orderNo}` : ''}</div>}
+                    {p.billNo && (
+                      <div className="text-xs text-slate-500">
+                        Invoice #{p.billNo}
+                        {p.orderNo ? ` • CO ${p.orderNo}` : ''}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs text-slate-600">
                     {p.items.slice(0, 2).map((i, k) => (
@@ -93,11 +105,7 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                     {p.paymentType === 'Credit' && p.dueDate && <div className="mt-1 text-slate-400">Due {p.dueDate}</div>}
                   </td>
                   <td className="px-4 py-3">
-                    {p.paymentType === 'Cash' ? (
-                      <Badge cls="border-emerald-200 bg-emerald-50 text-emerald-700">Paid</Badge>
-                    ) : (
-                      <SupplierPayCell bill={p} />
-                    )}
+                    {p.paymentType === 'Cash' ? <Badge cls="border-emerald-200 bg-emerald-50 text-emerald-700">Paid</Badge> : <SupplierPayCell bill={p} />}
                   </td>
                 </tr>
               ))}
@@ -181,7 +189,18 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
         alert(`Item No ${sku} already exists — pick it from the part search instead.`);
         return;
       }
-      setLines((ls) => [...ls, { partId: null, newPart: { category: newCategory, sellingPrice: Number(newSelling) || 0 }, sku, name: newName.trim(), unitCost: p, qty: q, discount: Math.min(d, p * q) }]);
+      setLines((ls) => [
+        ...ls,
+        {
+          partId: null,
+          newPart: { category: newCategory, sellingPrice: Number(newSelling) || 0 },
+          sku,
+          name: newName.trim(),
+          unitCost: p,
+          qty: q,
+          discount: Math.min(d, p * q),
+        },
+      ]);
       setNewSku('');
       setNewName('');
       setNewSelling('');
@@ -194,8 +213,11 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
     setDisc('');
   };
   const update = (i: number, patch: Partial<Line>) =>
-    setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch, discount: Math.min((patch.discount ?? l.discount), (patch.qty ?? l.qty) * (patch.unitCost ?? l.unitCost)) } : l)));
-
+    setLines((ls) =>
+      ls.map((l, k) =>
+        k === i ? { ...l, ...patch, discount: Math.min(patch.discount ?? l.discount, (patch.qty ?? l.qty) * (patch.unitCost ?? l.unitCost)) } : l,
+      ),
+    );
 
   const cell = `${inputCls} py-1 text-xs`;
 
@@ -210,7 +232,9 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
               billNo,
               billDate,
               items: lines.map(({ partId, newPart, sku, name, qty, unitCost, discount }) =>
-                newPart ? { newPart: { sku, name, category: newPart.category, sellingPrice: newPart.sellingPrice }, qty, unitCost, discount } : { partId: partId!, qty, unitCost, discount },
+                newPart
+                  ? { newPart: { sku, name, category: newPart.category, sellingPrice: newPart.sellingPrice }, qty, unitCost, discount }
+                  : { partId: partId!, qty, unitCost, discount },
               ),
               paymentType: payType,
               dueDate: payType === 'Credit' ? dueDate || undefined : payType === 'Cheque' ? chequeDate : undefined,
@@ -230,7 +254,13 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
             <label className={labelCls}>Supplier *</label>
             <div className="flex gap-2">
               <div className="min-w-0 flex-1">
-                <SearchSelect options={supplierOptions} value={supplierId} onChange={setSupplierId} placeholder="Select supplier" emptyText="No supplier with that name" />
+                <SearchSelect
+                  options={supplierOptions}
+                  value={supplierId}
+                  onChange={setSupplierId}
+                  placeholder="Select supplier"
+                  emptyText="No supplier with that name"
+                />
               </div>
               <button
                 type="button"
@@ -243,10 +273,28 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
             </div>
             {newSupOpen && (
               <div className="mt-2 space-y-2 rounded-lg border border-blue-100 bg-blue-50/40 p-2.5">
-                <input value={supName} onChange={(e) => setSupName(e.target.value)} maxLength={120} placeholder="Supplier name *" className={`${inputCls} py-1.5 text-xs`} />
+                <input
+                  value={supName}
+                  onChange={(e) => setSupName(e.target.value)}
+                  maxLength={120}
+                  placeholder="Supplier name *"
+                  className={`${inputCls} py-1.5 text-xs`}
+                />
                 <div className="grid grid-cols-2 gap-2">
-                  <input value={supPhone} onChange={(e) => setSupPhone(e.target.value)} maxLength={20} placeholder="Phone" className={`${inputCls} py-1.5 text-xs`} />
-                  <input value={supAddress} onChange={(e) => setSupAddress(e.target.value)} maxLength={255} placeholder="Address" className={`${inputCls} py-1.5 text-xs`} />
+                  <input
+                    value={supPhone}
+                    onChange={(e) => setSupPhone(e.target.value)}
+                    maxLength={20}
+                    placeholder="Phone"
+                    className={`${inputCls} py-1.5 text-xs`}
+                  />
+                  <input
+                    value={supAddress}
+                    onChange={(e) => setSupAddress(e.target.value)}
+                    maxLength={255}
+                    placeholder="Address"
+                    className={`${inputCls} py-1.5 text-xs`}
+                  />
                 </div>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={() => setNewSupOpen(false)} className={btn('secondary', 'sm')}>
@@ -308,23 +356,52 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
                 <td className="px-2 py-1.5 text-slate-800">
                   {l.name}
                   {l.newPart && (
-                    <span className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700" title={`New item: ${l.newPart.category}, sells at ${formatLKR(l.newPart.sellingPrice)}`}>
+                    <span
+                      className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+                      title={`New item: ${l.newPart.category}, sells at ${formatLKR(l.newPart.sellingPrice)}`}
+                    >
                       NEW
                     </span>
                   )}
                 </td>
                 <td className="px-2 py-1">
-                  <input type="number" min={0} step="0.01" value={l.unitCost} onChange={(e) => update(i, { unitCost: Math.max(0, Number(e.target.value) || 0) })} className={`${cell} text-right`} />
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={l.unitCost}
+                    onChange={(e) => update(i, { unitCost: Math.max(0, Number(e.target.value) || 0) })}
+                    className={`${cell} text-right`}
+                  />
                 </td>
                 <td className="px-2 py-1">
-                  <input type="number" min={1} value={l.qty} onChange={(e) => update(i, { qty: Math.max(1, Number(e.target.value) || 1) })} className={`${cell} text-center`} />
+                  <input
+                    type="number"
+                    min={1}
+                    value={l.qty}
+                    onChange={(e) => update(i, { qty: Math.max(1, Number(e.target.value) || 1) })}
+                    className={`${cell} text-center`}
+                  />
                 </td>
                 <td className="px-2 py-1">
-                  <input type="number" min={0} step="0.01" value={l.discount || ''} placeholder="0.00" onChange={(e) => update(i, { discount: Math.max(0, Number(e.target.value) || 0) })} className={`${cell} text-right`} />
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={l.discount || ''}
+                    placeholder="0.00"
+                    onChange={(e) => update(i, { discount: Math.max(0, Number(e.target.value) || 0) })}
+                    className={`${cell} text-right`}
+                  />
                 </td>
                 <td className="px-2 py-1.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(lineValue(l))}</td>
                 <td className="px-1 text-right">
-                  <button type="button" onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))} className="text-rose-500 hover:text-rose-700" title="Remove line">
+                  <button
+                    type="button"
+                    onClick={() => setLines((ls) => ls.filter((_, k) => k !== i))}
+                    className="text-rose-500 hover:text-rose-700"
+                    title="Remove line"
+                  >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </td>
@@ -337,7 +414,13 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
                 {newMode ? (
                   <div className="space-y-1">
                     <div className="grid grid-cols-[100px_1fr] gap-1">
-                      <input value={newSku} onChange={(e) => setNewSku(e.target.value.toUpperCase())} maxLength={40} placeholder="Item No *" className={`${cell} font-mono uppercase`} />
+                      <input
+                        value={newSku}
+                        onChange={(e) => setNewSku(e.target.value.toUpperCase())}
+                        maxLength={40}
+                        placeholder="Item No *"
+                        className={`${cell} font-mono uppercase`}
+                      />
                       <input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={150} placeholder="Description *" className={cell} />
                     </div>
                     <div className="grid grid-cols-[1fr_120px] gap-1">
@@ -348,7 +431,16 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
                           </option>
                         ))}
                       </select>
-                      <input type="number" min={0} step="0.01" value={newSelling} onChange={(e) => setNewSelling(e.target.value)} placeholder="Selling price *" title="Selling price (LKR) for the new item" className={`${cell} text-right`} />
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={newSelling}
+                        onChange={(e) => setNewSelling(e.target.value)}
+                        placeholder="Selling price *"
+                        title="Selling price (LKR) for the new item"
+                        className={`${cell} text-right`}
+                      />
                     </div>
                     <button type="button" onClick={() => setNewMode(false)} className="text-[11px] font-medium text-slate-500 hover:underline">
                       ← Pick an existing part instead
@@ -371,16 +463,37 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
                 )}
               </td>
               <td className="px-2 py-1 align-top">
-                <input type="number" min={0} step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Unit price" className={`${cell} text-right`} />
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  placeholder="Unit price"
+                  className={`${cell} text-right`}
+                />
               </td>
               <td className="px-2 py-1 align-top">
                 <input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} className={`${cell} text-center`} />
               </td>
               <td className="px-2 py-1 align-top">
-                <input type="number" min={0} step="0.01" value={disc} onChange={(e) => setDisc(e.target.value)} placeholder="0.00" className={`${cell} text-right`} />
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={disc}
+                  onChange={(e) => setDisc(e.target.value)}
+                  placeholder="0.00"
+                  className={`${cell} text-right`}
+                />
               </td>
               <td className="px-2 py-1 text-right align-top">
-                <button type="button" onClick={addLine} disabled={!canAdd} className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40">
+                <button
+                  type="button"
+                  onClick={addLine}
+                  disabled={!canAdd}
+                  className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40"
+                >
                   + Add
                 </button>
               </td>
@@ -421,7 +534,9 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
               <label className={labelCls}>Pay By (optional)</label>
               <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} />
             </div>
-            <p className="self-end pb-2 text-[11px] text-slate-500">Saved as unpaid — use Pay (here or in the Cashbook) when you pay the supplier, in full or in parts.</p>
+            <p className="self-end pb-2 text-[11px] text-slate-500">
+              Saved as unpaid — use Pay (here or in the Cash Ledger) when you pay the supplier, in full or in parts.
+            </p>
           </div>
         )}
         {payType === 'Cheque' && (
@@ -432,13 +547,21 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
             </div>
             <div>
               <label className={labelCls}>Bank</label>
-              <input value={chequeBank} onChange={(e) => setChequeBank(e.target.value)} maxLength={80} placeholder="e.g. Commercial Bank" className={inputCls} />
+              <input
+                value={chequeBank}
+                onChange={(e) => setChequeBank(e.target.value)}
+                maxLength={80}
+                placeholder="e.g. Commercial Bank"
+                className={inputCls}
+              />
             </div>
             <div>
               <label className={labelCls}>Cheque Date *</label>
               <input type="date" required value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} className={inputCls} />
             </div>
-            <p className="self-end pb-2 text-[11px] text-slate-500">Saved as unpaid — use Pay (here or in the Cashbook) when you pay the supplier, in full or in parts.</p>
+            <p className="self-end pb-2 text-[11px] text-slate-500">
+              Saved as unpaid — use Pay (here or in the Cash Ledger) when you pay the supplier, in full or in parts.
+            </p>
           </div>
         )}
         <div>
@@ -448,8 +571,12 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
       </div>
 
       <p className="text-[11px] text-slate-500">Saving adds these quantities to stock; each part&apos;s cost price becomes its value ÷ qty (after discount).</p>
-      <ModalFooter onCancel={onClose} submitLabel={`Save Invoice${total ? ` (${formatLKR(total)})` : ''}`} pending={pending} disabled={!supplierId || lines.length === 0} />
+      <ModalFooter
+        onCancel={onClose}
+        submitLabel={`Save Invoice${total ? ` (${formatLKR(total)})` : ''}`}
+        pending={pending}
+        disabled={!supplierId || lines.length === 0}
+      />
     </form>
   );
 }
-

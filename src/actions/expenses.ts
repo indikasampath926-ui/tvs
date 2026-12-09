@@ -22,7 +22,7 @@ export interface ExpenseInput {
   dueDate?: string;
 }
 
-/** Add a Cashbook entry. Cash = done now; Due = to pay later (Pending), if the category allows it. */
+/** Add a Cash Ledger entry. Cash = done now; Due = to pay later (Pending), if the category allows it. */
 export async function addExpense(input: ExpenseInput) {
   return runAction(async () => {
     await requirePermission('cashbook', 'add');
@@ -52,7 +52,7 @@ export async function addExpense(input: ExpenseInput) {
     );
     const catLabel = subcategory ? `${cat.name} › ${subcategory}` : cat.name;
     const kind = cat.flow === 'in' ? `Cash in (${catLabel})` : payType === 'Due' ? `Due — ${catLabel}` : catLabel;
-    await logActivity(undefined, 'Cash Book', `Cashbook — ${kind}: ${description} ${formatLKR(amount)} (${date})`);
+    await logActivity(undefined, 'Cash Ledger', `Cash Ledger — ${kind}: ${description} ${formatLKR(amount)} (${date})`);
     return cat.flow === 'in' ? 'Cash in recorded' : payType === 'Due' ? 'Due payment added' : `${cat.name} recorded`;
   });
 }
@@ -66,7 +66,7 @@ export async function setExpenseStatus(expenseId: number, status: PayStatus) {
     const [e] = await query<{ description: string; amount: number }>('SELECT description, amount FROM expenses WHERE id = ?', [eid]);
     if (!e) throw new UserError('Expense not found.');
     await execute(`UPDATE expenses SET status = ?, paid_date = ${st === 'Done' ? 'COALESCE(paid_date, CURDATE())' : 'NULL'} WHERE id = ?`, [st, eid]);
-    await logActivity(undefined, 'Cash Book', `Due payment "${e.description}" (${formatLKR(e.amount)}) marked ${st}`);
+    await logActivity(undefined, 'Cash Ledger', `Due payment "${e.description}" (${formatLKR(e.amount)}) marked ${st}`);
     return `Marked ${st}`;
   });
 }
@@ -78,12 +78,12 @@ export async function deleteExpense(expenseId: number) {
     const [e] = await query<{ description: string; amount: number }>('SELECT description, amount FROM expenses WHERE id = ?', [eid]);
     if (!e) throw new UserError('Expense not found.');
     await execute('DELETE FROM expenses WHERE id = ?', [eid]);
-    await logActivity(undefined, 'Cash Book', `Deleted expense "${e.description}" (${formatLKR(e.amount)})`);
+    await logActivity(undefined, 'Cash Ledger', `Deleted expense "${e.description}" (${formatLKR(e.amount)})`);
     return 'Expense deleted';
   });
 }
 
-/** Hand Over Cash button: takes out all the cash in hand on the day, so the cashbook balance is 0 afterwards. */
+/** Hand Over Cash button: takes out all the cash in hand on the day, so the cash ledger balance is 0 afterwards. */
 export async function handOverCash(input: { date: string; note?: string }) {
   return runAction(async () => {
     await requirePermission('cashbook', 'add');
@@ -100,7 +100,7 @@ export async function handOverCash(input: { date: string; note?: string }) {
       `INSERT INTO expenses (exp_date, category, description, amount, pay_type, status, paid_date) VALUES (?, 'Cash Handover', ?, ?, 'Cash', 'Done', ?)`,
       [date, description, amount, date],
     );
-    await logActivity(undefined, 'Cash Book', `${description}: ${formatLKR(amount)} (${date})`);
+    await logActivity(undefined, 'Cash Ledger', `${description}: ${formatLKR(amount)} (${date})`);
     return `${formatLKR(amount)} handed over — cash in hand is now 0`;
   });
 }

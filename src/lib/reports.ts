@@ -36,9 +36,18 @@ function groupRows(rows: CategoryReport['rows']): CategoryReport['groups'] {
   return [...map.values()].sort((a, b) => b.amount + b.amount2 - (a.amount + a.amount2));
 }
 
-/** Cashbook entries by category (cash out / cash in), dated in the range. */
+/** Cash Ledger entries by category (cash out / cash in), dated in the range. */
 async function expensesReport(from: string, to: string): Promise<CategoryReport> {
-  const list = await query<{ date: string; category: string; subcategory: string | null; description: string; amount: number; flow: string | null; payType: string; status: string }>(
+  const list = await query<{
+    date: string;
+    category: string;
+    subcategory: string | null;
+    description: string;
+    amount: number;
+    flow: string | null;
+    payType: string;
+    status: string;
+  }>(
     `SELECT e.exp_date AS date, e.category, e.subcategory, e.description, e.amount, cc.flow, e.pay_type AS payType, e.status
      FROM expenses e LEFT JOIN cash_categories cc ON cc.name = e.category
      WHERE e.exp_date BETWEEN ? AND ? ORDER BY e.exp_date, e.id`,
@@ -56,7 +65,17 @@ async function expensesReport(from: string, to: string): Promise<CategoryReport>
       amount2: isIn ? n(e.amount) : 0,
     };
   });
-  return { kind: 'expenses', title: 'Cashbook by Category', from, to, groupLabel: 'Category', amountLabel: 'Cash Out', amount2Label: 'Cash In', groups: groupRows(rows), rows };
+  return {
+    kind: 'expenses',
+    title: 'Cash Ledger by Category',
+    from,
+    to,
+    groupLabel: 'Category',
+    amountLabel: 'Cash Out',
+    amount2Label: 'Cash In',
+    groups: groupRows(rows),
+    rows,
+  };
 }
 
 /** Spare parts sold on invoices (job cards + parts sales), by part category, one row per part. */
@@ -76,7 +95,18 @@ async function partsReport(from: string, to: string): Promise<CategoryReport> {
   );
   const rows = list.map((p) => ({ group: p.category, ref: p.sku ?? undefined, label: p.name, qty: n(p.qty), amount: n(p.sales), amount2: n(p.cost) }));
   const groups = groupRows(rows);
-  return { kind: 'parts', title: 'Parts Sold by Category', from, to, groupLabel: 'Part Category', qtyLabel: 'Qty', amountLabel: 'Sales', amount2Label: 'Est. Cost', groups, rows };
+  return {
+    kind: 'parts',
+    title: 'Parts Sold by Category',
+    from,
+    to,
+    groupLabel: 'Part Category',
+    qtyLabel: 'Qty',
+    amountLabel: 'Sales',
+    amount2Label: 'Est. Cost',
+    groups,
+    rows,
+  };
 }
 
 /** Supplier invoices by supplier (purchased total and what is still unpaid). */
@@ -97,7 +127,18 @@ async function purchasesReport(from: string, to: string): Promise<CategoryReport
     amount: n(p.total),
     amount2: p.paymentType !== 'Cash' && p.status !== 'Done' ? n(p.total) : 0,
   }));
-  return { kind: 'purchases', title: 'Supplier Purchases by Supplier', from, to, groupLabel: 'Supplier', qtyLabel: 'Parts', amountLabel: 'Purchased', amount2Label: 'Unpaid', groups: groupRows(rows), rows };
+  return {
+    kind: 'purchases',
+    title: 'Supplier Purchases by Supplier',
+    from,
+    to,
+    groupLabel: 'Supplier',
+    qtyLabel: 'Parts',
+    amountLabel: 'Purchased',
+    amount2Label: 'Unpaid',
+    groups: groupRows(rows),
+    rows,
+  };
 }
 
 /** Labour charged on invoices, by mechanic (each line credited to a staff member; older lines → job's mechanic). */
@@ -114,7 +155,15 @@ async function labourReport(from: string, to: string): Promise<CategoryReport> {
      ORDER BY i.invoice_date, i.id`,
     [from, to],
   );
-  const rows = list.map((l) => ({ group: l.mechanic ?? 'Not assigned', date: l.date, ref: l.job ?? undefined, label: l.invoice, qty: 0, amount: n(l.amount), amount2: 0 }));
+  const rows = list.map((l) => ({
+    group: l.mechanic ?? 'Not assigned',
+    date: l.date,
+    ref: l.job ?? undefined,
+    label: l.invoice,
+    qty: 0,
+    amount: n(l.amount),
+    amount2: 0,
+  }));
   return { kind: 'labour', title: 'Labour by Mechanic', from, to, groupLabel: 'Mechanic', amountLabel: 'Labour', groups: groupRows(rows), rows };
 }
 

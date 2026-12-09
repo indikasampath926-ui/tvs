@@ -32,13 +32,18 @@ export async function addCashCategory(input: CashCategoryInput) {
     await requirePermission('settings', 'add');
     const c = clean(input);
     await assertUnique(c.name);
-    await execute('INSERT INTO cash_categories (name, flow, is_expense, can_be_due) VALUES (?, ?, ?, ?)', [c.name, c.flow, c.isExpense ? 1 : 0, c.canBeDue ? 1 : 0]);
-    await logActivity(undefined, 'Settings', `Added cashbook category "${c.name}" (cash ${c.flow}${c.isExpense ? ', expense' : ''})`);
+    await execute('INSERT INTO cash_categories (name, flow, is_expense, can_be_due) VALUES (?, ?, ?, ?)', [
+      c.name,
+      c.flow,
+      c.isExpense ? 1 : 0,
+      c.canBeDue ? 1 : 0,
+    ]);
+    await logActivity(undefined, 'Settings', `Added cash ledger category "${c.name}" (cash ${c.flow}${c.isExpense ? ', expense' : ''})`);
     return `Added "${c.name}"`;
   });
 }
 
-/** Renaming also renames it on existing Cashbook entries. */
+/** Renaming also renames it on existing Cash Ledger entries. */
 export async function updateCashCategory(categoryId: number, input: CashCategoryInput) {
   return runAction(async () => {
     await requirePermission('settings', 'edit');
@@ -48,9 +53,13 @@ export async function updateCashCategory(categoryId: number, input: CashCategory
     return withTransaction(async (conn) => {
       const [old] = await query<{ name: string }>('SELECT name FROM cash_categories WHERE id = ? FOR UPDATE', [cid], conn);
       if (!old) throw new UserError('Category not found.');
-      await execute('UPDATE cash_categories SET name = ?, flow = ?, is_expense = ?, can_be_due = ? WHERE id = ?', [c.name, c.flow, c.isExpense ? 1 : 0, c.canBeDue ? 1 : 0, cid], conn);
+      await execute(
+        'UPDATE cash_categories SET name = ?, flow = ?, is_expense = ?, can_be_due = ? WHERE id = ?',
+        [c.name, c.flow, c.isExpense ? 1 : 0, c.canBeDue ? 1 : 0, cid],
+        conn,
+      );
       if (old.name !== c.name) await execute('UPDATE expenses SET category = ? WHERE category = ?', [c.name, old.name], conn);
-      await logActivity(conn, 'Settings', `Updated cashbook category "${old.name}"${old.name !== c.name ? ` → "${c.name}"` : ''}`);
+      await logActivity(conn, 'Settings', `Updated cash ledger category "${old.name}"${old.name !== c.name ? ` → "${c.name}"` : ''}`);
       return `Saved "${c.name}"`;
     });
   });
@@ -66,9 +75,10 @@ export async function deleteCashCategory(categoryId: number) {
       [cid],
     );
     if (!c) throw new UserError('Category not found.');
-    if (Number(c.used) > 0) throw new UserError(`"${c.name}" is used on ${c.used} cashbook entr${Number(c.used) === 1 ? 'y' : 'ies'} — rename it instead of deleting.`);
+    if (Number(c.used) > 0)
+      throw new UserError(`"${c.name}" is used on ${c.used} cash ledger entr${Number(c.used) === 1 ? 'y' : 'ies'} — rename it instead of deleting.`);
     await execute('DELETE FROM cash_categories WHERE id = ?', [cid]);
-    await logActivity(undefined, 'Settings', `Deleted cashbook category "${c.name}"`);
+    await logActivity(undefined, 'Settings', `Deleted cash ledger category "${c.name}"`);
     return `Deleted "${c.name}"`;
   });
 }
@@ -94,7 +104,7 @@ export async function addCashSubcategory(categoryId: number, name: string) {
   });
 }
 
-/** Renaming also renames it on existing Cashbook entries. */
+/** Renaming also renames it on existing Cash Ledger entries. */
 export async function updateCashSubcategory(subId: number, name: string) {
   return runAction(async () => {
     await requirePermission('settings', 'edit');
@@ -129,7 +139,8 @@ export async function deleteCashSubcategory(subId: number) {
       [sid],
     );
     if (!s) throw new UserError('Sub category not found.');
-    if (Number(s.used) > 0) throw new UserError(`"${s.name}" is used on ${s.used} cashbook entr${Number(s.used) === 1 ? 'y' : 'ies'} — rename it instead of deleting.`);
+    if (Number(s.used) > 0)
+      throw new UserError(`"${s.name}" is used on ${s.used} cash ledger entr${Number(s.used) === 1 ? 'y' : 'ies'} — rename it instead of deleting.`);
     await execute('DELETE FROM cash_subcategories WHERE id = ?', [sid]);
     await logActivity(undefined, 'Settings', `Deleted sub category "${s.category} › ${s.name}"`);
     return `Deleted "${s.name}"`;

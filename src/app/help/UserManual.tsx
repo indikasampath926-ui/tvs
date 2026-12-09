@@ -9,7 +9,7 @@ const SECTIONS = [
   ['job-cards', 'Job cards'],
   ['billing', 'Billing and credit'],
   ['quotations', 'Quotations and parts sales'],
-  ['cashbook', 'Cashbook'],
+  ['cashbook', 'Cash Ledger'],
   ['spare-parts', 'Spare parts and supplier bills'],
   ['payroll', 'Staff, payroll and reports'],
   ['settings', 'Settings'],
@@ -129,7 +129,7 @@ export function UserManual() {
               ['Job Cards & POS', 'Repair jobs, parts, labour and invoicing'],
               ['Quotations & Estimates', 'Price estimates before work starts'],
               ['Parts Sales', 'Selling parts over the counter'],
-              ['Cashbook', 'Cash in hand, expenses, supplier payments'],
+              ['Cash Ledger', 'Cash in hand, expenses, supplier payments'],
               ['Credit Ledger', 'Invoices and customers who still owe money'],
               ['Spare Parts', 'Stock and supplier bills'],
               ['Staff & Payroll', 'Staff, attendance and monthly salary'],
@@ -344,7 +344,7 @@ export function UserManual() {
               ['Unpaid Credit', 'Nothing paid yet'],
             ]}
           />
-          <P>Only the cash part of a payment goes into the Cashbook. Card and bank payments do not change cash in hand.</P>
+          <P>Only the cash part of a payment goes into the Cash Ledger. Card and bank payments do not change cash in hand.</P>
           <H3>Collecting a credit balance</H3>
           <Steps
             items={[
@@ -448,7 +448,7 @@ export function UserManual() {
           />
           <P>
             Earlier sales are in the <B>Sold Parts</B> tab, where you can search them, filter by date, part, paid or credit and cashier, and <B>Print</B> a
-            receipt again. Stock is deducted immediately, and the cash part of the payment goes into the Cashbook.
+            receipt again. Stock is deducted immediately, and the cash part of the payment goes into the Cash Ledger.
           </P>
           <P>
             For stock taking, choose <B>By part (qty)</B> in the dropdown after the date filter (instead of <B>By sale</B>). The same filters apply (pick{' '}
@@ -459,7 +459,7 @@ export function UserManual() {
 
         <Section id="cashbook">
           <P>
-            The Cashbook shows the cash physically in the shop, one day at a time. Move between days with the <B>Previous day</B> and <B>Next day</B> arrows.
+            The Cash Ledger shows the cash physically in the shop, one day at a time. Move between days with the <B>Previous day</B> and <B>Next day</B> arrows.
             Each day starts with the opening balance (yesterday&apos;s closing cash), lists every <B>Cash In</B> and <B>Cash Out</B>, and ends with the closing
             balance.
           </P>
@@ -477,7 +477,7 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                Press <B>Add Cashbook Entry</B>.
+                Press <B>Add Cash Ledger Entry</B>.
               </>,
               <>
                 Choose the <B>Category</B> and <B>Sub Category</B> (for example Expense → Electricity), the date, a description and the amount.
@@ -547,7 +547,7 @@ export function UserManual() {
           </P>
           <H3>Paying a supplier</H3>
           <P>
-            Press <B>Pay</B> on the bill, either in Supplier Invoices or in the Cashbook&apos;s supplier tab.
+            Press <B>Pay</B> on the bill, either in Supplier Invoices or in the Cash Ledger&apos;s supplier tab.
           </P>
           <Steps
             items={[
@@ -568,7 +568,7 @@ export function UserManual() {
             ]}
           />
           <P>
-            Only <B>cash</B> payments reduce cash in hand in the Cashbook, on the payment date. The payment history link shows every payment on the bill. A
+            Only <B>cash</B> payments reduce cash in hand in the Cash Ledger, on the payment date. The payment history link shows every payment on the bill. A
             wrong payment can be removed there, and the balance and cash go back. Payments on cash bills cannot be removed. The system refuses a payment larger
             than the balance.
           </P>
@@ -615,7 +615,7 @@ export function UserManual() {
               ['Parts Sold', 'Parts sold and their value'],
               ['Labour', 'Labour charged, by mechanic'],
               ['Supplier Purchases', 'Supplier bills for the period'],
-              ['Cashbook', 'Cash entries grouped by category'],
+              ['Cash Ledger', 'Cash entries grouped by category'],
             ]}
           />
         </Section>
@@ -662,7 +662,7 @@ export function UserManual() {
               ['Service Types', 'Services ticked on job cards and reminders (Full Service, Oil Change…)'],
               ['Bike Models', 'Models offered when registering a bike, with their fuel type'],
               ['Suppliers', 'Supplier names and contacts used on supplier bills'],
-              ['Cash Categories', 'Cashbook categories and sub categories, and whether they can be due'],
+              ['Cash Categories', 'Cash Ledger categories and sub categories, and whether they can be due'],
               ['Activity History', 'Who did what and when, across the whole system'],
             ]}
           />
@@ -680,7 +680,7 @@ export function UserManual() {
               ['Quotations', 'All', 'All', 'View, Add, Edit', '—'],
               ['Invoices & Credit Ledger', 'All', 'All', 'View, Add, Edit', '—'],
               ['Parts Sales', 'All', 'All', 'View, Add', '—'],
-              ['Cashbook', 'All', 'All', 'View, Add', '—'],
+              ['Cash Ledger', 'All', 'All', 'View, Add', '—'],
               ['Spare Parts & Supplier Bills', 'All', 'All', 'View', 'View'],
               ['Staff & Payroll', 'All', 'All', '—', '—'],
               ['Reports', 'View', 'View', '—', '—'],
@@ -709,7 +709,7 @@ export function UserManual() {
               ['Payment refused as more than the balance', 'Enter the remaining balance or less'],
               [
                 'Cash in hand looks wrong',
-                "Check the day's entries in the Cashbook. Card, bank and cheque payments are not counted as cash, and due expenses count only once paid",
+                "Check the day's entries in the Cash Ledger. Card, bank and cheque payments are not counted as cash, and due expenses count only once paid",
               ],
               ['Stock looks wrong', 'Stock goes down when a job is invoiced or a part is sold, and up when a supplier bill is saved'],
             ]}

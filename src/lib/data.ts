@@ -430,7 +430,7 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
   return rows.map((r) => ({ ...r, total: Number(r.total), paidAmount: Number(r.paidAmount), items: items.get(r.id) ?? [], payments: pays.get(r.id) ?? [] }));
 }
 
-/** Cash Book expenses: everything dated or paid in the month (YYYY-MM), plus due payments not Done yet. */
+/** Cash Ledger expenses: everything dated or paid in the month (YYYY-MM), plus due payments not Done yet. */
 export async function getExpenses(month: string): Promise<Expense[]> {
   const rows = await query<Expense>(
     `SELECT id, exp_date AS date, category, subcategory, description, amount, pay_type AS payType, due_date AS dueDate, status, paid_date AS paidDate
@@ -534,7 +534,7 @@ export async function getCashCategories(): Promise<CashCategory[]> {
   }));
 }
 
-/** Cash that moved through the workshop outside the cashbook's own entries (shown on the Cashbook automatically). */
+/** Cash that moved through the workshop outside the cash ledger's own entries (shown on the Cash Ledger automatically). */
 export interface CashMovement {
   key: string;
   date: string;
@@ -611,7 +611,7 @@ export async function getCashMovements(month: string): Promise<CashMovement[]> {
   ];
 }
 
-/** Cash in hand at the start of a day (YYYY-MM-DD): every cash movement before it, by the same rules as the Cashbook. */
+/** Cash in hand at the start of a day (YYYY-MM-DD): every cash movement before it, by the same rules as the Cash Ledger. */
 export async function getCashOpening(date: string): Promise<number> {
   const [row] = await query<{ total: number }>(
     `SELECT

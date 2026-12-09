@@ -5,7 +5,7 @@ import { Banknote, PackageOpen, TrendingUp, Truck, Wrench } from 'lucide-react';
 
 const TYPES = [
   { type: 'sales', label: 'Sales & Income', icon: TrendingUp },
-  { type: 'expenses', label: 'Cashbook', icon: Banknote },
+  { type: 'expenses', label: 'Cash Ledger', icon: Banknote },
   { type: 'parts', label: 'Parts Sold', icon: PackageOpen },
   { type: 'purchases', label: 'Supplier Purchases', icon: Truck },
   { type: 'labour', label: 'Labour', icon: Wrench },

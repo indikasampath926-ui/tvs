@@ -15,7 +15,7 @@ export const MODULES = [
   { key: 'quotations', label: 'Quotations & Estimates', path: '/quotations', actions: ['view', 'add', 'edit'] },
   { key: 'billing', label: 'Invoices & Credit Ledger', path: '/billing', actions: ['view', 'add', 'edit'] },
   { key: 'parts_sales', label: 'Parts Sales', path: '/parts-sales', actions: ['view', 'add'] },
-  { key: 'cashbook', label: 'Cashbook', path: '/cash-book', actions: PERM_ACTIONS },
+  { key: 'cashbook', label: 'Cash Ledger', path: '/cash-book', actions: PERM_ACTIONS },
   { key: 'inventory', label: 'Spare Parts & Supplier Bills', path: '/inventory', actions: ['view', 'add', 'edit'] },
   { key: 'payroll', label: 'Staff & Payroll', path: '/payroll', actions: PERM_ACTIONS },
   { key: 'reports', label: 'Reports', path: '/reports', actions: ['view'] },
