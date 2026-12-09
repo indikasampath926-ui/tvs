@@ -2,13 +2,30 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowDownCircle, ArrowUpCircle, ChevronLeft, ChevronRight, Clock, HandCoins, Plus, Receipt, Trash2, Truck, Wallet } from 'lucide-react';
+import {
+  ArrowDownCircle,
+  ArrowUpCircle,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  FileSpreadsheet,
+  FileText,
+  HandCoins,
+  Plus,
+  Printer,
+  Receipt,
+  Trash2,
+  Truck,
+  Wallet,
+} from 'lucide-react';
 import { addExpense, deleteExpense, handOverCash, setExpenseStatus } from '@/actions/expenses';
 import { SupplierPayCell } from '@/components/SupplierPayment';
 import { PayStatusSelect } from '@/components/PayStatusSelect';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import type { CashMovement } from '@/lib/data';
 import { formatLKR, isoDate } from '@/lib/format';
+import { downloadCsv } from '@/lib/csv';
+import { downloadTablePdf } from '@/lib/tablePdf';
 import { findCashCategory, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
 import { useCan } from '@/components/Permissions';
 
@@ -29,6 +46,8 @@ const CATEGORY_CLS: Record<string, string> = {
 /** One cash movement on the day (Cash In / Out tab). */
 /** Filter dropdowns: compact, not full width. */
 const filterSelCls = 'w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none sm:w-56';
+const exportBtnCls =
+  'inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50';
 
 type Entry = {
   key: string;
@@ -166,6 +185,71 @@ export function CashBookView({
   const closing = opening + totals.cashIn - totals.cashOut;
   const single = from === date;
   const dayName = single ? (date === today ? 'today' : date) : `${from} to ${date}`;
+
+  /** The list on screen (with the category filter), for CSV / PDF / print. */
+  const exportData = () => {
+    const period = single ? date : `${from} to ${date}`;
+    const filter = catF ? `Category: ${catF}${subF ? ` > ${subF}` : ''}` : '';
+    const catText = (c: string, s?: string | null) => (s ? `${c} > ${s}` : c);
+    const amt = (n: number) => (n ? n.toFixed(2) : '');
+    if (tab === 'due') {
+      return {
+        name: `due-payments_${from}_${date}`,
+        title: 'Cash Ledger - Due Payments',
+        subtitle: [`Period: ${period}`, filter].filter(Boolean).join('   |   '),
+        columns: [
+          { label: 'Added', w: 13 },
+          { label: 'Description', w: 30 },
+          { label: 'Category', w: 22 },
+          { label: 'Due Date', w: 13 },
+          { label: 'Amount', w: 13, right: true },
+          { label: 'Status', w: 12 },
+        ],
+        rows: shownDue.map((e) => [
+          e.date,
+          e.description,
+          catText(e.category, e.subcategory),
+          e.dueDate ?? '',
+          e.amount.toFixed(2),
+          e.status + (e.paidDate ? ` (paid ${e.paidDate})` : ''),
+        ]),
+        summary: [['Total', formatLKR(shownDue.reduce((s, e) => s + e.amount, 0))]] as [string, string][],
+      };
+    }
+    return {
+      name: `cash-ledger_${from}_${date}`,
+      title: 'Cash Ledger',
+      subtitle: [`Period: ${period}`, filter].filter(Boolean).join('   |   '),
+      columns: [
+        { label: 'Date', w: 13 },
+        { label: 'Description', w: 34 },
+        { label: 'Category', w: 25 },
+        { label: 'Cash In', w: 14, right: true },
+        { label: 'Cash Out', w: 14, right: true },
+      ],
+      rows: shownEntries.map((e) => [e.date, e.description, catText(e.category, e.subcategory), amt(e.cashIn), amt(e.cashOut)]),
+      summary: [
+        ...(filterOn
+          ? ([
+              ['Filtered cash in', formatLKR(sum(shownEntries, 'cashIn'))],
+              ['Filtered cash out', formatLKR(sum(shownEntries, 'cashOut'))],
+            ] as [string, string][])
+          : []),
+        ['Opening balance', formatLKR(opening)],
+        ['Total cash in', formatLKR(totals.cashIn)],
+        ['Total cash out', formatLKR(totals.cashOut)],
+        ['Closing balance (cash in hand)', formatLKR(closing)],
+      ] as [string, string][],
+    };
+  };
+  const exportCsv = () => {
+    const d = exportData();
+    downloadCsv(`${d.name}.csv`, [[d.title], [d.subtitle], [], d.columns.map((c) => c.label), ...d.rows, [], ...d.summary]);
+  };
+  const exportPdf = (print = false) => {
+    const d = exportData();
+    void downloadTablePdf({ title: d.title, subtitle: d.subtitle, columns: d.columns, rows: d.rows, summary: d.summary, filename: `${d.name}.pdf`, print });
+  };
   const addDays = (d: string, days: number) => {
     const x = new Date(`${d}T00:00:00Z`);
     x.setUTCDate(x.getUTCDate() + days);
@@ -396,6 +480,18 @@ export function CashBookView({
                   Clear filter
                 </button>
               )}
+              {/* Export what is on screen (date range + category filter). */}
+              <div className="flex gap-1.5 sm:ml-auto">
+                <button type="button" onClick={exportCsv} title="Download as CSV (Excel)" className={exportBtnCls}>
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" /> CSV
+                </button>
+                <button type="button" onClick={() => exportPdf()} title="Download as PDF" className={exportBtnCls}>
+                  <FileText className="h-3.5 w-3.5 text-rose-600" /> PDF
+                </button>
+                <button type="button" onClick={() => exportPdf(true)} title="Print" className={exportBtnCls}>
+                  <Printer className="h-3.5 w-3.5 text-slate-600" /> Print
+                </button>
+              </div>
             </div>
           )}
 

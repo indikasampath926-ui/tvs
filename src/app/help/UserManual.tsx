@@ -463,7 +463,8 @@ export function UserManual() {
             The Cash Ledger shows the cash physically in the shop. It opens on today; next to the category filters, pick a <B>From</B> and <B>To</B> date (or a{' '}
             <B>Quick range</B> such as Last 7 days or This month) to see several days together. The arrows move to the previous or next day (or range). The list
             starts with the opening balance (cash in hand at the start of the From date), shows every <B>Cash In</B> and <B>Cash Out</B>, and ends with the
-            closing balance at the end of the To date. New entries are added with the form on the left.
+            closing balance at the end of the To date. New entries are added with the form on the left. <B>CSV</B>, <B>PDF</B> and <B>Print</B> (right of the
+            filters) export the list as shown, with the dates and category filter you picked, plus the balances.
           </P>
           <H3>What changes cash in hand</H3>
           <Table
