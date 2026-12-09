@@ -188,7 +188,7 @@ function NewJobForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className={labelCls}>Odometer Reading (km)</label>
-          <input type="number" min={0} value={odometer} onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
+          <input type="number" min={0} value={odometer || ''} placeholder="e.g. 12500" onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
         </div>
       </div>
       <div>

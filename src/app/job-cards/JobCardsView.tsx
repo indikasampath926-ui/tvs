@@ -536,7 +536,7 @@ function EditJobForm({ job, serviceCategories, onClose }: { job: JobCard; servic
       </p>
       <div>
         <label className={labelCls}>Odometer Reading (km)</label>
-        <input type="number" min={0} value={odometer} onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
+        <input type="number" min={0} value={odometer || ''} placeholder="e.g. 12500" onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
       </div>
       <div>
         <label className={labelCls}>
