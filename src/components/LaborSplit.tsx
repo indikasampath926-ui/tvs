@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { lineTotal } from '@/lib/format';
+import { formatLKR, lineTotal } from '@/lib/format';
 import type { LineItem } from '@/lib/types';
 import type { LaborStaff } from './useLaborStaff';
 
@@ -16,26 +16,22 @@ type Share = { staffId: number; pct: number };
  * Each mechanic's share is saved as its own labour line (credited to their payroll);
  * any percentage not given to a mechanic stays on the bill as an unassigned labour line.
  */
-export function LaborSplit({
-  laborLines,
-  staff,
-  onChange,
-}: {
-  laborLines: LineItem[];
-  staff: LaborStaff[];
-  onChange: (laborLines: LineItem[]) => void;
-}) {
+export function LaborSplit({ laborLines, staff, onChange }: { laborLines: LineItem[]; staff: LaborStaff[]; onChange: (laborLines: LineItem[]) => void }) {
   // Start from whatever labour is already on the job card / invoice.
   const [total, setTotal] = useState(() => {
     const t = round2(laborLines.reduce((s, i) => s + lineTotal(i), 0));
     return t ? String(t) : '';
   });
+  // Mechanics already added (each gets a % of the total).
   const [shares, setShares] = useState<Share[]>(() => {
     const t = laborLines.reduce((s, i) => s + lineTotal(i), 0);
     const assigned = laborLines.filter((i) => i.staffId);
-    if (!t || !assigned.length) return [{ staffId: 0, pct: 100 }];
+    if (!t || !assigned.length) return [];
     return assigned.map((i) => ({ staffId: i.staffId!, pct: round2((lineTotal(i) / t) * 100) }));
   });
+  // The mechanic being picked in the entry row (added with the Add button).
+  const [draftStaff, setDraftStaff] = useState(0);
+  const [draftPct, setDraftPct] = useState('');
 
   const totalNum = Math.max(0, Number(total) || 0);
   const pctSum = round2(shares.reduce((s, x) => s + (x.staffId ? x.pct : 0), 0));
@@ -73,19 +69,36 @@ export function LaborSplit({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staff]);
 
-  const setShare = (idx: number, patch: Partial<Share>) => apply(total, shares.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
-  const addMechanic = () => apply(total, [...shares, { staffId: 0, pct: Math.max(0, round2(100 - pctSum)) }]);
+  const setShare = (idx: number, patch: Partial<Share>) =>
+    apply(
+      total,
+      shares.map((x, i) => (i === idx ? { ...x, ...patch } : x)),
+    );
+  const draftFixed = staff.find((s) => s.id === draftStaff)?.laborPct ?? null;
+  const left = Math.max(0, round2(100 - pctSum));
+  const draftPctNum = draftFixed ?? (draftPct === '' ? left : Math.min(100, Math.max(0, Number(draftPct) || 0)));
+  const canAdd = !!draftStaff && draftPctNum > 0 && round2(pctSum + draftPctNum) <= 100;
+  const addMechanic = () => {
+    if (!canAdd) return;
+    apply(total, [...shares, { staffId: draftStaff, pct: draftPctNum }]);
+    setDraftStaff(0);
+    setDraftPct('');
+  };
   const splitEqually = () => {
     const n = shares.length;
     const each = Math.floor((100 / n) * 100) / 100;
-    apply(total, shares.map((x, i) => ({ ...x, pct: i === n - 1 ? round2(100 - each * (n - 1)) : each })));
+    apply(
+      total,
+      shares.map((x, i) => ({ ...x, pct: i === n - 1 ? round2(100 - each * (n - 1)) : each })),
+    );
   };
 
   return (
     <div className="space-y-2 rounded-lg border border-emerald-100 bg-emerald-50/40 p-2.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-emerald-800">Total Labour Charge</span>
-        <div className="relative w-40">
+      {/* One row: total labour charge · mechanic · % · Add */}
+      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+        <span className="shrink-0 text-xs font-semibold text-emerald-800">Total Labour Charge</span>
+        <div className="relative w-36 shrink-0">
           <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400">Rs.</span>
           <input
             type="number"
@@ -96,71 +109,99 @@ export function LaborSplit({
             className={`${small} w-full pl-9 text-right font-semibold`}
           />
         </div>
+        <select
+          value={draftStaff}
+          onChange={(e) => {
+            setDraftStaff(Number(e.target.value));
+            setDraftPct('');
+          }}
+          className={`${small} min-w-0 flex-1`}
+        >
+          <option value={0}>Select mechanic…</option>
+          {staff.map((s) => (
+            <option key={s.id} value={s.id} disabled={shares.some((o) => o.staffId === s.id)}>
+              {s.name} ({s.role})
+            </option>
+          ))}
+        </select>
+        <div className="relative w-20 shrink-0" title={draftFixed !== null ? 'Fixed in Staff & Payroll' : 'Share of the labour charge'}>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step="0.01"
+            value={draftFixed !== null ? draftFixed : draftPct}
+            placeholder={String(left)}
+            readOnly={draftFixed !== null}
+            onChange={(e) => setDraftPct(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addMechanic();
+              }
+            }}
+            className={`${small} w-full pr-6 text-right ${draftFixed !== null ? 'cursor-not-allowed bg-slate-100 font-semibold text-slate-600' : ''}`}
+          />
+          <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-slate-400">%</span>
+        </div>
+        <button
+          type="button"
+          onClick={addMechanic}
+          disabled={!canAdd}
+          title={!draftStaff ? 'Pick a mechanic first' : !canAdd ? 'The mechanics already have 100%' : 'Add this mechanic'}
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+        >
+          <Plus className="h-3.5 w-3.5" /> Add
+        </button>
       </div>
 
-      {shares.map((x, i) => {
-        // A fixed % set in Staff & Payroll can't be changed here.
-        const fixed = staff.find((s) => s.id === x.staffId)?.laborPct ?? null;
-        return (
-          <div key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-            <select
-              value={x.staffId}
-              onChange={(e) => {
-                const sid = Number(e.target.value);
-                const pct = staff.find((s) => s.id === sid)?.laborPct;
-                setShare(i, pct !== null && pct !== undefined ? { staffId: sid, pct } : { staffId: sid });
-              }}
-              className={`${small} min-w-0 flex-1`}
-            >
-              <option value={0}>Select mechanic…</option>
-              {staff.map((s) => (
-                <option key={s.id} value={s.id} disabled={s.id !== x.staffId && shares.some((o) => o.staffId === s.id)}>
-                  {s.name} ({s.role})
-                </option>
-              ))}
-            </select>
-            <div className="relative w-20" title={fixed !== null ? 'Fixed in Staff & Payroll' : 'Share of the labour charge'}>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                step="0.01"
-                value={fixed !== null ? '' : x.pct}
-                placeholder={fixed !== null ? 'Fixed' : undefined}
-                readOnly={fixed !== null}
-                onChange={(e) => fixed === null && setShare(i, { pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
-                className={`${small} w-full pr-6 text-right ${fixed !== null ? 'cursor-not-allowed bg-slate-100 font-semibold text-slate-600' : ''}`}
-              />
-              <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-slate-400">{fixed !== null ? '🔒' : '%'}</span>
-            </div>
-            <button
-              type="button"
-              title="Remove mechanic"
-              onClick={() => apply(total, shares.length > 1 ? shares.filter((_, k) => k !== i) : [{ staffId: 0, pct: 100 }])}
-              className="text-slate-400 hover:text-rose-600"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        );
-      })}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex gap-3">
-          {shares.length < staff.length && (
-            <button type="button" onClick={addMechanic} className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline">
-              <Plus className="h-3.5 w-3.5" /> Add mechanic
-            </button>
-          )}
+      {/* Mechanics added: their % and share of the total. */}
+      {shares.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {shares.map((x, i) => {
+            const person = staff.find((s) => s.id === x.staffId);
+            const fixed = person?.laborPct ?? null;
+            return (
+              <span key={x.staffId} className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white py-0.5 pr-1.5 pl-2.5 text-xs">
+                <b className="font-semibold text-slate-800">{person?.name ?? 'Mechanic'}</b>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.01"
+                  value={x.pct}
+                  readOnly={fixed !== null}
+                  title={fixed !== null ? 'Fixed in Staff & Payroll' : 'Change the %'}
+                  onChange={(e) => fixed === null && setShare(i, { pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })}
+                  className="w-12 rounded border border-transparent bg-transparent text-right text-xs hover:border-slate-200 focus:border-blue-500 focus:outline-none"
+                />
+                <span className="text-slate-400">%</span>
+                <span className="text-emerald-700">· {formatLKR(round2((totalNum * x.pct) / 100))}</span>
+                <button
+                  type="button"
+                  title="Remove mechanic"
+                  onClick={() =>
+                    apply(
+                      total,
+                      shares.filter((_, k) => k !== i),
+                    )
+                  }
+                  className="text-slate-400 hover:text-rose-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            );
+          })}
           {shares.length > 1 && (
-            <button type="button" onClick={splitEqually} className="font-medium text-blue-600 hover:underline">
+            <button type="button" onClick={splitEqually} className="ml-1 text-xs font-medium text-blue-600 hover:underline">
               Split equally
             </button>
           )}
         </div>
-        {/* Only the over-100% problem is shown (it stops the labour from updating). */}
-        {over && <span className="font-semibold text-rose-600">Total is over 100% — reduce the mechanics&apos; %</span>}
-      </div>
+      )}
+      {/* Only the over-100% problem is shown (it stops the labour from updating). */}
+      {over && <p className="text-xs font-semibold text-rose-600">Total is over 100% — reduce the mechanics&apos; %</p>}
     </div>
   );
 }

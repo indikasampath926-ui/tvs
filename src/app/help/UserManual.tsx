@@ -263,7 +263,8 @@ export function UserManual() {
                 <B>Parts:</B> search by part name or item no., set the quantity and add. The part&apos;s selling price is used.
               </>,
               <>
-                <B>Labour:</B> pick the mechanic and type the charge in LKR.
+                <B>Labour:</B> type the <B>Total Labour Charge</B>, pick a mechanic, type their share in <B>%</B> and press <B>Add</B>. Repeat for each
+                mechanic; any % not given stays on the bill as labour.
               </>,
               <>
                 Remove a wrong line with the <B>Remove item</B> button.
