@@ -138,16 +138,16 @@ export function CashBookView({
   };
   const goDay = (d: string) => router.push(d === today ? '/cash-book' : `/cash-book?date=${d}`);
 
-  const card = (label: string, value: string, sub: string, Icon: typeof Receipt, tone: string, onClick?: () => void) => (
-    <button type="button" onClick={onClick} className={`${cardCls} p-4 text-left transition-colors hover:border-slate-300`}>
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-slate-500">{label}</span>
-        <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${tone}`}>
-          <Icon className="h-4 w-4" />
-        </div>
-      </div>
-      <p className="mt-2 truncate text-xl font-bold text-slate-900 sm:text-2xl">{value}</p>
-      <p className="mt-1 text-xs text-slate-500">{sub}</p>
+  // Compact figures (same style as Parts Sales): icon, label, amount, short note. Full note on hover; click opens the related tab.
+  const card = (label: string, value: string, sub: string, Icon: typeof Receipt, tone: string, onClick?: () => void, showSub = true) => (
+    <button
+      type="button"
+      onClick={onClick}
+      title={`${label}: ${value} — ${sub}`}
+      className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-xs text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-50"
+    >
+      <Icon className={`h-3.5 w-3.5 ${tone}`} /> {label} <b className="text-slate-900">{value}</b>
+      {showSub && <span className="text-slate-400">· {sub}</span>}
     </button>
   );
 
@@ -163,15 +163,15 @@ export function CashBookView({
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {card('Opening Balance', formatLKR(opening), `Cash in hand at the start of ${dayName}`, Wallet, 'bg-slate-100 text-slate-600', () => setTab('cash'))}
-        {card('Cash In', formatLKR(totals.cashIn), `Received ${dayName}`, ArrowUpCircle, 'bg-emerald-50 text-emerald-600', () => setTab('cash'))}
+      <div className="flex flex-wrap gap-2">
+        {card('Opening Balance', formatLKR(opening), `Cash in hand at the start of ${dayName}`, Wallet, 'text-slate-600', () => setTab('cash'), false)}
+        {card('Cash In', formatLKR(totals.cashIn), `Received ${dayName}`, ArrowUpCircle, 'text-emerald-600', () => setTab('cash'), false)}
         {card(
           'Cash Out',
           formatLKR(totals.cashOut),
           `Expenses ${formatLKR(totals.expenses)} • Suppliers ${formatLKR(totals.suppliers)} • Bank ${formatLKR(totals.deposits)}`,
           ArrowDownCircle,
-          'bg-rose-50 text-rose-600',
+          'text-rose-600',
           () => setTab('cash'),
         )}
         {card(
@@ -179,17 +179,13 @@ export function CashBookView({
           formatLKR(closing),
           `Cash in hand at the end of ${dayName}`,
           Wallet,
-          closing < 0 ? 'bg-rose-50 text-rose-600' : 'bg-blue-50 text-blue-600',
+          closing < 0 ? 'text-rose-600' : 'text-blue-600',
           () => setTab('cash'),
+          false,
         )}
-        {card('Due Payments', formatLKR(totals.dueOpen), `${totals.dueOpenCount} not done yet`, Clock, 'bg-amber-50 text-amber-600', () => setTab('due'))}
-        {card(
-          'Supplier Bills to Pay',
-          formatLKR(totals.supplierOpen),
-          `${totals.supplierOpenCount} credit / cheque bills`,
-          Truck,
-          'bg-orange-50 text-orange-600',
-          () => setTab('supplier'),
+        {card('Due Payments', formatLKR(totals.dueOpen), `${totals.dueOpenCount} not done yet`, Clock, 'text-amber-600', () => setTab('due'))}
+        {card('Supplier Bills to Pay', formatLKR(totals.supplierOpen), `${totals.supplierOpenCount} credit / cheque bills`, Truck, 'text-orange-600', () =>
+          setTab('supplier'),
         )}
       </div>
 
