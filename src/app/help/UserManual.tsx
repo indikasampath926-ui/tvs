@@ -493,9 +493,9 @@ export function UserManual() {
             A due entry does not reduce cash until it is marked paid. Unpaid ones appear in the <B>Due Payments</B> tab. Change an entry&apos;s status there
             when it is paid.
           </P>
-          <H3>Supplier bills tab</H3>
+          <H3>Supplier bills to pay</H3>
           <P>
-            <B>Supplier Bills (Credit / Cheque)</B> lists supplier bills that are not fully paid, with the balance on each. Press <B>Pay</B> to record a payment
+            Click the <B>Supplier Bills to Pay</B> card at the top to list supplier bills that are not fully paid, with the balance on each. Press <B>Pay</B> to record a payment
             (see “Paying a supplier” under Spare parts).
           </P>
           <H3>Handing over cash</H3>

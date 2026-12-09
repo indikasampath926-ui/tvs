@@ -202,11 +202,6 @@ export function CashBookView({
   const tabs: { key: Tab; label: string; count: number }[] = [
     { key: 'cash', label: 'Cash In / Out', count: entries.length },
     { key: 'due', label: 'Due Payments', count: totals.dueOpenCount },
-    {
-      key: 'supplier',
-      label: 'Supplier Bills (Credit / Cheque)',
-      count: totals.supplierOpenCount,
-    },
   ];
 
   return (
