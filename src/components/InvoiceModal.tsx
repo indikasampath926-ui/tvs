@@ -34,7 +34,7 @@ export function InvoiceModal({ open, onClose, onCreated, job, existing, customer
       : `Generate Invoice for ${job.jobNumber}`
     : 'New POS / Credit Invoice';
   return (
-    <Modal open onClose={onClose} title={title} size="max-w-3xl">
+    <Modal open onClose={onClose} title={title} size="max-w-6xl">
       <InvoiceForm {...{ onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories }} />
     </Modal>
   );
@@ -105,73 +105,78 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
   };
 
   return (
-    <form onSubmit={submit} className="space-y-4 p-6">
-      <CustomerBikeSelect
-        customers={customers}
-        bikes={bikes}
-        customerId={sel.customerId}
-        bikeId={sel.bikeId}
-        disabled={!!job}
-        onChange={(customerId, bikeId) => setSel({ customerId, bikeId })}
-      />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
-          {/* Optional: tick to set a date — the 🔔 shows this bike on that day (Service Reminders page lists them all). */}
-          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
-            <input
-              type="checkbox"
-              checked={wantReminder}
-              onChange={(e) => {
-                setWantReminder(e.target.checked);
-                if (!e.target.checked) {
-                  setReminderDate('');
-                  setNextServices([]);
-                }
-              }}
-              className="h-4 w-4 rounded border-slate-300 accent-blue-600"
-            />
-            Set next service reminder
-          </label>
-          {/* Next service type(s): picking one also turns the reminder on. */}
-          <div className="mt-2">
-            <ServiceTypeSelect
-              options={serviceCategories}
-              selected={nextServices}
-              onToggle={(name) => {
-                const next = nextServices.includes(name) ? nextServices.filter((s) => s !== name) : [...nextServices, name];
-                setNextServices(next);
-                if (next.length) setWantReminder(true);
-              }}
-              placeholder="Select next service"
-            />
-          </div>
-          {wantReminder && (
+    <form onSubmit={submit} className="grid grid-cols-1 items-start gap-4 p-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      {/* Left: bike, reminder and the items table (the widest part). Right: discount and payment. */}
+      <div className="min-w-0 space-y-3">
+        <CustomerBikeSelect
+          customers={customers}
+          bikes={bikes}
+          customerId={sel.customerId}
+          bikeId={sel.bikeId}
+          disabled={!!job}
+          onChange={(customerId, bikeId) => setSel({ customerId, bikeId })}
+        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            {/* Optional: tick to set a date — the 🔔 shows this bike on that day (Service Reminders page lists them all). */}
+            <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={wantReminder}
+                onChange={(e) => {
+                  setWantReminder(e.target.checked);
+                  if (!e.target.checked) {
+                    setReminderDate('');
+                    setNextServices([]);
+                  }
+                }}
+                className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+              />
+              Set next service reminder
+            </label>
+            {/* Next service type(s): picking one also turns the reminder on. */}
             <div className="mt-2">
-              <label className="mb-1 block text-[11px] font-medium text-slate-500">Next service date</label>
-              <input type="date" required min={isoDate()} value={reminderDate} onChange={(e) => setReminderDate(e.target.value)} className={inputCls} />
+              <ServiceTypeSelect
+                options={serviceCategories}
+                selected={nextServices}
+                onToggle={(name) => {
+                  const next = nextServices.includes(name) ? nextServices.filter((s) => s !== name) : [...nextServices, name];
+                  setNextServices(next);
+                  if (next.length) setWantReminder(true);
+                }}
+                placeholder="Select next service"
+              />
             </div>
-          )}
+          </div>
+          <div>
+            {wantReminder && (
+              <>
+                <label className={labelCls}>Next service date</label>
+                <input type="date" required min={isoDate()} value={reminderDate} onChange={(e) => setReminderDate(e.target.value)} className={inputCls} />
+              </>
+            )}
+          </div>
+          <div>
+            <label className={labelCls}>Next Service (km)</label>
+            {/* Optional: printed on the bill and in the WhatsApp message. */}
+            <input
+              type="number"
+              min={1}
+              step={1}
+              value={nextServiceKm}
+              onChange={(e) => setNextServiceKm(e.target.value)}
+              placeholder={currentKm ? `e.g. ${(Math.ceil((currentKm + 2000) / 500) * 500).toLocaleString()}` : 'e.g. 25000'}
+              className={inputCls}
+            />
+            {currentKm > 0 && <p className="mt-0.5 text-[10px] text-slate-400">Current odometer: {currentKm.toLocaleString()} km</p>}
+          </div>
         </div>
-        <div>
-          <label className={labelCls}>Next Service (km)</label>
-          {/* Optional: printed on the bill and in the WhatsApp message. */}
-          <input
-            type="number"
-            min={1}
-            step={1}
-            value={nextServiceKm}
-            onChange={(e) => setNextServiceKm(e.target.value)}
-            placeholder={currentKm ? `e.g. ${(Math.ceil((currentKm + 2000) / 500) * 500).toLocaleString()}` : 'e.g. 25000'}
-            className={inputCls}
-          />
-          {currentKm > 0 && <p className="mt-0.5 text-[10px] text-slate-400">Current odometer: {currentKm.toLocaleString()} km</p>}
-        </div>
+
+        <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems />
+        {job && <p className="-mt-1 text-[11px] text-slate-500">Changes to items here are also saved to {job.jobNumber}.</p>}
       </div>
 
-      <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems />
-      {job && <p className="-mt-2 text-[11px] text-slate-500">Changes to items here are also saved to {job.jobNumber}.</p>}
-
-      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr]">
+      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr] lg:sticky lg:top-0 lg:grid-cols-1">
         <div>
           <label className={labelCls}>Bill Discount (LKR)</label>
           <input
@@ -205,13 +210,15 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
         </div>
       </div>
 
-      <ModalFooter
-        onCancel={onClose}
-        submitLabel={existing ? `Confirm & Update ${existing.invoiceNumber}` : 'Confirm & Issue Invoice'}
-        pending={pending}
-        disabled={items.length === 0 || !sel.bikeId || !allocated}
-        variant="success"
-      />
+      <div className="lg:col-span-2">
+        <ModalFooter
+          onCancel={onClose}
+          submitLabel={existing ? `Confirm & Update ${existing.invoiceNumber}` : 'Confirm & Issue Invoice'}
+          pending={pending}
+          disabled={items.length === 0 || !sel.bikeId || !allocated}
+          variant="success"
+        />
+      </div>
     </form>
   );
 }
