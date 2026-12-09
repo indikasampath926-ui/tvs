@@ -24,7 +24,14 @@ const bill = () =>
     'SELECT id, total, paid_amount AS paid, status, paid_date AS paidDate, due_date AS dueDate FROM purchase_invoices ORDER BY id DESC LIMIT 1',
   );
 const creditBill = () =>
-  createPurchaseInvoice({ supplierId, billNo: 'LS-101', billDate: today(), creditDays: 30, items: [{ partId, qty: 5, unitCost: 1000 }], paymentType: 'Credit' });
+  createPurchaseInvoice({
+    supplierId,
+    billNo: 'LS-101',
+    billDate: today(),
+    creditDays: 30,
+    items: [{ partId, qty: 5, unitCost: 1000 }],
+    paymentType: 'Credit',
+  });
 
 describe('supplier credit bills', () => {
   it('adds stock, sets cost price and starts unpaid with a due date', async () => {
@@ -108,6 +115,12 @@ describe('cash supplier bills and the Cashbook', () => {
     ok(await addExpense({ date: today(), category: 'Expense', description: 'Tea', amount: 400, payType: 'Cash' }));
     ok(await addExpense({ date: today(), category: 'Expense', description: 'Electricity', amount: 6000, payType: 'Due', dueDate: isoDate(5) }));
     expect(await cashInHand()).toBe(9600);
+  });
+
+  it('description is optional: an empty one is saved as the category name', async () => {
+    ok(await addExpense({ date: today(), category: 'Expense', description: '', amount: 33, payType: 'Cash' }));
+    expect((await one<{ d: string }>('SELECT description AS d FROM expenses WHERE amount = 33')).d).toBe('Expense');
+    expect(await cashInHand()).toBe(9967);
   });
 
   it('Hand Over Cash brings cash in hand to zero, and cannot run twice', async () => {

@@ -422,7 +422,9 @@ export function CashBookView({
                       </td>
                       <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
                         {formatLKR(p.total)}
-                        {p.paidAmount > 0 && p.paidAmount < p.total && <div className="text-[11px] font-normal text-emerald-700">Paid {formatLKR(p.paidAmount)}</div>}
+                        {p.paidAmount > 0 && p.paidAmount < p.total && (
+                          <div className="text-[11px] font-normal text-emerald-700">Paid {formatLKR(p.paidAmount)}</div>
+                        )}
                       </td>
                       <td className="px-4 py-2.5">
                         <SupplierPayCell bill={p} />
@@ -598,7 +600,10 @@ function EntryForm({ categories, onClose, onAdded }: { categories: CashCategory[
         </div>
       </div>
       <div>
-        <label className={labelCls}>Description</label>
+        <label className={labelCls}>
+          Description <span className="font-normal text-slate-400">(optional)</span>
+        </label>
+        {/* Optional: left empty, the entry is saved with its sub category or category name. */}
         <input
           value={description}
           onChange={(e) => setDescription(e.target.value)}
@@ -608,7 +613,7 @@ function EntryForm({ categories, onClose, onAdded }: { categories: CashCategory[
               ? 'e.g. Deposit to BOC current account'
               : category === 'Cash In / Top-up'
                 ? 'e.g. Cash from owner for the cashbook'
-                : 'e.g. Electricity bill, Tea & lunch'
+                : 'e.g. Electricity bill, Tea & lunch — optional'
           }
           className={inputCls}
         />
@@ -623,7 +628,7 @@ function EntryForm({ categories, onClose, onAdded }: { categories: CashCategory[
         onCancel={onClose}
         submitLabel={isDue ? 'Save Due Payment' : `Save ${category === 'Cash In / Top-up' ? 'Cash In' : category}`}
         pending={pending}
-        disabled={!description.trim() || !amount}
+        disabled={!amount}
       />
     </form>
   );
