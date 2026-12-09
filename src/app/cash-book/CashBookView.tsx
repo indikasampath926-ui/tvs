@@ -184,9 +184,15 @@ export function CashBookView({
           () => setTab('cash'),
           false,
         )}
-        {card('Due Payments', formatLKR(totals.dueOpen), `${totals.dueOpenCount} not done yet`, Clock, 'text-amber-600', () => setTab('due'))}
-        {card('Supplier Bills to Pay', formatLKR(totals.supplierOpen), `${totals.supplierOpenCount} credit / cheque bills`, Truck, 'text-orange-600', () =>
-          setTab('supplier'),
+        {card('Due Payments', formatLKR(totals.dueOpen), `${totals.dueOpenCount} not done yet`, Clock, 'text-amber-600', () => setTab('due'), false)}
+        {card(
+          'Supplier Bills to Pay',
+          formatLKR(totals.supplierOpen),
+          `${totals.supplierOpenCount} credit / cheque bills`,
+          Truck,
+          'text-orange-600',
+          () => setTab('supplier'),
+          false,
         )}
       </div>
 
