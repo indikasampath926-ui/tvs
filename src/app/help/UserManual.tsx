@@ -459,9 +459,10 @@ export function UserManual() {
 
         <Section id="cashbook">
           <P>
-            The Cash Ledger shows the cash physically in the shop, one day at a time. Move between days with the <B>Previous day</B> and <B>Next day</B> arrows.
-            Each day starts with the opening balance (yesterday&apos;s closing cash), lists every <B>Cash In</B> and <B>Cash Out</B>, and ends with the closing
-            balance.
+            The Cash Ledger shows the cash physically in the shop. It opens on today; pick a <B>From</B> and <B>To</B> date (or a <B>Quick range</B> such as
+            Last 7 days or This month) to see several days together. The arrows move to the previous or next day (or range). The list starts with the opening
+            balance (cash in hand at the start of the From date), shows every <B>Cash In</B> and <B>Cash Out</B>, and ends with the closing balance at the end
+            of the To date. New entries are added with the form on the left.
           </P>
           <H3>What changes cash in hand</H3>
           <Table
