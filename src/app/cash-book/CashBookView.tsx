@@ -105,6 +105,31 @@ export function CashBookView({
   }, [expenses, purchases, movements, date, categories]);
 
   const due = expenses.filter((e) => e.payType === 'Due');
+
+  // Category → Sub category filter (Cash In / Out and Due Payments). Balances always use every entry.
+  const [catF, setCatF] = useState('');
+  const [subF, setSubF] = useState('');
+  const catOptions = useMemo(
+    () =>
+      [...new Set([...categories.map((c) => c.name), ...entries.map((e) => e.category), ...due.map((e) => cashCategory(e.category).name)])].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [categories, entries, expenses],
+  );
+  const subOptions = useMemo(() => {
+    if (!catF) return [];
+    const fromSettings = categories.find((c) => c.name === catF)?.subcategories.map((s) => s.name) ?? [];
+    const used = [...entries, ...due.map((e) => ({ category: cashCategory(e.category).name, subcategory: e.subcategory }))]
+      .filter((e) => e.category === catF && e.subcategory)
+      .map((e) => e.subcategory!);
+    return [...new Set([...fromSettings, ...used])].sort((a, b) => a.localeCompare(b));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catF, categories, entries, expenses]);
+  const matches = (category: string, subcategory?: string | null) => (!catF || category === catF) && (!subF || subcategory === subF);
+  const shownEntries = entries.filter((e) => matches(e.category, e.subcategory));
+  const shownDue = due.filter((e) => matches(cashCategory(e.category).name, e.subcategory));
+  const filterOn = !!catF;
   const supplierBills = purchases.filter((p) => p.paymentType !== 'Cash');
   const sum = (list: Entry[], k: 'cashIn' | 'cashOut') => list.reduce((s, e) => s + e[k], 0);
 
@@ -257,6 +282,53 @@ export function CashBookView({
         </div>
       </div>
 
+      {tab !== 'supplier' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={catF}
+            onChange={(e) => {
+              setCatF(e.target.value);
+              setSubF('');
+            }}
+            title="Category"
+            className={`${inputCls} w-auto py-1.5 text-xs ${catF ? 'border-blue-400 text-blue-700' : ''}`}
+          >
+            <option value="">All categories</option>
+            {catOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <select
+            value={subF}
+            onChange={(e) => setSubF(e.target.value)}
+            disabled={!catF || subOptions.length === 0}
+            title={!catF ? 'Pick a category first' : 'Sub category'}
+            className={`${inputCls} w-auto py-1.5 text-xs disabled:opacity-50 ${subF ? 'border-blue-400 text-blue-700' : ''}`}
+          >
+            <option value="">{!catF ? 'Sub category (pick a category)' : subOptions.length ? 'All sub categories' : 'No sub categories'}</option>
+            {subOptions.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          {filterOn && (
+            <button
+              type="button"
+              onClick={() => {
+                setCatF('');
+                setSubF('');
+              }}
+              className="text-xs font-medium text-blue-600 hover:underline"
+            >
+              Clear filter
+            </button>
+          )}
+        </div>
+      )}
+
       <div className={`${cardCls} overflow-hidden`}>
         <div className="overflow-x-auto">
           {tab === 'cash' && (
@@ -272,8 +344,10 @@ export function CashBookView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {entries.length === 0 && <EmptyRow colSpan={6}>No cash in or out on {dayName}.</EmptyRow>}
-                {entries.map((o) => (
+                {shownEntries.length === 0 && (
+                  <EmptyRow colSpan={6}>{filterOn ? `No ${subF || catF} entries on ${dayName}.` : `No cash in or out on ${dayName}.`}</EmptyRow>
+                )}
+                {shownEntries.map((o) => (
                   <tr key={o.key} className="hover:bg-slate-50/70">
                     <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{o.date}</td>
                     <td className="px-4 py-2.5 font-medium text-slate-900">{o.description}</td>
@@ -299,6 +373,16 @@ export function CashBookView({
                 ))}
               </tbody>
               <tfoot className="border-t border-slate-200 bg-slate-50 text-sm">
+                {filterOn && (
+                  <tr className="bg-blue-50/60">
+                    <td colSpan={3} className="px-4 py-2 text-right font-semibold text-blue-800">
+                      {subF ? `${catF} › ${subF}` : catF} on {dayName}
+                    </td>
+                    <td className="px-4 py-2 text-right font-bold text-emerald-700">{formatLKR(sum(shownEntries, 'cashIn'))}</td>
+                    <td className="px-4 py-2 text-right font-bold text-slate-900">{formatLKR(sum(shownEntries, 'cashOut'))}</td>
+                    <td />
+                  </tr>
+                )}
                 <tr>
                   <td colSpan={3} className="px-4 py-2 text-right text-slate-600">
                     Opening balance
@@ -343,8 +427,10 @@ export function CashBookView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {due.length === 0 && <EmptyRow colSpan={7}>No due payments. Use “Add Entry” → Due Payment.</EmptyRow>}
-                {due.map((e) => {
+                {shownDue.length === 0 && (
+                  <EmptyRow colSpan={7}>{filterOn ? 'No due payments in this category.' : 'No due payments. Use “Add Entry” → Due Payment.'}</EmptyRow>
+                )}
+                {shownDue.map((e) => {
                   const overdue = e.status !== 'Done' && e.dueDate && e.dueDate < today;
                   return (
                     <tr key={e.id} className="hover:bg-slate-50/70">
