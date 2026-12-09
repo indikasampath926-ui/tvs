@@ -144,9 +144,9 @@ export function CashBookView({
       type="button"
       onClick={onClick}
       title={`${label}: ${value} — ${sub}`}
-      className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-left text-xs text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-50"
+      className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-left text-sm text-slate-500 shadow-xs transition-colors hover:border-slate-300 hover:bg-slate-50"
     >
-      <Icon className={`h-3.5 w-3.5 ${tone}`} /> {label} <b className="text-slate-900">{value}</b>
+      <Icon className={`h-4 w-4 ${tone}`} /> {label} <b className="text-base text-slate-900">{value}</b>
       {showSub && <span className="text-slate-400">· {sub}</span>}
     </button>
   );
@@ -173,6 +173,7 @@ export function CashBookView({
           ArrowDownCircle,
           'text-rose-600',
           () => setTab('cash'),
+          false,
         )}
         {card(
           'Closing Balance',
