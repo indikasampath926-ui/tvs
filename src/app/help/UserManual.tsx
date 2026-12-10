@@ -265,8 +265,8 @@ export function UserManual() {
                 is also printed on the invoice.
               </>,
               <>
-                <B>Labour:</B> type the <B>Total Labour Charge</B>, pick a mechanic, type their share in <B>%</B> and press <B>Add</B>. Repeat for each
-                mechanic; any % not given stays on the bill as labour.
+                <B>Labour:</B> type the <B>Total Labour Charge</B>, pick a mechanic, type their share in <B>%</B> (or tick <B>Rs.</B> to type an amount in LKR
+                instead) and press <B>Add</B>. Repeat for each mechanic; any % not given stays on the bill as labour.
               </>,
               <>
                 Remove a wrong line with the <B>Remove item</B> button.
