@@ -145,14 +145,17 @@ export function PartPicker({
                   choose(p);
                 }}
                 onMouseEnter={() => setActive(i)}
-                className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-xs ${i === active ? 'bg-blue-50' : ''}`}
+                className={`flex cursor-pointer items-center gap-3 px-3 py-1.5 text-xs ${i === active ? 'bg-blue-50' : ''}`}
               >
-                <span className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium text-slate-900">{p.name}</span>
                   <span className="font-mono text-[11px] text-slate-500">{p.sku}</span>
-                  <WarrantyTag warranty={p.warranty} className="ml-2" />
                 </span>
-                <span className="shrink-0 text-right">
+                {/* Warranty in its own column, so every row lines up. */}
+                <span className="w-28 shrink-0 text-center">
+                  <WarrantyTag warranty={p.warranty} />
+                </span>
+                <span className="w-24 shrink-0 text-right">
                   <span className="block font-semibold text-slate-900">{formatLKR(p.sellingPrice)}</span>
                   <span className={`text-[11px] ${p.stock === 0 ? 'text-rose-600' : low ? 'text-amber-600' : 'text-slate-500'}`}>{p.stock} in stock</span>
                 </span>
