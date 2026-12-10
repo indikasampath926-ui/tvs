@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { formatLKR } from '@/lib/format';
+import { formatLKR, warrantyOf } from '@/lib/format';
 import type { Part } from '@/lib/types';
 
 const MAX_RESULTS = 50;
@@ -41,9 +41,7 @@ export function PartPicker({
       : parts;
     // Exact / prefix SKU matches first.
     const q = query.trim().toLowerCase();
-    return [...list]
-      .sort((a, b) => Number(b.sku.toLowerCase().startsWith(q)) - Number(a.sku.toLowerCase().startsWith(q)))
-      .slice(0, MAX_RESULTS);
+    return [...list].sort((a, b) => Number(b.sku.toLowerCase().startsWith(q)) - Number(a.sku.toLowerCase().startsWith(q))).slice(0, MAX_RESULTS);
   }, [parts, query]);
 
   useEffect(() => setActive(0), [query]);
@@ -127,7 +125,11 @@ export function PartPicker({
       )}
 
       {open && (
-        <ul ref={listRef} role="listbox" className="absolute z-20 mt-1 max-h-64 w-full min-w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
+        <ul
+          ref={listRef}
+          role="listbox"
+          className="absolute z-20 mt-1 max-h-64 w-full min-w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
+        >
           {results.length === 0 && <li className="px-3 py-2 text-xs text-slate-400">No parts match “{query}”.</li>}
           {results.map((p, i) => {
             const low = p.stock <= p.minStock;
@@ -147,6 +149,7 @@ export function PartPicker({
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-slate-900">{p.name}</span>
                   <span className="font-mono text-[11px] text-slate-500">{p.sku}</span>
+                  {warrantyOf(p.warranty) && <span className="ml-2 text-[11px] font-semibold text-violet-700">🛡 {warrantyOf(p.warranty)}</span>}
                 </span>
                 <span className="shrink-0 text-right">
                   <span className="block font-semibold text-slate-900">{formatLKR(p.sellingPrice)}</span>

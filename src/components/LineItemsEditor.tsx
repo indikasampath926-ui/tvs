@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { calcItemsSubtotal, formatLKR, lineTotal } from '@/lib/format';
+import { calcItemsSubtotal, formatLKR, lineTotal, warrantyOf } from '@/lib/format';
 import type { LineItem, Part } from '@/lib/types';
 import { PartPicker } from './PartPicker';
 import { LaborSplit } from './LaborSplit';
@@ -148,6 +148,15 @@ export function LineItemsEditor({
                   <td className={`order-1 col-span-3 ${cellCls} text-slate-800 sm:py-2`}>
                     <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-blue-500" />
                     {item.name}
+                    {/* Parts with a warranty show it here (it is also printed on the bill). */}
+                    {(() => {
+                      const w = warrantyOf(item.warranty ?? parts.find((p) => p.id === item.partId)?.warranty);
+                      return w ? (
+                        <span className="ml-1.5 inline-block rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-violet-700 ring-1 ring-violet-200">
+                          🛡 {w}
+                        </span>
+                      ) : null;
+                    })()}
                   </td>
                   <td className={`order-3 ${cellCls}`}>
                     <span className={mLabel}>Qty</span>

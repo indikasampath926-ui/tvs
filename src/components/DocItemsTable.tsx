@@ -1,4 +1,4 @@
-import { formatLKR, lineTotal } from '@/lib/format';
+import { formatLKR, lineTotal, warrantyOf } from '@/lib/format';
 import type { LineItem } from '@/lib/types';
 
 /**
@@ -35,8 +35,8 @@ export function DocItemsTable({ items: allItems }: { items: LineItem[] }) {
             <td className="py-2.5 pr-1 text-slate-400">{idx + 1}</td>
             <td className="py-2.5 pr-2 font-medium text-slate-900">
               {item.name}
-              {item.warranty && item.warranty.toLowerCase() !== 'no warranty' && (
-                <span className="block text-[10px] font-normal text-slate-500">Warranty: {item.warranty}</span>
+              {warrantyOf(item.warranty) && (
+                <span className="block text-[10px] font-normal text-slate-500">Warranty: {warrantyOf(item.warranty)}</span>
               )}
             </td>
             <td className="py-2.5 text-center">{item.qty}</td>

@@ -41,3 +41,9 @@ export function monthLabel(month: string): string {
   const [y, m] = month.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 }
+
+/** The warranty to show for a part, or null when it has none (blank or "No warranty"). */
+export function warrantyOf(w: string | null | undefined): string | null {
+  const t = w?.trim();
+  return t && !/^no\b/i.test(t) ? t : null;
+}
