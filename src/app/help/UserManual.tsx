@@ -510,7 +510,7 @@ export function UserManual() {
         <Section id="spare-parts">
           <H3>Parts list</H3>
           <P>
-            The <B>Parts</B> tab lists every part with its SKU, category, warranty, cost price, selling price and stock level. Parts at or below their minimum
+            <B>Spare Parts</B> lists every part with its SKU, category, warranty, cost price, selling price and stock level. Parts at or below their minimum
             stock are flagged and also appear on the Dashboard.
           </P>
           <Bullets
