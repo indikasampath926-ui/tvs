@@ -533,7 +533,7 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                Open <B>Supplier Invoices</B> in the menu (also a tab under Spare Parts) and press <B>Add Supplier Invoice</B>.
+                Open <B>Supplier Invoices</B> in the menu and press <B>Add Supplier Invoice</B>.
               </>,
               <>
                 Pick the supplier (or <B>Add a new supplier</B>), the invoice no and bill date.
