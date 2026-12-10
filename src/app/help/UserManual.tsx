@@ -548,10 +548,14 @@ export function UserManual() {
           <P>
             A <B>cash</B> bill is paid on its bill date and reduces cash in hand that day. A <B>credit</B> or <B>cheque</B> bill starts unpaid.
           </P>
+          <P>
+            To correct a bill, use the pencil (<B>Edit</B>) in its row: the old quantities come out of stock and the new ones go in. Payments already made are
+            kept, so the new total cannot be less than what was paid. The bin (<B>Delete</B>) removes a bill entered by mistake, takes its parts out of stock
+            and removes its payments. Neither works if parts from the bill were already sold and the stock would go below zero.
+          </P>
           <H3>Paying a supplier</H3>
           <P>
-            Press <B>Pay</B> on the bill, either in Supplier Invoices or from the Cash Ledgeror in the Cash Ledger&apos;s supplier tab.apos;s{' '}
-            <B>Supplier Bills to Pay</B> card.
+            Press <B>Pay</B> on the bill, either in Supplier Invoices or from the Cash Ledger&apos;s <B>Supplier Bills to Pay</B> card.
           </P>
           <Steps
             items={[

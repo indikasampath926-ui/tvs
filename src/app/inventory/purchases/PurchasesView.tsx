@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { FilePlus, Plus, Search, Trash2 } from 'lucide-react';
-import { createPurchaseInvoice } from '@/actions/purchases';
+import { FilePlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { createPurchaseInvoice, deletePurchaseInvoice, updatePurchaseInvoice } from '@/actions/purchases';
+import { useCan } from '@/components/Permissions';
 import { SupplierPayCell } from '@/components/SupplierPayment';
 import { addSupplier } from '@/actions/suppliers';
 import { PartPicker } from '@/components/PartPicker';
@@ -20,6 +21,10 @@ const TYPE_CLS: Record<PurchasePayType, string> = {
 export function PurchasesView({ purchases, suppliers, parts }: { purchases: PurchaseInvoice[]; suppliers: Supplier[]; parts: Part[] }) {
   const [q, setQ] = useState('');
   const [addOpen, setAddOpen] = useState(false);
+  const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
+  const can = useCan();
+  const canEdit = can('inventory', 'edit');
+  const { pending, run } = useAction();
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -66,11 +71,14 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                 <th className="px-4 py-3 text-right">Total</th>
                 <th className="px-4 py-3">Payment</th>
                 <th className="px-4 py-3">Status</th>
+                {canEdit && <th className="px-4 py-3 text-right">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {shown.length === 0 && (
-                <EmptyRow colSpan={6}>{q ? 'No supplier invoices match your search.' : 'No supplier invoices yet — click “Add Supplier Invoice”.'}</EmptyRow>
+                <EmptyRow colSpan={canEdit ? 7 : 6}>
+                  {q ? 'No supplier invoices match your search.' : 'No supplier invoices yet — click “Add Supplier Invoice”.'}
+                </EmptyRow>
               )}
               {shown.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/70">
@@ -107,6 +115,26 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                   <td className="px-4 py-3">
                     {p.paymentType === 'Cash' ? <Badge cls="border-emerald-200 bg-emerald-50 text-emerald-700">Paid</Badge> : <SupplierPayCell bill={p} />}
                   </td>
+                  {canEdit && (
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <button type="button" title="Edit" onClick={() => setEditing(p)} className="mr-2 text-blue-500 hover:text-blue-700">
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Delete"
+                        disabled={pending}
+                        onClick={() =>
+                          confirm(
+                            `Delete supplier invoice${p.billNo ? ` #${p.billNo}` : ''} from ${p.supplierName} (${formatLKR(p.total)})?\n\nIts parts will be taken out of stock and its payments removed.`,
+                          ) && run(() => deletePurchaseInvoice(p.id))
+                        }
+                        className="text-rose-400 hover:text-rose-700"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -116,6 +144,9 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
 
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Supplier Invoice" size="max-w-3xl">
         {addOpen && <PurchaseForm suppliers={suppliers} parts={parts} onClose={() => setAddOpen(false)} />}
+      </Modal>
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={`Edit Supplier Invoice${editing?.billNo ? ` #${editing.billNo}` : ''}`} size="max-w-3xl">
+        {editing && <PurchaseForm key={editing.id} bill={editing} suppliers={suppliers} parts={parts} onClose={() => setEditing(null)} />}
       </Modal>
     </>
   );
@@ -135,12 +166,22 @@ type Line = {
 const lineValue = (l: Line) => Math.max(0, l.qty * l.unitCost - l.discount);
 
 /** Laid out like a supplier's printed invoice: header details, then No / Item No / Description / Unit Price / Qty / Discount / Value. */
-function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; parts: Part[]; onClose: () => void }) {
-  const [supplierId, setSupplierId] = useState(0);
-  const [billNo, setBillNo] = useState('');
-  const [billDate, setBillDate] = useState(isoDate());
-  const [dueDate, setDueDate] = useState('');
-  const [lines, setLines] = useState<Line[]>([]);
+function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvoice; suppliers: Supplier[]; parts: Part[]; onClose: () => void }) {
+  // bill = editing an existing invoice: the form starts with its details and lines.
+  const [supplierId, setSupplierId] = useState(bill?.supplierId ?? 0);
+  const [billNo, setBillNo] = useState(bill?.billNo ?? '');
+  const [billDate, setBillDate] = useState(bill?.billDate ?? isoDate());
+  const [dueDate, setDueDate] = useState(bill?.paymentType === 'Credit' ? (bill.dueDate ?? '') : '');
+  const [lines, setLines] = useState<Line[]>(() =>
+    (bill?.items ?? []).map((i) => ({
+      partId: i.partId,
+      sku: parts.find((x) => x.id === i.partId)?.sku ?? '',
+      name: i.name,
+      unitCost: i.unitCost,
+      qty: i.qty,
+      discount: i.discount,
+    })),
+  );
   const [pick, setPick] = useState<Part | null>(null);
   const [price, setPrice] = useState('');
   const [qty, setQty] = useState('1');
@@ -151,11 +192,11 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<string>(PART_CATEGORIES[0]);
   const [newSelling, setNewSelling] = useState('');
-  const [payType, setPayType] = useState<PurchasePayType>('Credit');
-  const [chequeNo, setChequeNo] = useState('');
-  const [chequeBank, setChequeBank] = useState('');
-  const [chequeDate, setChequeDate] = useState('');
-  const [note, setNote] = useState('');
+  const [payType, setPayType] = useState<PurchasePayType>(bill?.paymentType ?? 'Credit');
+  const [chequeNo, setChequeNo] = useState(bill?.chequeNo ?? '');
+  const [chequeBank, setChequeBank] = useState(bill?.chequeBank ?? '');
+  const [chequeDate, setChequeDate] = useState(bill?.paymentType === 'Cheque' ? (bill.dueDate ?? '') : '');
+  const [note, setNote] = useState(bill?.note ?? '');
   const { pending, run } = useAction();
 
   // "+ New" supplier, added without leaving the invoice.
@@ -225,25 +266,28 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        run(
-          () =>
-            createPurchaseInvoice({
-              supplierId,
-              billNo,
-              billDate,
-              items: lines.map(({ partId, newPart, sku, name, qty, unitCost, discount }) =>
-                newPart
-                  ? { newPart: { sku, name, category: newPart.category, sellingPrice: newPart.sellingPrice }, qty, unitCost, discount }
-                  : { partId: partId!, qty, unitCost, discount },
-              ),
-              paymentType: payType,
-              dueDate: payType === 'Credit' ? dueDate || undefined : payType === 'Cheque' ? chequeDate : undefined,
-              chequeNo: payType === 'Cheque' ? chequeNo : undefined,
-              chequeBank: payType === 'Cheque' ? chequeBank : undefined,
-              note,
-            }),
-          onClose,
-        );
+        run(() => {
+          const input = {
+            supplierId,
+            // Not on this form: kept as they were on the bill.
+            creditDays: bill?.creditDays ?? undefined,
+            deliveryDate: bill?.deliveryDate ?? undefined,
+            orderNo: bill?.orderNo ?? undefined,
+            billNo,
+            billDate,
+            items: lines.map(({ partId, newPart, sku, name, qty, unitCost, discount }) =>
+              newPart
+                ? { newPart: { sku, name, category: newPart.category, sellingPrice: newPart.sellingPrice }, qty, unitCost, discount }
+                : { partId: partId!, qty, unitCost, discount },
+            ),
+            paymentType: payType,
+            dueDate: payType === 'Credit' ? dueDate || undefined : payType === 'Cheque' ? chequeDate : undefined,
+            chequeNo: payType === 'Cheque' ? chequeNo : undefined,
+            chequeBank: payType === 'Cheque' ? chequeBank : undefined,
+            note,
+          };
+          return bill ? updatePurchaseInvoice(bill.id, input) : createPurchaseInvoice(input);
+        }, onClose);
       }}
       className="space-y-4 p-6"
     >
@@ -573,7 +617,7 @@ function PurchaseForm({ suppliers, parts, onClose }: { suppliers: Supplier[]; pa
       <p className="text-[11px] text-slate-500">Saving adds these quantities to stock; each part&apos;s cost price becomes its value ÷ qty (after discount).</p>
       <ModalFooter
         onCancel={onClose}
-        submitLabel={`Save Invoice${total ? ` (${formatLKR(total)})` : ''}`}
+        submitLabel={`${bill ? 'Update' : 'Save'} Invoice${total ? ` (${formatLKR(total)})` : ''}`}
         pending={pending}
         disabled={!supplierId || lines.length === 0}
       />

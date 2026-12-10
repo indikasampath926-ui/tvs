@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createPurchaseInvoice, deleteSupplierPayment, recordSupplierPayment } from '@/actions/purchases';
+import { createPurchaseInvoice, deletePurchaseInvoice, deleteSupplierPayment, recordSupplierPayment, updatePurchaseInvoice } from '@/actions/purchases';
+import { execute } from '@/lib/db';
 import { addExpense, handOverCash } from '@/actions/expenses';
 import { getCashMovements, getCashOpening, getPurchaseInvoices } from '@/lib/data';
 import { isoDate } from '@/lib/format';
@@ -131,5 +132,60 @@ describe('cash supplier bills and the Cashbook', () => {
     expect(h.amount).toBe(7500);
     expect(await cashInHand()).toBe(0);
     fails(await handOverCash({ date: today() }), /no cash in hand/);
+  });
+});
+
+describe('editing and deleting supplier invoices', () => {
+  it('edit: stock moves by the difference, totals and the cash bill payment follow', async () => {
+    ok(await createPurchaseInvoice({ supplierId, billDate: today(), items: [{ partId, qty: 2, unitCost: 750 }], paymentType: 'Cash' }));
+    const b = await bill();
+    ok(await updatePurchaseInvoice(b.id, { supplierId, billNo: 'X1', billDate: today(), items: [{ partId, qty: 3, unitCost: 700 }], paymentType: 'Cash' }));
+    expect(await stockOf(partId)).toBe(3);
+    expect(await bill()).toMatchObject({ id: b.id, total: 2100, paid: 2100, status: 'Done' });
+    expect(await cashInHand()).toBe(7900);
+  });
+
+  it('edit cash → credit removes the automatic cash payment; credit keeps its payments and checks the total', async () => {
+    ok(await createPurchaseInvoice({ supplierId, billDate: today(), items: [{ partId, qty: 2, unitCost: 750 }], paymentType: 'Cash' }));
+    const b = await bill();
+    ok(await updatePurchaseInvoice(b.id, { supplierId, billDate: today(), items: [{ partId, qty: 2, unitCost: 750 }], paymentType: 'Credit' }));
+    expect(await bill()).toMatchObject({ total: 1500, paid: 0, status: 'Pending' });
+    expect(await cashInHand()).toBe(10000);
+    ok(await recordSupplierPayment(b.id, { amount: 1000, method: 'Bank Transfer', date: today() }));
+    fails(
+      await updatePurchaseInvoice(b.id, { supplierId, billDate: today(), items: [{ partId, qty: 1, unitCost: 500 }], paymentType: 'Credit' }),
+      /already paid/,
+    );
+    fails(await updatePurchaseInvoice(b.id, { supplierId, billDate: today(), items: [{ partId, qty: 2, unitCost: 750 }], paymentType: 'Cash' }), /payments/);
+    expect(await stockOf(partId)).toBe(2); // failed edits change nothing
+  });
+
+  it('edit / delete are blocked when parts from the bill were already sold', async () => {
+    ok(await creditBill()); // 5 in stock
+    const b = await bill();
+    await execute('UPDATE inventory_parts SET stock_qty = 1 WHERE id = ?', [partId]); // 4 sold
+    fails(
+      await updatePurchaseInvoice(b.id, { supplierId, billDate: today(), items: [{ partId, qty: 2, unitCost: 1000 }], paymentType: 'Credit' }),
+      /already sold/,
+    );
+    ok(await updatePurchaseInvoice(b.id, { supplierId, billDate: today(), items: [{ partId, qty: 4, unitCost: 1000 }], paymentType: 'Credit' }));
+    expect(await stockOf(partId)).toBe(0);
+    fails(await deletePurchaseInvoice(b.id), /already sold/);
+  });
+
+  it('delete: stock and the Cash Ledger go back', async () => {
+    ok(await createPurchaseInvoice({ supplierId, billDate: today(), items: [{ partId, qty: 2, unitCost: 750 }], paymentType: 'Cash' }));
+    const b = await bill();
+    ok(await deletePurchaseInvoice(b.id));
+    expect(await stockOf(partId)).toBe(0);
+    expect(await cashInHand()).toBe(10000);
+    expect((await one<{ n: number }>('SELECT COUNT(*) AS n FROM purchase_invoices')).n).toBe(0);
+  });
+
+  it('a cashier without edit rights cannot edit or delete', async () => {
+    ok(await creditBill());
+    const b = await bill();
+    signInAs(u.cashier);
+    fails(await deletePurchaseInvoice(b.id), /privilege/);
   });
 });
