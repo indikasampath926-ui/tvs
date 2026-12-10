@@ -123,9 +123,12 @@ export function LineItemsEditor({
       </div>
 
       {/* A table on tablet / desktop; on phones each line becomes a small card (name, then Qty · Price · Discount · Amount). */}
-      <div className="overflow-hidden rounded-lg border border-slate-200">
+      {/* More than 5 lines: the table scrolls inside (header and subtotal stay in view). */}
+      <div
+        className={`rounded-lg border border-slate-200 ${items.filter((i) => i.type !== 'labor').length + (laborLines.length ? 1 : 0) > 5 ? 'max-h-[19rem] overflow-y-auto' : 'overflow-hidden'}`}
+      >
         <table className="block w-full text-left text-xs sm:table">
-          <thead className="hidden border-b border-slate-200 bg-slate-50 text-slate-500 sm:table-header-group">
+          <thead className="hidden border-b border-slate-200 bg-slate-50 text-slate-500 sm:sticky sm:top-0 sm:z-10 sm:table-header-group">
             <tr>
               <th className="px-3 py-2">Item</th>
               <th className="w-20 px-3 py-2">Qty</th>
@@ -242,7 +245,7 @@ export function LineItemsEditor({
             )}
           </tbody>
           {items.length > 0 && (
-            <tfoot className="block border-t border-slate-200 bg-slate-50 sm:table-footer-group">
+            <tfoot className="sticky bottom-0 z-10 block border-t border-slate-200 bg-slate-50 sm:table-footer-group">
               <tr className="flex items-center justify-between px-3 py-2 sm:table-row sm:p-0">
                 <td colSpan={4} className="font-semibold text-slate-600 sm:table-cell sm:px-3 sm:py-2 sm:text-right">
                   Subtotal
