@@ -11,6 +11,7 @@ import {
   CircleHelp,
   ClipboardList,
   FileSpreadsheet,
+  FileText,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -85,6 +86,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   {
     section: 'Finance & Stock',
     items: [
+      { href: '/inventory/purchases', label: 'Supplier Invoices', icon: FileText, title: 'Supplier Invoices', subtitle: '' },
       { href: '/parts-sales', label: 'Parts Sales', icon: ShoppingCart, title: 'Spare Parts Sales', subtitle: '' },
       { href: '/cash-book', label: 'Cash Ledger', icon: BookOpen, title: 'Cash Ledger', subtitle: '' },
       {
@@ -152,8 +154,13 @@ function LiveClock() {
   );
 }
 
-function isActive(pathname: string, href: string) {
+function matchesPath(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/');
+}
+
+/** The menu item for this page: the longest matching link wins (/inventory/purchases is Supplier Invoices, not Spare Parts). */
+function activeHref(pathname: string) {
+  return ALL_ITEMS.filter((i) => matchesPath(pathname, i.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
 }
 
 export function AppShell({ counts, user, children }: { counts: NavCounts | null; user: ShellUser | null; children: React.ReactNode }) {
@@ -179,7 +186,7 @@ export function AppShell({ counts, user, children }: { counts: NavCounts | null;
   const current =
     pathname === '/help'
       ? { title: 'Help', subtitle: 'User manual — how to use MotoCare Pro' }
-      : (ALL_ITEMS.find((i) => isActive(pathname, i.href)) ?? ALL_ITEMS[0]);
+      : (ALL_ITEMS.find((i) => i.href === activeHref(pathname)) ?? ALL_ITEMS[0]);
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -215,7 +222,7 @@ export function AppShell({ counts, user, children }: { counts: NavCounts | null;
             <div key={gi} className="space-y-1">
               {group.section && <div className="px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">{group.section}</div>}
               {group.items.map((item) => {
-                const active = isActive(pathname, item.href);
+                const active = item.href === activeHref(pathname);
                 const Icon = item.icon;
                 return (
                   <Link

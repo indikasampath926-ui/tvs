@@ -533,7 +533,7 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                Open the <B>Supplier Invoices</B> tab and press <B>Add Supplier Invoice</B>.
+                Open <B>Supplier Invoices</B> in the menu (also a tab under Spare Parts) and press <B>Add Supplier Invoice</B>.
               </>,
               <>
                 Pick the supplier (or <B>Add a new supplier</B>), the invoice no and bill date.
@@ -550,7 +550,8 @@ export function UserManual() {
           </P>
           <H3>Paying a supplier</H3>
           <P>
-            Press <B>Pay</B> on the bill, either in Supplier Invoices or in the Cash Ledger&apos;s supplier tab.
+            Press <B>Pay</B> on the bill, either in Supplier Invoices or from the Cash Ledgeror in the Cash Ledger&apos;s supplier tab.apos;s{' '}
+            <B>Supplier Bills to Pay</B> card.
           </P>
           <Steps
             items={[
