@@ -10,30 +10,57 @@ import { IMPORT_COLUMNS } from '@/lib/inventory-import';
 import { PART_CATEGORIES, WARRANTY_SUGGESTIONS, type Part } from '@/lib/types';
 import { ImportPartsModal } from './ImportPartsModal';
 
+/** A part is on the warranty side when its Warranty is set and is not "No warranty". */
+const hasWarranty = (p: Part) => !!p.warranty?.trim() && !/^no\b/i.test(p.warranty.trim());
+
 export function InventoryView({ parts }: { parts: Part[] }) {
   const [q, setQ] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
   const [editing, setEditing] = useState<Part | 'new' | null>(null);
   const [restock, setRestock] = useState<Part | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  // Two sides of the stock: parts that carry a warranty and parts that don't.
+  const [side, setSide] = useState<'all' | 'warranty' | 'none'>('all');
+  const warrantyCount = parts.filter(hasWarranty).length;
+  const sideParts = useMemo(() => (side === 'all' ? parts : parts.filter((p) => hasWarranty(p) === (side === 'warranty'))), [parts, side]);
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return parts.filter(
-      (p) => (!lowOnly || p.stock <= p.minStock) && (!s || [p.name, p.sku, p.category].some((v) => v.toLowerCase().includes(s))),
-    );
-  }, [parts, q, lowOnly]);
+    return sideParts.filter((p) => (!lowOnly || p.stock <= p.minStock) && (!s || [p.name, p.sku, p.category].some((v) => v.toLowerCase().includes(s))));
+  }, [sideParts, q, lowOnly]);
 
-  const stockValue = parts.reduce((s, p) => s + p.costPrice * p.stock, 0);
-  const lowCount = parts.filter((p) => p.stock <= p.minStock).length;
+  const stockValue = sideParts.reduce((s, p) => s + p.costPrice * p.stock, 0);
+  const lowCount = sideParts.filter((p) => p.stock <= p.minStock).length;
+  const sides = [
+    { key: 'all', label: 'All Parts', count: parts.length },
+    { key: 'warranty', label: 'Warranty Parts', count: warrantyCount },
+    { key: 'none', label: 'Non-Warranty Parts', count: parts.length - warrantyCount },
+  ] as const;
 
   return (
     <>
+      <div className="flex flex-wrap gap-2">
+        {sides.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setSide(t.key)}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${side === t.key ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'}`}
+          >
+            {t.key === 'warranty' && '🛡 '}
+            {t.label} ({t.count})
+          </button>
+        ))}
+      </div>
       <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 lg:flex-row lg:items-center`}>
         <div className="flex flex-1 flex-wrap items-center gap-3">
           <div className="relative max-w-md min-w-60 flex-1">
             <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search spare parts by SKU, name, or category…" className={`${inputCls} pl-9`} />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search spare parts by SKU, name, or category…"
+              className={`${inputCls} pl-9`}
+            />
           </div>
           <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
             <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} className="rounded" />
@@ -46,9 +73,9 @@ export function InventoryView({ parts }: { parts: Part[] }) {
         <div className="flex flex-wrap gap-2 self-start lg:self-auto">
           <button
             onClick={() =>
-              downloadCsv(`inventory-${isoDate()}.csv`, [
+              downloadCsv(`inventory${side === 'warranty' ? '-warranty' : side === 'none' ? '-non-warranty' : ''}-${isoDate()}.csv`, [
                 IMPORT_COLUMNS.map((c) => c.label),
-                ...parts.map((p) => [p.sku, p.name, p.category, p.costPrice, p.sellingPrice, p.stock, p.minStock, p.warranty ?? '']),
+                ...sideParts.map((p) => [p.sku, p.name, p.category, p.costPrice, p.sellingPrice, p.stock, p.minStock, p.warranty ?? '']),
               ])
             }
             className={btn('secondary')}
@@ -80,7 +107,15 @@ export function InventoryView({ parts }: { parts: Part[] }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {filtered.length === 0 && <EmptyRow colSpan={6}>No parts match your search.</EmptyRow>}
+              {filtered.length === 0 && (
+                <EmptyRow colSpan={6}>
+                  {q || lowOnly
+                    ? 'No parts match your search.'
+                    : side === 'warranty'
+                      ? 'No parts with a warranty yet — set Warranty when adding or editing a part.'
+                      : 'No parts here.'}
+                </EmptyRow>
+              )}
               {filtered.map((p) => {
                 const low = p.stock <= p.minStock;
                 return (

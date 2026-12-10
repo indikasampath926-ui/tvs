@@ -510,8 +510,9 @@ export function UserManual() {
         <Section id="spare-parts">
           <H3>Parts list</H3>
           <P>
-            <B>Spare Parts</B> lists every part with its SKU, category, warranty, cost price, selling price and stock level. Parts at or below their minimum
-            stock are flagged and also appear on the Dashboard.
+            <B>Spare Parts</B> lists every part with its SKU, category, warranty, cost price, selling price and stock level. The buttons at the top split the
+            stock into two sides: <B>Warranty Parts</B> (a warranty is set) and <B>Non-Warranty Parts</B> (blank or "No warranty"); <B>All Parts</B> shows both.
+            Parts at or below their minimum stock are flagged and also appear on the Dashboard.
           </P>
           <Bullets
             items={[
