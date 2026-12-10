@@ -362,8 +362,13 @@ export interface SupplierPayment {
   amount: number;
   method: SupplierPayMethod;
   chequeNo: string | null;
+  /** Cheque payments: Pending until the cheque has cleared. */
+  chequeStatus: ChequeStatus;
   note: string | null;
 }
+
+/** Upcoming Cheques: has the cheque cleared at the bank yet? */
+export type ChequeStatus = 'Pending' | 'Done';
 
 export interface PurchaseInvoice {
   id: number;
@@ -386,6 +391,8 @@ export interface PurchaseInvoice {
   dueDate: string | null;
   chequeNo: string | null;
   chequeBank: string | null;
+  /** Cheque bills: Pending until the cheque has cleared. */
+  chequeStatus: ChequeStatus;
   status: PayStatus;
   paidDate: string | null;
   note: string | null;

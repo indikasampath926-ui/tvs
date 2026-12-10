@@ -401,7 +401,7 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
   const rows = await query<Omit<PurchaseInvoice, 'items' | 'payments'>>(
     `SELECT pi.id, pi.supplier_id AS supplierId, s.name AS supplierName, s.phone AS supplierPhone, pi.bill_no AS billNo,
             pi.bill_date AS billDate, pi.credit_days AS creditDays, pi.delivery_date AS deliveryDate, pi.order_no AS orderNo, pi.total, pi.paid_amount AS paidAmount, pi.payment_type AS paymentType, pi.due_date AS dueDate,
-            pi.cheque_no AS chequeNo, pi.cheque_bank AS chequeBank, pi.status, pi.paid_date AS paidDate, pi.note
+            pi.cheque_no AS chequeNo, pi.cheque_bank AS chequeBank, pi.cheque_status AS chequeStatus, pi.status, pi.paid_date AS paidDate, pi.note
      FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id
      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
      ORDER BY pi.bill_date DESC, pi.id DESC`,
@@ -412,7 +412,7 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
   const pays = new Map<number, SupplierPayment[]>();
   if (ids.length) {
     const prows = await query<SupplierPayment & { purchaseId: number }>(
-      `SELECT id, purchase_id AS purchaseId, pay_date AS date, amount, method, cheque_no AS chequeNo, note
+      `SELECT id, purchase_id AS purchaseId, pay_date AS date, amount, method, cheque_no AS chequeNo, cheque_status AS chequeStatus, note
        FROM purchase_payments WHERE purchase_id IN (?) ORDER BY pay_date, id`,
       [ids],
     );

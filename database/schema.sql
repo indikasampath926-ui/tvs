@@ -313,6 +313,7 @@ CREATE TABLE purchase_invoices (
   due_date     DATE NULL,
   cheque_no    VARCHAR(50) NULL,
   cheque_bank  VARCHAR(80) NULL,
+  cheque_status ENUM('Pending','Done') NOT NULL DEFAULT 'Pending', -- cheque bills: Done once the cheque has cleared
   status       ENUM('Pending','In Progress','Done') NOT NULL DEFAULT 'Pending',
   paid_date    DATE NULL,
   note         VARCHAR(255) NULL,
@@ -341,6 +342,7 @@ CREATE TABLE purchase_payments (
   amount      DECIMAL(12,2) NOT NULL,
   method      ENUM('Cash','Bank Transfer','Cheque') NOT NULL,
   cheque_no   VARCHAR(50) NULL,
+  cheque_status ENUM('Pending','Done') NOT NULL DEFAULT 'Pending', -- cheque payments: Done once the cheque has cleared
   note        VARCHAR(255) NULL,
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_pp_date (method, pay_date),

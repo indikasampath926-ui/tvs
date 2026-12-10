@@ -4,7 +4,7 @@ import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, isoDate } from '@/lib/format';
-import type { PayStatus, PurchasePayType, SupplierPayMethod } from '@/lib/types';
+import type { ChequeStatus, PayStatus, PurchasePayType, SupplierPayMethod } from '@/lib/types';
 
 // Kept here (not imported as values) so these server actions never depend on another module's runtime values.
 const PAY_TYPES: readonly PurchasePayType[] = ['Cash', 'Credit', 'Cheque'];
@@ -376,6 +376,36 @@ export async function deleteSupplierPayment(paymentId: number) {
       await refreshPurchase(conn, pp.purchaseId);
       await logActivity(conn, 'Purchases', `Removed ${pp.method} payment of ${formatLKR(Number(pp.amount))} to ${pp.supplier}`);
       return 'Payment removed';
+    });
+  });
+}
+
+/** Upcoming Cheques: mark a cheque Pending or Done (cleared). kind = 'bill' for a cheque bill, 'payment' for a cheque paid on a credit bill. */
+export async function setChequeStatus(kind: 'bill' | 'payment', chequeId: number, status: ChequeStatus) {
+  return runAction(async () => {
+    await requirePermission('inventory', 'edit');
+    const cid = id(chequeId, 'Cheque');
+    const st = oneOf(status, ['Pending', 'Done'] as const, 'status');
+    return withTransaction(async (conn) => {
+      const [c] =
+        kind === 'bill'
+          ? await query<{ chequeNo: string | null; supplier: string }>(
+              `SELECT pi.cheque_no AS chequeNo, s.name AS supplier FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id
+               WHERE pi.id = ? AND pi.payment_type = 'Cheque'`,
+              [cid],
+              conn,
+            )
+          : await query<{ chequeNo: string | null; supplier: string }>(
+              `SELECT pp.cheque_no AS chequeNo, s.name AS supplier FROM purchase_payments pp
+               JOIN purchase_invoices pi ON pi.id = pp.purchase_id JOIN suppliers s ON s.id = pi.supplier_id
+               WHERE pp.id = ? AND pp.method = 'Cheque'`,
+              [cid],
+              conn,
+            );
+      if (!c) throw new UserError('Cheque not found.');
+      await execute(`UPDATE ${kind === 'bill' ? 'purchase_invoices' : 'purchase_payments'} SET cheque_status = ? WHERE id = ?`, [st, cid], conn);
+      await logActivity(conn, 'Purchases', `Cheque${c.chequeNo ? ` #${c.chequeNo}` : ''} to ${c.supplier} marked ${st}`);
+      return `Cheque${c.chequeNo ? ` #${c.chequeNo}` : ''} marked ${st}`;
     });
   });
 }

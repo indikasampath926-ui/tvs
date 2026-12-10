@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createPurchaseInvoice, deletePurchaseInvoice, deleteSupplierPayment, recordSupplierPayment, updatePurchaseInvoice } from '@/actions/purchases';
+import {
+  createPurchaseInvoice,
+  deletePurchaseInvoice,
+  deleteSupplierPayment,
+  recordSupplierPayment,
+  setChequeStatus,
+  updatePurchaseInvoice,
+} from '@/actions/purchases';
 import { execute } from '@/lib/db';
 import { addExpense, handOverCash } from '@/actions/expenses';
 import { getCashMovements, getCashOpening, getPurchaseInvoices } from '@/lib/data';
@@ -189,3 +196,41 @@ describe('editing and deleting supplier invoices', () => {
     fails(await deletePurchaseInvoice(b.id), /privilege/);
   });
 });
+
+describe('upcoming cheques', () => {
+  it('a cheque starts Pending and can be marked Done (and back) without changing the bill', async () => {
+    ok(
+      await createPurchaseInvoice({
+        supplierId,
+        billDate: today(),
+        items: [{ partId, qty: 1, unitCost: 300 }],
+        paymentType: 'Cheque',
+        chequeNo: '768878',
+        dueDate: tomorrow(),
+      }),
+    );
+    const b = await bill();
+    const cheque = async () => (await getPurchaseInvoices()).find((x) => x.id === b.id)!;
+    expect((await cheque()).chequeStatus).toBe('Pending');
+    ok(await setChequeStatus('bill', b.id, 'Done'));
+    expect((await cheque()).chequeStatus).toBe('Done');
+    expect(await bill()).toMatchObject({ status: 'Pending', paid: 0 }); // bill payment is separate
+    ok(await setChequeStatus('bill', b.id, 'Pending'));
+    expect((await cheque()).chequeStatus).toBe('Pending');
+  });
+
+  it('cheque payments on a credit bill have their own status; non-cheques are refused', async () => {
+    ok(await creditBill());
+    const b = await bill();
+    ok(await recordSupplierPayment(b.id, { amount: 1000, method: 'Cheque', chequeNo: 'C-1', date: today() }));
+    const pay = (await cheque2(b.id)).payments[0];
+    expect(pay.chequeStatus).toBe('Pending');
+    ok(await setChequeStatus('payment', pay.id, 'Done'));
+    expect((await cheque2(b.id)).payments[0].chequeStatus).toBe('Done');
+    fails(await setChequeStatus('bill', b.id, 'Done'), /not found/); // a credit bill is not a cheque bill
+    signInAs(u.cashier);
+    fails(await setChequeStatus('payment', pay.id, 'Pending'), /privilege/);
+  });
+});
+
+const cheque2 = async (billId: number) => (await getPurchaseInvoices()).find((x) => x.id === billId)!;

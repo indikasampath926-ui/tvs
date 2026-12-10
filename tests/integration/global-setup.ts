@@ -23,6 +23,7 @@ export default async function setup() {
       ['users', 'permissions'],
       ['purchase_invoices', 'paid_amount'],
       ['purchase_payments', 'method'],
+      ['purchase_payments', 'cheque_status'],
       ['job_cards', 'service_types'],
       ['service_reminders', 'details'],
     ]) {

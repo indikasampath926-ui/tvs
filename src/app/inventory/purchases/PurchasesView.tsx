@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { FilePlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { createPurchaseInvoice, deletePurchaseInvoice, updatePurchaseInvoice } from '@/actions/purchases';
+import { createPurchaseInvoice, deletePurchaseInvoice, setChequeStatus, updatePurchaseInvoice } from '@/actions/purchases';
 import { useCan } from '@/components/Permissions';
 import { SupplierPayCell } from '@/components/SupplierPayment';
 import { addSupplier } from '@/actions/suppliers';
@@ -10,7 +10,7 @@ import { PartPicker } from '@/components/PartPicker';
 import { SearchSelect } from '@/components/SearchSelect';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { formatLKR, isoDate } from '@/lib/format';
-import { PART_CATEGORIES, type Part, type PurchaseInvoice, type PurchasePayType, type Supplier } from '@/lib/types';
+import { PART_CATEGORIES, type ChequeStatus, type Part, type PurchaseInvoice, type PurchasePayType, type Supplier } from '@/lib/types';
 
 const TYPE_CLS: Record<PurchasePayType, string> = {
   Cash: 'border-emerald-200 bg-emerald-50 text-emerald-700',
@@ -19,7 +19,18 @@ const TYPE_CLS: Record<PurchasePayType, string> = {
 };
 
 /** A cheque given to a supplier; date = the date written on it. */
-type Cheque = { key: string; date: string; supplier: string; billNo: string | null; chequeNo: string | null; bank: string | null; amount: number };
+type Cheque = {
+  key: string;
+  kind: 'bill' | 'payment';
+  id: number;
+  date: string;
+  supplier: string;
+  billNo: string | null;
+  chequeNo: string | null;
+  bank: string | null;
+  amount: number;
+  status: ChequeStatus;
+};
 
 export function PurchasesView({ purchases, suppliers, parts }: { purchases: PurchaseInvoice[]; suppliers: Supplier[]; parts: Part[] }) {
   const [q, setQ] = useState('');
@@ -48,27 +59,44 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
     const list: Cheque[] = [];
     for (const p of purchases) {
       if (p.paymentType === 'Cheque' && p.dueDate)
-        list.push({ key: `b${p.id}`, date: p.dueDate, supplier: p.supplierName, billNo: p.billNo, chequeNo: p.chequeNo, bank: p.chequeBank, amount: p.total });
+        list.push({
+          key: `b${p.id}`,
+          kind: 'bill',
+          id: p.id,
+          date: p.dueDate,
+          supplier: p.supplierName,
+          billNo: p.billNo,
+          chequeNo: p.chequeNo,
+          bank: p.chequeBank,
+          amount: p.total,
+          status: p.chequeStatus,
+        });
       else
         for (const pay of p.payments)
           if (pay.method === 'Cheque')
             list.push({
               key: `p${pay.id}`,
+              kind: 'payment',
+              id: pay.id,
               date: pay.date,
               supplier: p.supplierName,
               billNo: p.billNo,
               chequeNo: pay.chequeNo,
               bank: null,
               amount: pay.amount,
+              status: pay.chequeStatus,
             });
     }
     return list.sort((a, b) => a.date.localeCompare(b.date) || a.supplier.localeCompare(b.supplier));
   }, [purchases]);
-  const upcoming = allCheques.filter((c) => c.date >= today);
+  // Still to clear: Pending cheques (overdue ones too — their date has passed but they are not marked Done yet).
+  const upcoming = allCheques.filter((c) => c.status === 'Pending');
   const shownCheques = useMemo(() => {
     const s = q.trim().toLowerCase();
     return allCheques.filter(
-      (c) => (showPast || c.date >= today) && (!s || [c.supplier, c.billNo ?? '', c.chequeNo ?? '', c.bank ?? ''].some((v) => v.toLowerCase().includes(s))),
+      (c) =>
+        (showPast || c.date >= today || c.status === 'Pending') &&
+        (!s || [c.supplier, c.billNo ?? '', c.chequeNo ?? '', c.bank ?? ''].some((v) => v.toLowerCase().includes(s))),
     );
   }, [allCheques, showPast, q, today]);
   const chequeGroups = useMemo(() => {
@@ -131,7 +159,7 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
               </span>
               <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
                 <input type="checkbox" checked={showPast} onChange={(e) => setShowPast(e.target.checked)} className="rounded" />
-                Show past cheques
+                Show past cleared cheques
               </label>
             </>
           )}
@@ -151,10 +179,11 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                   <th className="px-4 py-3">Supplier / Bill</th>
                   <th className="px-4 py-3">Cheque No / Bank</th>
                   <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="w-36 px-4 py-3">Status</th>
                 </tr>
               </thead>
               <tbody className="text-sm">
-                {chequeGroups.length === 0 && <EmptyRow colSpan={4}>{q ? 'No cheques match your search.' : 'No upcoming cheque payments.'}</EmptyRow>}
+                {chequeGroups.length === 0 && <EmptyRow colSpan={5}>{q ? 'No cheques match your search.' : 'No upcoming cheque payments.'}</EmptyRow>}
                 {chequeGroups.map(([date, list]) => (
                   <Fragment key={date}>
                     {/* One band per release date with that day's total */}
@@ -168,9 +197,12 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                         </span>
                       </td>
                       <td className="px-4 py-2 text-right text-sm font-bold whitespace-nowrap text-slate-900">{formatLKR(sumOf(list))}</td>
+                      <td className="px-4 py-2 text-xs text-slate-500">
+                        {list.filter((c) => c.status === 'Pending').length ? `${list.filter((c) => c.status === 'Pending').length} pending` : 'All done'}
+                      </td>
                     </tr>
                     {list.map((c) => (
-                      <tr key={c.key} className="border-t border-slate-100 hover:bg-slate-50/70">
+                      <tr key={c.key} className={`border-t border-slate-100 hover:bg-slate-50/70 ${c.status === 'Done' ? 'opacity-60' : ''}`}>
                         <td className="px-4 py-2.5 text-xs text-slate-400">{date}</td>
                         <td className="px-4 py-2.5">
                           <div className="font-medium text-slate-900">{c.supplier}</div>
@@ -181,6 +213,19 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                           {c.bank && ` • ${c.bank}`}
                         </td>
                         <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(c.amount)}</td>
+                        <td className="px-4 py-2.5">
+                          <select
+                            value={c.status}
+                            disabled={pending || !canEdit}
+                            onChange={(e) => run(() => setChequeStatus(c.kind, c.id, e.target.value as ChequeStatus))}
+                            title="Done = the cheque has cleared at the bank"
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-semibold focus:outline-none ${c.status === 'Done' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}
+                          >
+                            <option value="Pending">Pending</option>
+                            <option value="Done">Done</option>
+                          </select>
+                          {c.status === 'Pending' && c.date < today && <div className="mt-0.5 text-[10px] font-semibold text-rose-600">Date passed</div>}
+                        </td>
                       </tr>
                     ))}
                   </Fragment>
@@ -193,6 +238,9 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                       Total ({shownCheques.length} cheque{shownCheques.length === 1 ? '' : 's'})
                     </td>
                     <td className="px-4 py-2.5 text-right font-bold whitespace-nowrap text-slate-900">{formatLKR(sumOf(shownCheques))}</td>
+                    <td className="px-4 py-2.5 text-xs text-slate-500">
+                      Pending <b className="text-amber-700">{formatLKR(sumOf(shownCheques.filter((c) => c.status === 'Pending')))}</b>
+                    </td>
                   </tr>
                 </tfoot>
               )}

@@ -558,7 +558,9 @@ export function UserManual() {
           <P>
             The <B>Upcoming Cheques</B> tab lists every cheque given to a supplier, grouped by the date written on the cheque, with the total for each date.
             Cheque bills count by their total; cheques used to pay a credit bill count by the payment. The top shows what falls due in the next 7 days, the next
-            30 days and in all. Tick <B>Show past cheques</B> to see older ones too.
+            30 days and in all. Each cheque has a <B>Status</B>: <B>Pending</B> until it clears at the bank, then set it to <B>Done</B>. The totals count only
+            Pending cheques, and a Pending cheque whose date has passed is marked <B>Date passed</B>. Tick <B>Show past cleared cheques</B> to see older Done
+            ones too.
           </P>
           <H3>Paying a supplier</H3>
           <P>

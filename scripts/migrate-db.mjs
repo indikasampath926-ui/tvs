@@ -154,7 +154,10 @@ const MIGRATIONS = [
     sql: `ALTER TABLE staff ADD COLUMN labor_share_pct DECIMAL(5,2) NULL AFTER overtime_rate`,
   },
   // Supplier invoices laid out like the supplier's bill: credit period, delivery date, CO no, line discounts.
+  // cheque_status: Upcoming Cheques — Pending until the cheque has cleared, then Done.
   ...[
+    ['purchase_invoices', 'cheque_status', "ENUM('Pending','Done') NOT NULL DEFAULT 'Pending' AFTER cheque_bank"],
+    ['purchase_payments', 'cheque_status', "ENUM('Pending','Done') NOT NULL DEFAULT 'Pending' AFTER cheque_no"],
     ['purchase_invoices', 'credit_days', 'INT NULL AFTER bill_date'],
     ['purchase_invoices', 'delivery_date', 'DATE NULL AFTER credit_days'],
     ['purchase_invoices', 'order_no', 'VARCHAR(50) NULL AFTER delivery_date'],
