@@ -554,6 +554,12 @@ export function UserManual() {
             kept, so the new total cannot be less than what was paid. The bin (<B>Delete</B>) removes a bill entered by mistake, takes its parts out of stock
             and removes its payments. Neither works if parts from the bill were already sold and the stock would go below zero.
           </P>
+          <H3>Upcoming cheques</H3>
+          <P>
+            The <B>Upcoming Cheques</B> tab lists every cheque given to a supplier, grouped by the date written on the cheque, with the total for each date.
+            Cheque bills count by their total; cheques used to pay a credit bill count by the payment. The top shows what falls due in the next 7 days, the next
+            30 days and in all. Tick <B>Show past cheques</B> to see older ones too.
+          </P>
           <H3>Paying a supplier</H3>
           <P>
             Press <B>Pay</B> on the bill, either in Supplier Invoices or from the Cash Ledger&apos;s <B>Supplier Bills to Pay</B> card.

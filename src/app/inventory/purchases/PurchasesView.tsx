@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { FilePlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { createPurchaseInvoice, deletePurchaseInvoice, updatePurchaseInvoice } from '@/actions/purchases';
 import { useCan } from '@/components/Permissions';
@@ -17,6 +17,9 @@ const TYPE_CLS: Record<PurchasePayType, string> = {
   Credit: 'border-amber-200 bg-amber-50 text-amber-800',
   Cheque: 'border-blue-200 bg-blue-50 text-blue-700',
 };
+
+/** A cheque given to a supplier; date = the date written on it. */
+type Cheque = { key: string; date: string; supplier: string; billNo: string | null; chequeNo: string | null; bank: string | null; amount: number };
 
 export function PurchasesView({ purchases, suppliers, parts }: { purchases: PurchaseInvoice[]; suppliers: Supplier[]; parts: Part[] }) {
   const [q, setQ] = useState('');
@@ -36,10 +39,70 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
     );
   }, [purchases, q]);
 
+  // Cheques given to suppliers, by the date written on them (when the money leaves the bank).
+  // A cheque bill counts once (its total); a cheque used to pay a credit bill counts by its payment.
+  const today = isoDate();
+  const [tab, setTab] = useState<'bills' | 'cheques'>('bills');
+  const [showPast, setShowPast] = useState(false);
+  const allCheques = useMemo(() => {
+    const list: Cheque[] = [];
+    for (const p of purchases) {
+      if (p.paymentType === 'Cheque' && p.dueDate)
+        list.push({ key: `b${p.id}`, date: p.dueDate, supplier: p.supplierName, billNo: p.billNo, chequeNo: p.chequeNo, bank: p.chequeBank, amount: p.total });
+      else
+        for (const pay of p.payments)
+          if (pay.method === 'Cheque')
+            list.push({
+              key: `p${pay.id}`,
+              date: pay.date,
+              supplier: p.supplierName,
+              billNo: p.billNo,
+              chequeNo: pay.chequeNo,
+              bank: null,
+              amount: pay.amount,
+            });
+    }
+    return list.sort((a, b) => a.date.localeCompare(b.date) || a.supplier.localeCompare(b.supplier));
+  }, [purchases]);
+  const upcoming = allCheques.filter((c) => c.date >= today);
+  const shownCheques = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return allCheques.filter(
+      (c) => (showPast || c.date >= today) && (!s || [c.supplier, c.billNo ?? '', c.chequeNo ?? '', c.bank ?? ''].some((v) => v.toLowerCase().includes(s))),
+    );
+  }, [allCheques, showPast, q, today]);
+  const chequeGroups = useMemo(() => {
+    const m = new Map<string, Cheque[]>();
+    for (const c of shownCheques) m.set(c.date, [...(m.get(c.date) ?? []), c]);
+    return [...m.entries()];
+  }, [shownCheques]);
+  const sumOf = (list: Cheque[]) => list.reduce((t, c) => t + c.amount, 0);
+  const within = (days: number) => sumOf(upcoming.filter((c) => c.date <= isoDate(days)));
+  const daysLabel = (d: string) => {
+    const n = Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+    return n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n > 1 ? `in ${n} days` : n === -1 ? 'Yesterday' : `${-n} days ago`;
+  };
+
   const outstanding = purchases.filter((p) => p.paymentType !== 'Cash' && p.status !== 'Done').reduce((s, p) => s + (p.total - p.paidAmount), 0);
 
   return (
     <>
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ['bills', `Supplier Invoices (${purchases.length})`],
+            ['cheques', `Upcoming Cheques (${upcoming.length})`],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            onClick={() => setTab(k)}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${tab === k ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center`}>
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
@@ -51,96 +114,176 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
               className={`${inputCls} w-64 py-1.5 pl-8 text-xs`}
             />
           </div>
-          <span className="text-xs text-slate-500">
-            Unpaid credit / cheques: <strong className="text-amber-700">{formatLKR(outstanding)}</strong>
-          </span>
+          {tab === 'bills' ? (
+            <span className="text-xs text-slate-500">
+              Unpaid credit / cheques: <strong className="text-amber-700">{formatLKR(outstanding)}</strong>
+            </span>
+          ) : (
+            <>
+              <span className="text-xs text-slate-500">
+                Next 7 days: <strong className="text-rose-700">{formatLKR(within(7))}</strong>
+              </span>
+              <span className="text-xs text-slate-500">
+                Next 30 days: <strong className="text-amber-700">{formatLKR(within(30))}</strong>
+              </span>
+              <span className="text-xs text-slate-500">
+                All upcoming: <strong className="text-slate-900">{formatLKR(sumOf(upcoming))}</strong>
+              </span>
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                <input type="checkbox" checked={showPast} onChange={(e) => setShowPast(e.target.checked)} className="rounded" />
+                Show past cheques
+              </label>
+            </>
+          )}
         </div>
         <button onClick={() => setAddOpen(true)} className={`${btn('primary')} self-start sm:self-auto`}>
           <FilePlus className="h-4 w-4" /> Add Supplier Invoice
         </button>
       </div>
 
-      <div className={`${cardCls} overflow-hidden`}>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className={theadRowCls}>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3">Supplier / Bill</th>
-                <th className="px-4 py-3">Parts</th>
-                <th className="px-4 py-3 text-right">Total</th>
-                <th className="px-4 py-3">Payment</th>
-                <th className="px-4 py-3">Status</th>
-                {canEdit && <th className="px-4 py-3 text-right">Actions</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
-              {shown.length === 0 && (
-                <EmptyRow colSpan={canEdit ? 7 : 6}>
-                  {q ? 'No supplier invoices match your search.' : 'No supplier invoices yet — click “Add Supplier Invoice”.'}
-                </EmptyRow>
-              )}
-              {shown.map((p) => (
-                <tr key={p.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-600">{p.billDate}</td>
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-slate-900">{p.supplierName}</div>
-                    {p.billNo && (
-                      <div className="text-xs text-slate-500">
-                        Invoice #{p.billNo}
-                        {p.orderNo ? ` • CO ${p.orderNo}` : ''}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-slate-600">
-                    {p.items.slice(0, 2).map((i, k) => (
-                      <div key={k}>
-                        {i.qty} × {i.name} @ {formatLKR(i.unitCost)}
-                      </div>
-                    ))}
-                    {p.items.length > 2 && <div className="text-slate-400">+ {p.items.length - 2} more</div>}
-                  </td>
-                  <td className="px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(p.total)}</td>
-                  <td className="px-4 py-3 text-xs">
-                    <Badge cls={TYPE_CLS[p.paymentType]}>{p.paymentType}</Badge>
-                    {p.paymentType === 'Cheque' && (
-                      <div className="mt-1 text-slate-600">
-                        #{p.chequeNo}
-                        {p.chequeBank && ` • ${p.chequeBank}`}
-                        <div className="text-slate-400">Cheque date {p.dueDate}</div>
-                      </div>
-                    )}
-                    {p.paymentType === 'Credit' && p.dueDate && <div className="mt-1 text-slate-400">Due {p.dueDate}</div>}
-                  </td>
-                  <td className="px-4 py-3">
-                    {p.paymentType === 'Cash' ? <Badge cls="border-emerald-200 bg-emerald-50 text-emerald-700">Paid</Badge> : <SupplierPayCell bill={p} />}
-                  </td>
-                  {canEdit && (
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <button type="button" title="Edit" onClick={() => setEditing(p)} className="mr-2 text-blue-500 hover:text-blue-700">
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Delete"
-                        disabled={pending}
-                        onClick={() =>
-                          confirm(
-                            `Delete supplier invoice${p.billNo ? ` #${p.billNo}` : ''} from ${p.supplierName} (${formatLKR(p.total)})?\n\nIts parts will be taken out of stock and its payments removed.`,
-                          ) && run(() => deletePurchaseInvoice(p.id))
-                        }
-                        className="text-rose-400 hover:text-rose-700"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
-                  )}
+      {tab === 'cheques' && (
+        <div className={`${cardCls} overflow-hidden`}>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className={theadRowCls}>
+                  <th className="px-4 py-3">Cheque Date</th>
+                  <th className="px-4 py-3">Supplier / Bill</th>
+                  <th className="px-4 py-3">Cheque No / Bank</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="text-sm">
+                {chequeGroups.length === 0 && <EmptyRow colSpan={4}>{q ? 'No cheques match your search.' : 'No upcoming cheque payments.'}</EmptyRow>}
+                {chequeGroups.map(([date, list]) => (
+                  <Fragment key={date}>
+                    {/* One band per release date with that day's total */}
+                    <tr
+                      className={`border-t border-slate-200 ${date < today ? 'bg-slate-50 text-slate-500' : date <= isoDate(7) ? 'bg-rose-50/60' : 'bg-blue-50/50'}`}
+                    >
+                      <td colSpan={3} className="px-4 py-2 text-xs font-semibold">
+                        {date} <span className="ml-1 font-normal text-slate-500">({daysLabel(date)})</span>
+                        <span className="ml-2 font-normal text-slate-400">
+                          {list.length} cheque{list.length === 1 ? '' : 's'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2 text-right text-sm font-bold whitespace-nowrap text-slate-900">{formatLKR(sumOf(list))}</td>
+                    </tr>
+                    {list.map((c) => (
+                      <tr key={c.key} className="border-t border-slate-100 hover:bg-slate-50/70">
+                        <td className="px-4 py-2.5 text-xs text-slate-400">{date}</td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-slate-900">{c.supplier}</div>
+                          {c.billNo && <div className="text-xs text-slate-500">Invoice #{c.billNo}</div>}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-slate-600">
+                          {c.chequeNo ? `#${c.chequeNo}` : '—'}
+                          {c.bank && ` • ${c.bank}`}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(c.amount)}</td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                ))}
+              </tbody>
+              {shownCheques.length > 0 && (
+                <tfoot className="border-t border-slate-200 bg-slate-50">
+                  <tr>
+                    <td colSpan={3} className="px-4 py-2.5 text-right text-sm font-semibold text-slate-600">
+                      Total ({shownCheques.length} cheque{shownCheques.length === 1 ? '' : 's'})
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-bold whitespace-nowrap text-slate-900">{formatLKR(sumOf(shownCheques))}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
         </div>
-      </div>
+      )}
+
+      {tab === 'bills' && (
+        <div className={`${cardCls} overflow-hidden`}>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className={theadRowCls}>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Supplier / Bill</th>
+                  <th className="px-4 py-3">Parts</th>
+                  <th className="px-4 py-3 text-right">Total</th>
+                  <th className="px-4 py-3">Payment</th>
+                  <th className="px-4 py-3">Status</th>
+                  {canEdit && <th className="px-4 py-3 text-right">Actions</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {shown.length === 0 && (
+                  <EmptyRow colSpan={canEdit ? 7 : 6}>
+                    {q ? 'No supplier invoices match your search.' : 'No supplier invoices yet — click “Add Supplier Invoice”.'}
+                  </EmptyRow>
+                )}
+                {shown.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-600">{p.billDate}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-medium text-slate-900">{p.supplierName}</div>
+                      {p.billNo && (
+                        <div className="text-xs text-slate-500">
+                          Invoice #{p.billNo}
+                          {p.orderNo ? ` • CO ${p.orderNo}` : ''}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {p.items.slice(0, 2).map((i, k) => (
+                        <div key={k}>
+                          {i.qty} × {i.name} @ {formatLKR(i.unitCost)}
+                        </div>
+                      ))}
+                      {p.items.length > 2 && <div className="text-slate-400">+ {p.items.length - 2} more</div>}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(p.total)}</td>
+                    <td className="px-4 py-3 text-xs">
+                      <Badge cls={TYPE_CLS[p.paymentType]}>{p.paymentType}</Badge>
+                      {p.paymentType === 'Cheque' && (
+                        <div className="mt-1 text-slate-600">
+                          #{p.chequeNo}
+                          {p.chequeBank && ` • ${p.chequeBank}`}
+                          <div className="text-slate-400">Cheque date {p.dueDate}</div>
+                        </div>
+                      )}
+                      {p.paymentType === 'Credit' && p.dueDate && <div className="mt-1 text-slate-400">Due {p.dueDate}</div>}
+                    </td>
+                    <td className="px-4 py-3">
+                      {p.paymentType === 'Cash' ? <Badge cls="border-emerald-200 bg-emerald-50 text-emerald-700">Paid</Badge> : <SupplierPayCell bill={p} />}
+                    </td>
+                    {canEdit && (
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <button type="button" title="Edit" onClick={() => setEditing(p)} className="mr-2 text-blue-500 hover:text-blue-700">
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete"
+                          disabled={pending}
+                          onClick={() =>
+                            confirm(
+                              `Delete supplier invoice${p.billNo ? ` #${p.billNo}` : ''} from ${p.supplierName} (${formatLKR(p.total)})?\n\nIts parts will be taken out of stock and its payments removed.`,
+                            ) && run(() => deletePurchaseInvoice(p.id))
+                          }
+                          className="text-rose-400 hover:text-rose-700"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Supplier Invoice" size="max-w-3xl">
         {addOpen && <PurchaseForm suppliers={suppliers} parts={parts} onClose={() => setAddOpen(false)} />}
