@@ -260,8 +260,9 @@ export function UserManual() {
           <Bullets
             items={[
               <>
-                <B>Parts:</B> search by part name or item no., set the quantity and add. The part&apos;s selling price is used. Parts with a warranty show it
-                (for example 🛡 6 months) in the search list and on the line, and it is printed on the invoice.
+                <B>Parts:</B> search by part name or item no., set the quantity and add. The part&apos;s selling price is used. Every part is tagged in the
+                search list and on the line, on job cards, quotations and invoices: <B>🛡 6 months</B> (its warranty) or a grey <B>No warranty</B>. The warranty
+                is also printed on the invoice.
               </>,
               <>
                 <B>Labour:</B> type the <B>Total Labour Charge</B>, pick a mechanic, type their share in <B>%</B> and press <B>Add</B>. Repeat for each

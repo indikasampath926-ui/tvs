@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
-import { formatLKR, warrantyOf } from '@/lib/format';
+import { formatLKR } from '@/lib/format';
+import { WarrantyTag } from './WarrantyTag';
 import type { Part } from '@/lib/types';
 
 const MAX_RESULTS = 50;
@@ -149,7 +150,7 @@ export function PartPicker({
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-slate-900">{p.name}</span>
                   <span className="font-mono text-[11px] text-slate-500">{p.sku}</span>
-                  {warrantyOf(p.warranty) && <span className="ml-2 text-[11px] font-semibold text-violet-700">🛡 {warrantyOf(p.warranty)}</span>}
+                  <WarrantyTag warranty={p.warranty} className="ml-2" />
                 </span>
                 <span className="shrink-0 text-right">
                   <span className="block font-semibold text-slate-900">{formatLKR(p.sellingPrice)}</span>

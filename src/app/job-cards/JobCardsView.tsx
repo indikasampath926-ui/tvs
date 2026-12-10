@@ -9,6 +9,7 @@ import { InvoiceModal } from '@/components/InvoiceModal';
 import { InvoicePrintModal } from '@/components/InvoicePrint';
 import { NewJobModal } from '@/components/NewJobModal';
 import { PartPicker } from '@/components/PartPicker';
+import { WarrantyTag } from '@/components/WarrantyTag';
 import { useLaborStaff } from '@/components/useLaborStaff';
 import { Badge, EmptyRow, Modal, ModalFooter, Plate, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatDateTime, formatLKR, lineTotal } from '@/lib/format';
@@ -225,6 +226,7 @@ Its spare parts and labor lines are deleted too. This cannot be undone.`) && run
           <JobDetails
             job={detailsJob}
             staff={staff}
+            parts={parts}
             onAddItems={() => setItemsId(detailsJob.id)}
             onInvoice={() => {
               setDetailsId(null);
@@ -279,12 +281,15 @@ Its spare parts and labor lines are deleted too. This cannot be undone.`) && run
 function JobDetails({
   job,
   staff,
+  parts,
   onAddItems,
   onInvoice,
   onPrint,
 }: {
   job: JobCard;
   staff: Staff[];
+  /** For each part's warranty. */
+  parts: Part[];
   onAddItems: () => void;
   onInvoice: () => void;
   onPrint: () => void;
@@ -373,6 +378,7 @@ function JobDetails({
                 <td className="px-3 py-2 text-slate-700">
                   <span className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full ${item.type === 'part' ? 'bg-blue-500' : 'bg-emerald-500'}`} />
                   {item.name}
+                  {item.type === 'part' && <WarrantyTag warranty={item.warranty ?? parts.find((p) => p.id === item.partId)?.warranty} className="ml-1.5" />}
                 </td>
                 <td className="px-3 py-2 text-center text-slate-500">×{item.qty}</td>
                 <td className="px-3 py-2 text-right font-medium whitespace-nowrap text-slate-900">
@@ -536,7 +542,14 @@ function EditJobForm({ job, serviceCategories, onClose }: { job: JobCard; servic
       </p>
       <div>
         <label className={labelCls}>Odometer Reading (km)</label>
-        <input type="number" min={0} value={odometer || ''} placeholder="e.g. 12500" onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
+        <input
+          type="number"
+          min={0}
+          value={odometer || ''}
+          placeholder="e.g. 12500"
+          onChange={(e) => setOdometer(Number(e.target.value))}
+          className={inputCls}
+        />
       </div>
       <div>
         <label className={labelCls}>
