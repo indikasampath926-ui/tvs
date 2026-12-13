@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
+import { GARAGE } from '@/lib/config';
 import { AppShell } from '@/components/AppShell';
 import { ToastProvider } from '@/components/Toast';
 import { getNavCounts } from '@/lib/data';
@@ -10,7 +11,7 @@ import { getSessionUser } from '@/lib/session';
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
 export const metadata: Metadata = {
-  title: 'MotoCare Pro | Bike Garage Management System',
+  title: `${GARAGE.shortName} | Bike Garage Management System`,
   description: 'Workshop job cards, quotations, billing, credit ledger, inventory and payroll.',
 };
 
@@ -32,7 +33,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <body className="font-sans antialiased selection:bg-blue-100 selection:text-blue-900" suppressHydrationWarning>
         <ToastProvider>
-          <AppShell counts={counts} user={user && { name: user.name, username: user.username, role: user.role, permissions: user.permissions }}>{children}</AppShell>
+          <AppShell counts={counts} user={user && { name: user.name, username: user.username, role: user.role, permissions: user.permissions }}>
+            {children}
+          </AppShell>
         </ToastProvider>
       </body>
     </html>

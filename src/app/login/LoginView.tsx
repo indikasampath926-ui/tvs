@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Eye, EyeOff, LogIn, Wrench } from 'lucide-react';
 import { login } from '@/actions/auth';
+import { GARAGE } from '@/lib/config';
 import { inputCls, labelCls } from '@/components/ui';
 
 /** Sign-in only. New users are created by an Admin in Settings → System Users. */
@@ -35,7 +36,7 @@ export function LoginView({ next }: { next: string }) {
             <Wrench className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-lg leading-tight font-bold text-slate-900">MotoCare Pro</h1>
+            <h1 className="text-lg leading-tight font-bold text-slate-900">{GARAGE.shortName}</h1>
             <p className="text-xs text-slate-500">Sign in to continue</p>
           </div>
         </div>

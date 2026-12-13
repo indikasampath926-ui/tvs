@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { logout } from '@/actions/auth';
+import { GARAGE } from '@/lib/config';
 import { moduleForPath, hasPerm } from '@/lib/permissions';
 import { PermissionsProvider, type ShellUser } from './Permissions';
 import { ReminderBell } from './ReminderBell';
@@ -185,7 +186,7 @@ export function AppShell({ counts, user, children }: { counts: NavCounts | null;
   };
   const current =
     pathname === '/help'
-      ? { title: 'Help', subtitle: 'User manual — how to use MotoCare Pro' }
+      ? { title: 'Help', subtitle: `User manual — how to use ${GARAGE.shortName}` }
       : (ALL_ITEMS.find((i) => i.href === activeHref(pathname)) ?? ALL_ITEMS[0]);
 
   useEffect(() => setOpen(false), [pathname]);
@@ -208,7 +209,7 @@ export function AppShell({ counts, user, children }: { counts: NavCounts | null;
               <Wrench className="h-4 w-4" />
             </div>
             <div>
-              <span className="block text-base leading-none font-bold tracking-tight text-white">MotoCare Pro</span>
+              <span className="block text-base leading-none font-bold tracking-tight text-white">{GARAGE.shortName}</span>
               <span className="text-[11px] font-medium tracking-wide text-slate-400">GARAGE ERP • LKR</span>
             </div>
           </div>

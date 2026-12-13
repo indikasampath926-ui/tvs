@@ -6,6 +6,7 @@ import { createSystemUser, resetSystemUserPassword, saveUserPrivileges, setSyste
 import { useCan, useSessionUser } from '@/components/Permissions';
 import { MODULES, PERM_ACTIONS, PERM_ACTION_LABELS, ROLE_DEFAULTS, resolvePermissions, type PermAction, type Permissions } from '@/lib/permissions';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
+import { GARAGE } from '@/lib/config';
 import { formatDateTime } from '@/lib/format';
 import { ROLE_DESCRIPTIONS, USER_ROLES, type SystemUser, type UserRole } from '@/lib/types';
 
@@ -42,7 +43,7 @@ export function UsersView({ users }: { users: SystemUser[] }) {
           <div>
             <h2 className="text-sm font-semibold text-slate-900">System Users</h2>
             <p className="text-xs text-slate-500">
-              {activeCount} active of {users.length} users who can sign in to MotoCare Pro
+              {activeCount} active of {users.length} users who can sign in to {GARAGE.shortName}
             </p>
           </div>
           <div className="relative">
