@@ -5,6 +5,7 @@ import { ArrowLeft, BellRing, TriangleAlert } from 'lucide-react';
 import { formatLKR } from '@/lib/format';
 import { createJobCard } from '@/actions/jobs';
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
+import { CreditBillsModal } from './CreditBillsModal';
 import { Modal, ModalFooter, formToObject, inputCls, labelCls, useAction } from './ui';
 import type { Bike, Customer, ServiceCategory, Staff } from '@/lib/types';
 import { PlateFields } from './PlateFields';
@@ -67,6 +68,7 @@ function NewJobForm({
   const [description, setDescription] = useState('');
   // Unpaid credit of the selected bike's owner (shown as a red note).
   const credit = sel.customerId ? creditByCustomer?.[sel.customerId] : undefined;
+  const [creditOpen, setCreditOpen] = useState(false);
   const owner = customers.find((c) => c.id === sel.customerId);
   const { pending, run } = useAction();
 
@@ -118,12 +120,21 @@ function NewJobForm({
         />
       )}
       {!isNew && sel.bikeId > 0 && credit && (
-        <p className="-mt-2 flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+        <button
+          type="button"
+          onClick={() => setCreditOpen(true)}
+          title="Open the unpaid bills"
+          className="-mt-2 flex w-full items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-left text-xs font-medium text-rose-700 hover:bg-rose-100"
+        >
           <TriangleAlert className="h-4 w-4 shrink-0" />
-          {owner?.name ?? 'This customer'} has unpaid credit of <strong>{formatLKR(credit.amount)}</strong> on {credit.bills} bill
-          {credit.bills === 1 ? '' : 's'}.
-        </p>
+          <span className="flex-1">
+            {owner?.name ?? 'This customer'} has unpaid credit of <strong>{formatLKR(credit.amount)}</strong> on {credit.bills} bill
+            {credit.bills === 1 ? '' : 's'}.
+          </span>
+          <span className="shrink-0 font-semibold underline">View bill{credit.bills === 1 ? '' : 's'}</span>
+        </button>
       )}
+      {sel.customerId > 0 && <CreditBillsModal open={creditOpen} customerId={sel.customerId} name={owner?.name} onClose={() => setCreditOpen(false)} />}
 
       {isNew && (
         <>

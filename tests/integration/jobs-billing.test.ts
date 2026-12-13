@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addLaborToJob, addPartToJob, createJobCard, deleteJobCard, removeJobItem, updateJobCard, updateJobStatus } from '@/actions/jobs';
-import { createInvoice, recordCreditPayment, updateJobInvoice } from '@/actions/billing';
+import { createInvoice, getUnpaidInvoices, recordCreditPayment, updateJobInvoice } from '@/actions/billing';
 import { getCashOpening, getPayroll } from '@/lib/data';
 import { isoDate } from '@/lib/format';
 import { execute, query } from '@/lib/db';
@@ -254,6 +254,14 @@ describe('invoicing a job card', () => {
     const job = await billedJob();
     const items = (await jobItems(job.id)).map(({ id: _id, ...i }) => i);
     fails(await updateJobInvoice({ jobCardId: job.id, items, discount: 0, payments: [] }), /Completed/);
+  });
+
+  it("lists a customer's unpaid credit bills (for the warning on a new job card) until they are paid", async () => {
+    const job = await billedJob();
+    const unpaid = await getUnpaidInvoices(job.customerId);
+    expect(unpaid.map((i) => [i.totalAmount, i.paidAmount])).toEqual([[6000, 3000]]);
+    ok(await recordCreditPayment(unpaid[0].id, { payments: [{ method: 'Cash', amount: 3000 }] }));
+    expect(await getUnpaidInvoices(job.customerId)).toHaveLength(0);
   });
 
   it('records credit installments and refuses overpayment', async () => {

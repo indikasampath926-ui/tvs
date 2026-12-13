@@ -7,7 +7,8 @@ import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import { insertItems, sanitizeItems } from '@/lib/line-items';
 import { settleInvoice, syncJobInvoice } from '@/lib/invoice-sync';
 import { reminderNote, saveInvoiceReminder } from '@/lib/reminders';
-import { SETTLEMENT_METHODS, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
+import { getInvoices } from '@/lib/data';
+import { SETTLEMENT_METHODS, type Invoice, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -406,4 +407,11 @@ async function staffForCashier(conn: Parameters<typeof query>[2], cashierName: s
     conn,
   );
   return s?.id ?? null;
+}
+
+/** A customer's bills with credit still to pay, oldest first (opened from the credit warning on a new job card). */
+export async function getUnpaidInvoices(customerId: number): Promise<Invoice[]> {
+  await requirePermission('jobs', 'view');
+  const list = await getInvoices({ customerId: id(customerId, 'Customer') });
+  return list.filter((i) => i.totalAmount - i.paidAmount > 0.005).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
 }

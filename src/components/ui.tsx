@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useTransition } from 'react';
+import { useCallback, useEffect, useTransition, useRef } from 'react';
 import { X } from 'lucide-react';
 import { useToast } from './Toast';
 import type { ActionResult, JobStatus } from '@/lib/types';
@@ -74,9 +74,15 @@ export function Modal({
   size?: string;
   actions?: React.ReactNode;
 }) {
+  const overlayRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    // Escape closes only the top-most window (one modal can open another, e.g. credit bills over a new job card).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const all = document.querySelectorAll('[data-modal-overlay]');
+      if (all[all.length - 1] === overlayRef.current) onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
@@ -85,6 +91,8 @@ export function Modal({
   return (
     <div
       id="modal-overlay"
+      data-modal-overlay
+      ref={overlayRef}
       className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-xs"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
@@ -104,7 +112,13 @@ export function Modal({
   );
 }
 
-export function ModalFooter({ onCancel, submitLabel, pending, disabled, variant = 'primary' }: {
+export function ModalFooter({
+  onCancel,
+  submitLabel,
+  pending,
+  disabled,
+  variant = 'primary',
+}: {
   onCancel: () => void;
   submitLabel: string;
   pending?: boolean;

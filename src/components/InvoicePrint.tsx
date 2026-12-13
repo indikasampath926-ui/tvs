@@ -40,10 +40,11 @@ export function InvoicePrintModal({ invoice, onClose }: { invoice: Invoice | nul
   );
 }
 
-export function InvoiceDocument({ inv }: { inv: Invoice }) {
+/** printable=false: shown in a list (several on one sheet), so it doesn't take the print area's id. */
+export function InvoiceDocument({ inv, printable = true }: { inv: Invoice; printable?: boolean }) {
   return (
     // A5 = 148 × 210 mm. The preview uses the same width so what you see is what prints.
-    <div id="printable-area" className="invoice-a5 mx-auto w-full max-w-[148mm] space-y-5 px-6 py-6 text-slate-800">
+    <div id={printable ? 'printable-area' : undefined} className="invoice-a5 mx-auto w-full max-w-[148mm] space-y-5 px-6 py-6 text-slate-800">
       <div className="flex items-start justify-between border-b border-slate-200 pb-5">
         <div>
           <h2 className="text-xl font-bold text-slate-900">{GARAGE.name}</h2>
