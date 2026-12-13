@@ -7,11 +7,7 @@ import type { LineItem } from './types';
  * Validates line items sent from the browser. Part items are re-priced from
  * inventory unless `allowPriceOverride` is set (e.g. a negotiated POS price).
  */
-export async function sanitizeItems(
-  raw: unknown,
-  db: Db,
-  { allowPriceOverride = false, allowEmpty = false } = {},
-): Promise<LineItem[]> {
+export async function sanitizeItems(raw: unknown, db: Db, { allowPriceOverride = false, allowEmpty = false } = {}): Promise<LineItem[]> {
   if (!Array.isArray(raw)) throw new UserError('Invalid line items.');
   if (!allowEmpty && raw.length === 0) throw new UserError('Add at least one part or labor item.');
   if (raw.length > 100) throw new UserError('Too many line items.');
@@ -29,14 +25,12 @@ export async function sanitizeItems(
     : [];
   const partMap = new Map(parts.map((p) => [p.id, p]));
 
-  // Labour lines may name a staff member; only existing staff are kept (for payroll).
+  // Lines may name a staff member (labour: for payroll; parts: entered by Employee No.); only existing staff are kept.
   const staffIds = raw
-    .filter((r) => r && r.type === 'labor' && r.staffId)
+    .filter((r) => r && r.staffId)
     .map((r) => Number(r.staffId))
     .filter(Number.isInteger);
-  const staffSet = new Set(
-    staffIds.length ? (await query<{ id: number }>('SELECT id FROM staff WHERE id IN (?)', [staffIds], db)).map((s) => s.id) : [],
-  );
+  const staffSet = new Set(staffIds.length ? (await query<{ id: number }>('SELECT id FROM staff WHERE id IN (?)', [staffIds], db)).map((s) => s.id) : []);
 
   return raw.map((r): LineItem => {
     const qty = num(r?.qty, 'Quantity', { min: 1, max: 9999, int: true });
@@ -44,7 +38,8 @@ export async function sanitizeItems(
       const part = partMap.get(Number(r.partId));
       if (!part) throw new UserError('A selected spare part no longer exists in inventory.');
       const unitPrice = allowPriceOverride ? num(r.unitPrice, 'Unit price', { min: 0 }) : part.price;
-      return { type: 'part', partId: part.id, name: part.name, qty, unitPrice, discount: lineDiscount(r, qty, unitPrice, part.name) };
+      const staffId = staffSet.has(Number(r.staffId)) ? Number(r.staffId) : null;
+      return { type: 'part', partId: part.id, staffId, name: part.name, qty, unitPrice, discount: lineDiscount(r, qty, unitPrice, part.name) };
     }
     if (r?.type === 'labor') {
       const name = text(r.name, 'Labor description', { required: true, max: 150 });
@@ -74,7 +69,19 @@ export async function insertItems(
   const withWarranty = table === 'invoice_items';
   await execute(
     `INSERT INTO ${table} (${fk}, item_type, part_id, staff_id, description, quantity, unit_price, discount${withWarranty ? ', warranty' : ''}) VALUES ?`,
-    [items.map((i) => [parentId, i.type, i.partId, i.staffId ?? null, i.name, i.qty, i.unitPrice, i.discount ?? 0, ...(withWarranty ? [i.warranty ?? null] : [])])],
+    [
+      items.map((i) => [
+        parentId,
+        i.type,
+        i.partId,
+        i.staffId ?? null,
+        i.name,
+        i.qty,
+        i.unitPrice,
+        i.discount ?? 0,
+        ...(withWarranty ? [i.warranty ?? null] : []),
+      ]),
+    ],
     conn,
   );
 }

@@ -267,6 +267,10 @@ export function UserManual() {
                 is also printed on the invoice.
               </>,
               <>
+                <B>Emp. No.:</B> the first column of the items table. Type the Employee No. of the staff member who handled a part; their name shows below the
+                box (red <B>No such employee</B> if the number is wrong). The labour line shows the Employee Nos. of the mechanics sharing the labour.
+              </>,
+              <>
                 <B>Labour:</B> type the <B>Total Labour Charge</B>, pick a mechanic, type their share in <B>%</B> (or tick <B>Rs.</B> to type an amount in LKR
                 instead) and press <B>Add</B>. Repeat for each mechanic; any % not given stays on the bill as labour.
               </>,

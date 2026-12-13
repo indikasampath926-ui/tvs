@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { listLaborStaff } from '@/actions/staff-list';
 
 /** laborPct: fixed share (%) of the labour charge set in Staff & Payroll; null = typed on the invoice. */
-export type LaborStaff = { id: number; name: string; role: string; laborPct: number | null };
+export type LaborStaff = { id: number; employeeNo: string | null; name: string; role: string; laborPct: number | null };
 
 /** Mechanics from Staff & Payroll, loaded when a labour picker mounts. */
 export function useLaborStaff(): LaborStaff[] {

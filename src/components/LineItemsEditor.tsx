@@ -7,7 +7,7 @@ import { WarrantyTag } from './WarrantyTag';
 import type { LineItem, Part } from '@/lib/types';
 import { PartPicker } from './PartPicker';
 import { LaborSplit } from './LaborSplit';
-import { useLaborStaff } from './useLaborStaff';
+import { useLaborStaff, type LaborStaff } from './useLaborStaff';
 
 const small = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none';
 // Phones: each line is a 4-column card (name + remove, then Qty · Price · Discount · Amount). Tablet and up: a normal table row.
@@ -130,6 +130,7 @@ export function LineItemsEditor({
         <table className="block w-full text-left text-xs sm:table">
           <thead className="hidden border-b border-slate-200 bg-slate-50 text-slate-500 sm:sticky sm:top-0 sm:z-10 sm:table-header-group">
             <tr>
+              <th className="w-24 px-3 py-2">Emp. No.</th>
               <th className="px-3 py-2">Item</th>
               <th className="w-20 px-3 py-2">Qty</th>
               <th className="w-28 px-3 py-2 text-right">Unit Price</th>
@@ -141,7 +142,7 @@ export function LineItemsEditor({
           <tbody className="block divide-y divide-slate-100 sm:table-row-group">
             {items.length === 0 && (
               <tr className="block sm:table-row">
-                <td colSpan={6} className="block px-3 py-6 text-center text-slate-400 sm:table-cell">
+                <td colSpan={7} className="block px-3 py-6 text-center text-slate-400 sm:table-cell">
                   No items yet — add a spare part or labor charge above.
                 </td>
               </tr>
@@ -149,6 +150,10 @@ export function LineItemsEditor({
             {items.map((item, i) =>
               item.type === 'labor' ? null : (
                 <tr key={i} className={rowCls}>
+                  <td className={`order-7 col-span-2 ${cellCls}`}>
+                    <span className={mLabel}>Emp. No.</span>
+                    <EmpNoInput staff={laborStaff} staffId={item.staffId ?? null} onChange={(staffId) => update(i, { staffId })} />
+                  </td>
                   <td className={`order-1 col-span-3 ${cellCls} text-slate-800 sm:py-2`}>
                     <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-blue-500" />
                     {item.name}
@@ -209,6 +214,12 @@ export function LineItemsEditor({
             {/* All labour as one line (as on the bill); each mechanic's share is kept separately for payroll. */}
             {laborLines.length > 0 && (
               <tr className={`${rowCls} bg-emerald-50/40`}>
+                <td className={`order-7 col-span-2 ${cellCls} font-mono text-[11px] text-slate-600 sm:py-2`} title="Mechanics sharing the labour">
+                  <span className={mLabel}>Emp. No.</span>
+                  {[...new Set(laborLines.map((l) => laborStaff.find((s) => s.id === l.staffId)?.employeeNo).filter(Boolean))].join(', ') || (
+                    <span className="text-slate-300">—</span>
+                  )}
+                </td>
                 <td className={`order-1 col-span-3 ${cellCls} text-slate-800 sm:py-2`}>
                   <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   Labour Charges
@@ -247,7 +258,7 @@ export function LineItemsEditor({
           {items.length > 0 && (
             <tfoot className="sticky bottom-0 z-10 block border-t border-slate-200 bg-slate-50 sm:table-footer-group">
               <tr className="flex items-center justify-between px-3 py-2 sm:table-row sm:p-0">
-                <td colSpan={4} className="font-semibold text-slate-600 sm:table-cell sm:px-3 sm:py-2 sm:text-right">
+                <td colSpan={5} className="font-semibold text-slate-600 sm:table-cell sm:px-3 sm:py-2 sm:text-right">
                   Subtotal
                 </td>
                 <td className="text-right font-bold whitespace-nowrap text-slate-900 sm:table-cell sm:px-3 sm:py-2">{formatLKR(calcItemsSubtotal(items))}</td>
@@ -257,6 +268,34 @@ export function LineItemsEditor({
           )}
         </table>
       </div>
+    </div>
+  );
+}
+
+/** Type an Employee No.; links the line to that staff member and shows their name (red when no one has that number). */
+function EmpNoInput({ staff, staffId, onChange }: { staff: LaborStaff[]; staffId: number | null; onChange: (staffId: number | null) => void }) {
+  const linked = staff.find((s) => s.id === staffId) ?? null;
+  const [text, setText] = useState(linked?.employeeNo ?? '');
+  // Staff list loads after the first render: show the saved person's number once it arrives.
+  const shown = text === '' && linked?.employeeNo ? linked.employeeNo : text;
+  const typed = shown.trim().toUpperCase();
+  const match = typed ? staff.find((s) => s.employeeNo?.toUpperCase() === typed) : null;
+  return (
+    <div>
+      <input
+        value={shown}
+        onChange={(e) => {
+          const v = e.target.value.toUpperCase();
+          setText(v);
+          const m = v.trim() ? staff.find((s) => s.employeeNo?.toUpperCase() === v.trim()) : null;
+          onChange(m?.id ?? null);
+        }}
+        maxLength={20}
+        placeholder="Emp. No."
+        title="Employee No. of the staff member for this item"
+        className={`${small} w-full font-mono uppercase sm:w-24 ${typed && !match ? 'border-rose-300 bg-rose-50' : ''}`}
+      />
+      {typed && <div className={`mt-0.5 truncate text-[10px] ${match ? 'text-slate-500' : 'text-rose-600'}`}>{match ? match.name : 'No such employee'}</div>}
     </div>
   );
 }

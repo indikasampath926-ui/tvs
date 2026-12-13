@@ -81,7 +81,7 @@ export interface LineItem {
   id?: number;
   type: 'part' | 'labor';
   partId: number | null;
-  /** Labour lines: the staff member (Staff & Payroll) credited with this amount in payroll. */
+  /** Labour lines: the staff member credited in payroll. Part lines: the employee (by Employee No.) who handled the item. */
   staffId?: number | null;
   name: string;
   qty: number;

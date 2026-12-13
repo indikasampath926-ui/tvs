@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addLaborToJob, addPartToJob, createJobCard, deleteJobCard, removeJobItem, updateJobCard, updateJobStatus } from '@/actions/jobs';
 import { createInvoice, recordCreditPayment, updateJobInvoice } from '@/actions/billing';
-import { getCashOpening } from '@/lib/data';
+import { getCashOpening, getPayroll } from '@/lib/data';
 import { isoDate } from '@/lib/format';
 import { query } from '@/lib/db';
 import type { LineItem } from '@/lib/types';
@@ -173,6 +173,17 @@ describe('invoicing a job card', () => {
     expect((await one<{ status: string }>('SELECT status FROM job_cards WHERE id = ?', [job.id])).status).toBe('Completed');
     expect((await one<{ km: number }>('SELECT next_service_km AS km FROM invoices')).km).toBe(23000);
     expect(await getCashOpening(tomorrow())).toBe(3000); // the card payment is not cash
+  });
+
+  it('keeps the employee entered (by Employee No.) on a part line, without adding it to their labour pay', async () => {
+    const job = await billedJob();
+    ok(await updateJobStatus(job.id, 'In Progress'));
+    const items = (await jobItems(job.id)).map(({ id: _id, ...i }) => (i.type === 'part' ? { ...i, staffId } : i));
+    ok(await updateJobInvoice({ jobCardId: job.id, items, discount: 500, payments: [] }));
+    const part = await one<{ staffId: number | null }>("SELECT staff_id AS staffId FROM invoice_items WHERE item_type = 'part'");
+    expect(part.staffId).toBe(staffId);
+    const pay = (await getPayroll(isoDate().slice(0, 7))).find((r) => r.staffId === staffId);
+    expect(pay?.laborEarnings).toBe(1500); // only the labour line, not the 5,000 part line
   });
 
   it('Update Invoice is refused while the job is still Completed', async () => {
