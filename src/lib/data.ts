@@ -347,7 +347,7 @@ export async function getPartsIncentives(month: string): Promise<PartsIncentiveR
 
 export async function getPartsIncentiveLines(month: string): Promise<PartsIncentiveLine[]> {
   const rows = await query<PartsIncentiveLine>(
-    `SELECT ii.staff_id AS staffId, i.id AS invoiceId, i.invoice_number AS invoiceNumber, i.invoice_date AS date,
+    `SELECT ii.id AS lineId, ii.staff_id AS staffId, i.id AS invoiceId, i.invoice_number AS invoiceNumber, i.invoice_date AS date,
             COALESCE(c.full_name, NULLIF(i.guest_name, ''), 'Walk-in customer') AS customerName,
             ii.description AS partName, ii.quantity AS qty, ii.unit_price AS unitPrice, ii.discount,
             GREATEST(ii.quantity * ii.unit_price - ii.discount, 0) AS amount, ii.quantity * COALESCE(p.cost_price, 0) AS cost

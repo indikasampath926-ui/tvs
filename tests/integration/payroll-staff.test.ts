@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addStaff, markStaffResigned, setStaffEmployeeNo } from '@/actions/payroll';
-import { savePartsIncentive, getIncentiveInvoice } from '@/actions/parts-incentive';
+import { getIncentiveInvoice, savePartsIncentive, setPartLineEmployee } from '@/actions/parts-incentive';
 import { getPartsIncentiveLines, getPartsIncentives, getPayroll } from '@/lib/data';
 import { execute } from '@/lib/db';
 import { calcPartsIncentive } from '@/lib/payroll';
@@ -95,5 +95,35 @@ describe('parts incentive', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ invoiceNumber: 'INV-T-1', partName: 'Engine Oil 1L', qty: 2, amount: 4800, cost: 3600, customerName: 'Walk-in customer' });
     expect((await getIncentiveInvoice(inv))?.invoiceNumber).toBe('INV-T-1');
+  });
+
+  it('moves a sold part to another employee by Employee No., or removes the employee from it', async () => {
+    ok(await addStaff({ employeeNo: 'EMP-001', name: 'Saman Kumara', role: 'Mechanic', baseSalary: 50000, overtimeRate: 300 }));
+    ok(await addStaff({ employeeNo: 'EMP-002', name: 'Ruwan Pradeep', role: 'Mechanic', baseSalary: 50000, overtimeRate: 300 }));
+    const saman = (await one<{ id: number }>("SELECT id FROM staff WHERE employee_no = 'EMP-001'")).id;
+    const ruwan = (await one<{ id: number }>("SELECT id FROM staff WHERE employee_no = 'EMP-002'")).id;
+    const oil = await addPartFixture('Engine Oil 1L', 2500, 10, 1800);
+    const inv = (
+      await execute(
+        `INSERT INTO invoices (invoice_number, invoice_date, due_date, subtotal, total_amount, payment_method) VALUES ('INV-T-2', '2026-12-05', '2026-12-05', 2500, 2500, 'Cash')`,
+      )
+    ).insertId;
+    const lineId = (
+      await execute(
+        `INSERT INTO invoice_items (invoice_id, item_type, part_id, staff_id, description, quantity, unit_price) VALUES (?, 'part', ?, ?, 'Engine Oil 1L', 1, 2500)`,
+        [inv, oil, saman],
+      )
+    ).insertId;
+
+    fails(await setPartLineEmployee(lineId, 'EMP-999'), /No current employee/);
+    ok(await setPartLineEmployee(lineId, 'emp-002'));
+    let rows = await getPartsIncentives('2026-12');
+    expect(rows.find((r) => r.staffId === saman)?.partsQty).toBe(0);
+    expect(rows.find((r) => r.staffId === ruwan)?.partsQty).toBe(1);
+
+    ok(await setPartLineEmployee(lineId, ''));
+    rows = await getPartsIncentives('2026-12');
+    expect(rows.find((r) => r.staffId === ruwan)?.partsQty).toBe(0);
+    expect(await getPartsIncentiveLines('2026-12')).toHaveLength(0);
   });
 });

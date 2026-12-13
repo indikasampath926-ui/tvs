@@ -650,7 +650,8 @@ export function UserManual() {
               </>,
               <>
                 <B>Parts Details → View</B> lists every part sold: date, invoice, customer, part, qty, price, discount, amount, cost and net income. Click an
-                invoice number to open that invoice.
+                invoice number to open that invoice. In the <B>Action</B> column, the pencil moves a part to another employee (type their Employee No. and press
+                ✓), and the bin removes the employee from that part so it no longer counts for their incentive.
               </>,
               <>The incentive is shown here for the month; it is not added to the payslip automatically.</>,
             ]}

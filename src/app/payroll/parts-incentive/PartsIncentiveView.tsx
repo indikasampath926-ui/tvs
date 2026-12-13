@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FileText, ListChecks } from 'lucide-react';
-import { getIncentiveInvoice, savePartsIncentive } from '@/actions/parts-incentive';
+import { Check, FileText, ListChecks, Pencil, Trash2, X } from 'lucide-react';
+import { getIncentiveInvoice, savePartsIncentive, setPartLineEmployee } from '@/actions/parts-incentive';
 import { InvoicePrintModal } from '@/components/InvoicePrint';
 import { EmptyRow, Modal, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { useToast } from '@/components/Toast';
@@ -195,6 +195,14 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
     }
   };
   const sum = (f: (l: PartsIncentiveLine) => number) => lines.reduce((s, l) => s + f(l), 0);
+  const { pending, run } = useAction();
+  const [editId, setEditId] = useState<number | null>(null);
+  const [empNo, setEmpNo] = useState('');
+  const saveEmp = (lineId: number) =>
+    run(
+      () => setPartLineEmployee(lineId, empNo),
+      () => setEditId(null),
+    );
 
   return (
     <>
@@ -218,12 +226,13 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
                 <th className="px-3 py-2 text-right">Amount</th>
                 <th className="px-3 py-2 text-right">Cost</th>
                 <th className="px-3 py-2 text-right">Net Income</th>
+                <th className="px-3 py-2 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {lines.length === 0 && <EmptyRow colSpan={10}>No parts sold this month.</EmptyRow>}
-              {lines.map((l, i) => (
-                <tr key={i} className="hover:bg-slate-50/70">
+              {lines.length === 0 && <EmptyRow colSpan={11}>No parts sold this month.</EmptyRow>}
+              {lines.map((l) => (
+                <tr key={l.lineId} className="hover:bg-slate-50/70">
                   <td className="px-3 py-2 whitespace-nowrap text-slate-600">{l.date}</td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     <button
@@ -247,6 +256,65 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
                   <td className={`px-3 py-2 text-right font-semibold whitespace-nowrap ${l.amount - l.cost < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
                     {formatLKR(l.amount - l.cost)}
                   </td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">
+                    {editId === l.lineId ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          saveEmp(l.lineId);
+                        }}
+                        className="inline-flex items-center gap-1"
+                      >
+                        <input
+                          autoFocus
+                          value={empNo}
+                          onChange={(e) => setEmpNo(e.target.value.toUpperCase())}
+                          maxLength={20}
+                          placeholder="New Emp. No."
+                          className="w-24 rounded-lg border border-blue-300 px-2 py-1 font-mono text-xs uppercase focus:border-blue-500 focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={pending || !empNo.trim()}
+                          title="Move to this employee"
+                          className="text-emerald-600 hover:text-emerald-800 disabled:opacity-40"
+                        >
+                          <Check className="h-4 w-4" />
+                        </button>
+                        <button type="button" onClick={() => setEditId(null)} title="Cancel" className="text-slate-400 hover:text-slate-700">
+                          <X className="h-4 w-4" />
+                        </button>
+                      </form>
+                    ) : (
+                      <span className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => {
+                            setEditId(l.lineId);
+                            setEmpNo('');
+                          }}
+                          title="Move this part to another employee (enter their Employee No.)"
+                          className="text-blue-600 hover:text-blue-800"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() =>
+                            confirm(
+                              `Remove ${row?.name ?? 'this employee'} from "${l.partName}" on ${l.invoiceNumber}? It will no longer count for their parts incentive.`,
+                            ) && run(() => setPartLineEmployee(l.lineId, ''))
+                          }
+                          title="Remove the employee from this part"
+                          className="text-rose-500 hover:text-rose-700"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -264,11 +332,15 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
                   <td className="px-3 py-2 text-right whitespace-nowrap">{formatLKR(sum((l) => l.amount))}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap text-slate-500">{formatLKR(sum((l) => l.cost))}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap text-emerald-700">{formatLKR(sum((l) => l.amount - l.cost))}</td>
+                  <td />
                 </tr>
               </tfoot>
             )}
           </table>
-          <p className="mt-3 text-[11px] text-slate-500">Cost uses each part&apos;s current cost price. Click an invoice number to see the invoice.</p>
+          <p className="mt-3 text-[11px] text-slate-500">
+            Cost uses each part&apos;s current cost price. Click an invoice number to see the invoice. ✏ moves a part to another employee (by Employee No.); 🗑
+            removes the employee from it.
+          </p>
         </div>
       </Modal>
       <InvoicePrintModal invoice={invoice} onClose={() => setInvoice(null)} />

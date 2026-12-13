@@ -290,6 +290,8 @@ export interface PartsIncentiveRow {
 
 /** A part line sold by a staff member (shown in the Parts Details popup). */
 export interface PartsIncentiveLine {
+  /** invoice_items.id */
+  lineId: number;
   staffId: number;
   invoiceId: number;
   invoiceNumber: string;
