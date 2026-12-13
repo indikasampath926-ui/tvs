@@ -2,27 +2,11 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_COOKIE, readSessionToken } from '@/lib/session-token';
 
 /**
- * Site-wide password (HTTP Basic Auth) for shared test/demo links.
- * Active only when SITE_USERNAME and SITE_PASSWORD are set (e.g. on Vercel); local dev stays open.
+ * Every page needs the app sign-in; without it the browser goes straight to the login form.
+ * (The old extra browser password box, SITE_USERNAME / SITE_PASSWORD, has been removed.)
  */
 export function proxy(request: NextRequest) {
-  const user = process.env.SITE_USERNAME;
-  const pass = process.env.SITE_PASSWORD;
-  if (!user || !pass) return requireLogin(request);
-
-  const header = request.headers.get('authorization') ?? '';
-  if (header.startsWith('Basic ')) {
-    try {
-      const [u, ...rest] = atob(header.slice(6)).split(':');
-      if (safeEqual(u, user) && safeEqual(rest.join(':'), pass)) return requireLogin(request);
-    } catch {
-      // malformed header → ask again
-    }
-  }
-  return new NextResponse('Authentication required', {
-    status: 401,
-    headers: { 'WWW-Authenticate': 'Basic realm="MotoCare Pro (test)", charset="UTF-8"' },
-  });
+  return requireLogin(request);
 }
 
 /** App sign-in: without a valid session cookie, every page goes to /login (which stays open). */
@@ -33,14 +17,6 @@ function requireLogin(request: NextRequest) {
   const url = new URL('/login', request.url);
   if (pathname !== '/') url.searchParams.set('next', pathname + search);
   return NextResponse.redirect(url);
-}
-
-/** Constant-time string compare (avoids leaking length/prefix via timing). */
-function safeEqual(a: string, b: string) {
-  const len = Math.max(a.length, b.length);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < len; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
-  return diff === 0;
 }
 
 export const config = {
