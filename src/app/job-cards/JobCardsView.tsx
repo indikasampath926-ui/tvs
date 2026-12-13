@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Pencil, Plus, Printer, Receipt, Search, Trash2 } from 'lucide-react';
 import { addLaborToJob, addPartToJob, assignMechanic, deleteJobCard, removeJobItem, updateJobCard, updateJobStatus } from '@/actions/jobs';
 import { getJobInvoicePartLines, saveJobPartEmployees } from '@/actions/parts-incentive';
+import { getCompletedJobReminder, saveCompletedJobReminder, type CompletedJobReminder } from '@/actions/completed-job';
 import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
 import { InvoiceModal } from '@/components/InvoiceModal';
 import { InvoicePrintModal } from '@/components/InvoicePrint';
@@ -193,7 +194,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                       {can('jobs', 'edit') && (
                         <button
                           type="button"
-                          title={locked ? 'Invoiced & Completed — edit the Employee No. on its parts' : 'Edit job card'}
+                          title={locked ? 'Invoiced & Completed — edit the next service reminder and Employee Nos.' : 'Edit job card'}
                           onClick={() => (locked ? setEmpJobId(job.id) : setEditId(job.id))}
                           className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-30 disabled:hover:bg-transparent"
                         >
@@ -245,8 +246,13 @@ Its spare parts and labor lines are deleted too. This cannot be undone.`) && run
       <Modal open={!!editJob} onClose={() => setEditId(null)} title={`Edit Job Card ${editJob?.jobNumber ?? ''}`} size="max-w-lg">
         {editJob && <EditJobForm job={editJob} serviceCategories={serviceCategories} onClose={() => setEditId(null)} />}
       </Modal>
-      <Modal open={!!empJob} onClose={() => setEmpJobId(null)} title={`Employee No. on parts — ${empJob?.invoiceNumber ?? ''} (${empJob?.jobNumber ?? ''})`}>
-        {empJob && <JobEmpNosForm key={empJob.id} job={empJob} onClose={() => setEmpJobId(null)} />}
+      <Modal
+        open={!!empJob}
+        onClose={() => setEmpJobId(null)}
+        title={`Edit ${empJob?.invoiceNumber ?? ''} (${empJob?.jobNumber ?? ''}) — reminder & Employee Nos.`}
+        size="max-w-2xl"
+      >
+        {empJob && <CompletedJobForm key={empJob.id} job={empJob} serviceCategories={serviceCategories.map((c) => c.name)} onClose={() => setEmpJobId(null)} />}
       </Modal>
       <Modal open={!!itemsJob} onClose={() => setItemsId(null)} title={`Add Spare Part or Labor to ${itemsJob?.jobNumber ?? ''}`}>
         {itemsJob && <AddItemsForm job={itemsJob} parts={parts} onDone={() => setItemsId(null)} />}
@@ -578,22 +584,32 @@ function EditJobForm({ job, serviceCategories, onClose }: { job: JobCard; servic
   );
 }
 
-/** Invoiced + Completed job: everything is locked except the Employee No. on each spare-part line. */
-function JobEmpNosForm({ job, onClose }: { job: JobCard; onClose: () => void }) {
+/** Invoiced + Completed job: everything is locked except the next service reminder and the Employee No. on each spare-part line. */
+function CompletedJobForm({ job, serviceCategories, onClose }: { job: JobCard; serviceCategories: string[]; onClose: () => void }) {
   const { pending, run } = useAction();
   const staff = useLaborStaff();
   const [lines, setLines] = useState<{ lineId: number; name: string; qty: number; employeeNo: string | null; staffName: string | null }[] | null>(null);
   const [nos, setNos] = useState<Record<number, string>>({});
+  const [saved, setSaved] = useState<CompletedJobReminder | null>(null);
+  const [wantReminder, setWantReminder] = useState(false);
+  const [date, setDate] = useState('');
+  const [services, setServices] = useState<string[]>([]);
+  const [km, setKm] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
     let alive = true;
-    getJobInvoicePartLines(job.id)
-      .then((l) => {
+    Promise.all([getJobInvoicePartLines(job.id), getCompletedJobReminder(job.id)])
+      .then(([l, r]) => {
         if (!alive) return;
         setLines(l);
         setNos(Object.fromEntries(l.map((x) => [x.lineId, x.employeeNo ?? ''])));
+        setSaved(r);
+        setWantReminder(!!r.date);
+        setDate(r.date ?? '');
+        setServices(r.services);
+        setKm(r.nextServiceKm ? String(r.nextServiceKm) : '');
       })
-      .catch(() => alive && setError('Could not load the invoice lines.'));
+      .catch(() => alive && setError('Could not load this invoice.'));
     return () => {
       alive = false;
     };
@@ -603,50 +619,115 @@ function JobEmpNosForm({ job, onClose }: { job: JobCard; onClose: () => void }) 
     .filter((l) => (nos[l.lineId] ?? '').trim() !== (l.employeeNo ?? ''))
     .map((l) => ({ lineId: l.lineId, employeeNo: nos[l.lineId] ?? '' }));
   const unknown = changes.some((c) => c.employeeNo.trim() && !staff.some((s) => s.employeeNo?.toUpperCase() === c.employeeNo.trim()));
+  const newDate = wantReminder ? date : '';
+  const reminderChanged =
+    !!saved &&
+    (newDate !== (saved.date ?? '') ||
+      (wantReminder && services.join(', ') !== saved.services.join(', ')) ||
+      km !== (saved.nextServiceKm ? String(saved.nextServiceKm) : ''));
+
+  const save = () =>
+    run(async () => {
+      if (reminderChanged) {
+        const r = await saveCompletedJobReminder(job.id, {
+          reminderDate: newDate || null,
+          services: wantReminder ? services.join(', ') : '',
+          nextServiceKm: km || null,
+        });
+        if (!r.ok || !changes.length) return r;
+      }
+      return saveJobPartEmployees(job.id, changes);
+    }, onClose);
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => saveJobPartEmployees(job.id, changes), onClose);
+        save();
       }}
-      className="space-y-3 p-6"
+      className="space-y-4 p-6"
     >
-      <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-        This job is invoiced and Completed, so its parts, prices and labour are locked. Only the <strong>Employee No.</strong> on each part can be changed (it
-        decides whose parts incentive the part counts for).
-      </p>
       {error && <p className="text-xs text-rose-600">{error}</p>}
-      {!lines && !error && <p className="text-xs text-slate-400">Loading…</p>}
-      {lines && lines.length === 0 && <p className="text-xs text-slate-500">This invoice has no spare parts.</p>}
-      {lines && lines.length > 0 && (
-        <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
-          {lines.map((l) => {
-            const typed = (nos[l.lineId] ?? '').trim();
-            const match = typed ? staff.find((s) => s.employeeNo?.toUpperCase() === typed) : null;
-            return (
-              <div key={l.lineId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                <span className="min-w-0 flex-1 text-slate-800">
-                  {l.name} <span className="text-slate-400">× {l.qty}</span>
-                </span>
-                <span className="w-56">
-                  <input
-                    value={nos[l.lineId] ?? ''}
-                    onChange={(e) => setNos((n) => ({ ...n, [l.lineId]: e.target.value.toUpperCase() }))}
-                    maxLength={20}
-                    placeholder="Emp. No."
-                    className={`${inputCls} py-1.5 font-mono text-xs uppercase ${typed && !match && staff.length ? 'border-rose-300 bg-rose-50' : ''}`}
-                  />
-                  <span className={`mt-0.5 block truncate text-[10px] ${typed && !match && staff.length ? 'text-rose-600' : 'text-slate-500'}`}>
-                    {typed ? (match?.name ?? (staff.length ? 'No such employee' : '')) : 'No employee'}
-                  </span>
-                </span>
+      {!saved && !error && <p className="text-xs text-slate-400">Loading…</p>}
+      {saved && (
+        <div className="space-y-3 rounded-lg border border-slate-200 p-3">
+          <span className="block text-xs font-semibold text-slate-700">Next service reminder</span>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="flex w-fit cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={wantReminder}
+                  onChange={(e) => {
+                    setWantReminder(e.target.checked);
+                    if (!e.target.checked) {
+                      setDate('');
+                      setServices([]);
+                    }
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 accent-blue-600"
+                />
+                Set next service reminder
+              </label>
+              <div className="mt-2">
+                <ServiceTypeSelect
+                  options={serviceCategories}
+                  selected={services}
+                  onToggle={(name) => {
+                    const next = services.includes(name) ? services.filter((x) => x !== name) : [...services, name];
+                    setServices(next);
+                    if (next.length) setWantReminder(true);
+                  }}
+                  placeholder="Select next service"
+                />
               </div>
-            );
-          })}
+            </div>
+            {wantReminder && (
+              <div>
+                <label className={labelCls}>Next service date</label>
+                <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+              </div>
+            )}
+            <div>
+              <label className={labelCls}>Next Service (km)</label>
+              <input type="number" min={1} step={1} value={km} onChange={(e) => setKm(e.target.value)} placeholder="e.g. 14,000" className={inputCls} />
+            </div>
+          </div>
         </div>
       )}
-      <ModalFooter onCancel={onClose} submitLabel="Save Employee Nos." pending={pending} disabled={!changes.length || unknown} />
+
+      {lines && lines.length > 0 && (
+        <div className="space-y-1.5">
+          <span className="block text-xs font-semibold text-slate-700">Employee No. on parts</span>
+          <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+            {lines.map((l) => {
+              const typed = (nos[l.lineId] ?? '').trim();
+              const match = typed ? staff.find((s) => s.employeeNo?.toUpperCase() === typed) : null;
+              const bad = !!typed && !match && staff.length > 0;
+              return (
+                <div key={l.lineId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                  <span className="min-w-0 flex-1 text-slate-800">
+                    {l.name} <span className="text-slate-400">× {l.qty}</span>
+                  </span>
+                  <span className="w-56">
+                    <input
+                      value={nos[l.lineId] ?? ''}
+                      onChange={(e) => setNos((n) => ({ ...n, [l.lineId]: e.target.value.toUpperCase() }))}
+                      maxLength={20}
+                      placeholder="Emp. No."
+                      className={`${inputCls} py-1.5 font-mono text-xs uppercase ${bad ? 'border-rose-300 bg-rose-50' : ''}`}
+                    />
+                    <span className={`mt-0.5 block truncate text-[10px] ${bad ? 'text-rose-600' : 'text-slate-500'}`}>
+                      {typed ? (match?.name ?? (bad ? 'No such employee' : '')) : 'No employee'}
+                    </span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      <ModalFooter onCancel={onClose} submitLabel="Save Changes" pending={pending} disabled={(!changes.length && !reminderChanged) || unknown} />
     </form>
   );
 }

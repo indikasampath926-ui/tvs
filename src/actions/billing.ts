@@ -6,6 +6,7 @@ import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/actio
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import { insertItems, sanitizeItems } from '@/lib/line-items';
 import { settleInvoice, syncJobInvoice } from '@/lib/invoice-sync';
+import { reminderNote, saveInvoiceReminder } from '@/lib/reminders';
 import { SETTLEMENT_METHODS, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -123,7 +124,7 @@ async function issueBill(
       await logActivity(conn, 'Inventory', `Low stock warning triggered for ${p.name} (${p.stock} left)`, 'System');
     }
   }
-  return { invoiceNumber, total, status, payments, balance };
+  return { invoiceId: res.insertId, invoiceNumber, total, status, payments, balance };
 }
 
 export interface PartsSaleInput {
@@ -259,7 +260,7 @@ export async function createInvoice(input: InvoiceInput) {
         items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
       }
 
-      const { invoiceNumber, total, status, payments, balance } = await issueBill(conn, {
+      const { invoiceId, invoiceNumber, total, status, payments, balance } = await issueBill(conn, {
         jobCardId,
         customerId,
         bikeId,
@@ -275,17 +276,7 @@ export async function createInvoice(input: InvoiceInput) {
       }
 
       // Next service reminder for this bike (shown under the 🔔 on that date).
-      if (reminderDate) {
-        await execute(
-          'INSERT INTO service_reminders (bike_id, reminder_date, note) VALUES (?, ?, ?)',
-          [
-            bikeId,
-            reminderDate,
-            `${reminderServices || `Set on ${invoiceNumber}`}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`,
-          ],
-          conn,
-        );
-      }
+      if (reminderDate) await saveInvoiceReminder(conn, invoiceId, bikeId, reminderDate, reminderNote(reminderServices, invoiceNumber, nextServiceKm));
 
       const [cust] = await query<{ name: string }>('SELECT full_name AS name FROM customers WHERE id = ?', [customerId], conn);
       await logActivity(
@@ -391,17 +382,8 @@ export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
       await execute('UPDATE invoices SET next_service_km = ? WHERE id = ?', [nextServiceKm, inv.id], conn);
       const status = await settleInvoice(conn, inv.id);
       await execute(`UPDATE job_cards SET status = 'Completed' WHERE id = ?`, [jobCardId], conn);
-      if (reminderDate) {
-        await execute(
-          'INSERT INTO service_reminders (bike_id, reminder_date, note) VALUES (?, ?, ?)',
-          [
-            job.bikeId,
-            reminderDate,
-            `${reminderServices || `Set on ${inv.num}`}${nextServiceKm ? ` — next service at ${nextServiceKm.toLocaleString()} km` : ''}`,
-          ],
-          conn,
-        );
-      }
+      // Re-issuing replaces the reminder this invoice set earlier (no duplicates).
+      if (reminderDate) await saveInvoiceReminder(conn, inv.id, job.bikeId, reminderDate, reminderNote(reminderServices, inv.num, nextServiceKm));
       await logActivity(
         conn,
         'Billing & Credit',

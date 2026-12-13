@@ -5,6 +5,7 @@ import { getCashOpening, getPayroll } from '@/lib/data';
 import { isoDate } from '@/lib/format';
 import { execute, query } from '@/lib/db';
 import { getJobInvoicePartLines, saveJobPartEmployees } from '@/actions/parts-incentive';
+import { getCompletedJobReminder, saveCompletedJobReminder } from '@/actions/completed-job';
 import type { LineItem } from '@/lib/types';
 import { addPartFixture, addStaffFixture, fails, ok, one, resetDb, signInAs, stockOf, tomorrow, type TestUsers } from './helpers';
 
@@ -120,6 +121,42 @@ describe('invoicing a job card', () => {
       job.bikeId,
     ]);
     expect(r).toEqual({ date, note: 'Full Service, Oil Change — next service at 23,000 km', status: 'Pending' });
+  });
+
+  it('a Completed job can still change or remove its next service reminder and km (one reminder, linked to the invoice)', async () => {
+    const job = await openJob();
+    ok(await addLaborToJob(job.id, staffId, 1500));
+    ok(
+      await createInvoice({
+        jobCardId: job.id,
+        customerId: job.customerId,
+        bikeId: job.bikeId,
+        discount: 0,
+        payments: [{ method: 'Cash', amount: 1500 }],
+        reminderDate: isoDate(90),
+        reminderServices: 'Full Service',
+        nextServiceKm: 23000,
+      }),
+    );
+    expect(await getCompletedJobReminder(job.id)).toEqual({ date: isoDate(90), services: ['Full Service'], nextServiceKm: 23000 });
+
+    ok(await saveCompletedJobReminder(job.id, { reminderDate: isoDate(60), services: 'Oil Change, Brake Service', nextServiceKm: 22000 }));
+    const rows = await query<{ date: string; note: string; invoiceId: number }>(
+      'SELECT reminder_date AS date, note, invoice_id AS invoiceId FROM service_reminders WHERE bike_id = ?',
+      [job.bikeId],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ date: isoDate(60), note: 'Oil Change, Brake Service — next service at 22,000 km' });
+    expect((await one<{ km: number }>('SELECT next_service_km AS km FROM invoices')).km).toBe(22000);
+    expect((await one<{ status: string }>('SELECT status FROM job_cards WHERE id = ?', [job.id])).status).toBe('Completed');
+
+    ok(await saveCompletedJobReminder(job.id, { reminderDate: null, services: '', nextServiceKm: 22000 }));
+    expect(await query('SELECT id FROM service_reminders WHERE bike_id = ?', [job.bikeId])).toHaveLength(0);
+    expect(await getCompletedJobReminder(job.id)).toEqual({ date: null, services: [], nextServiceKm: 22000 });
+
+    // Set again where there was none.
+    ok(await saveCompletedJobReminder(job.id, { reminderDate: isoDate(30), services: '', nextServiceKm: null }));
+    expect((await getCompletedJobReminder(job.id)).date).toBe(isoDate(30));
   });
 
   it('cannot invoice the same job twice, or delete an invoiced job', async () => {

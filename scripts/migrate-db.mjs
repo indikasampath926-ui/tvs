@@ -163,6 +163,15 @@ const MIGRATIONS = [
     then: `ALTER TABLE staff ADD UNIQUE INDEX uq_staff_employee_no (employee_no)`,
   },
   {
+    // The invoice that set a service reminder, so it can be edited later on a Completed job.
+    name: 'service_reminders.invoice_id',
+    table: 'service_reminders',
+    column: 'invoice_id',
+    needed: (col) => !col,
+    sql: `ALTER TABLE service_reminders ADD COLUMN invoice_id INT NULL AFTER bike_id`,
+    then: `ALTER TABLE service_reminders ADD INDEX idx_reminder_invoice (invoice_id)`,
+  },
+  {
     // Unregistered No. for bikes without a number plate yet (kept after the plate arrives, still searchable).
     name: 'bikes.temp_number',
     table: 'bikes',

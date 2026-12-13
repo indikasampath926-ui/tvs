@@ -306,8 +306,8 @@ export function UserManual() {
           />
           <Note>
             A Completed job that has an invoice is locked. To add or change items later, change its status back to In Progress (see “Changing an invoice after
-            it is issued” under Billing). The one thing you can still change on a locked job is the <B>Employee No.</B> on each part: press the pencil, type the
-            numbers and press <B>Save Employee Nos.</B>
+            it is issued” under Billing). On a locked job you can still change the <B>next service reminder</B> (services, date, next service km) and the{' '}
+            <B>Employee No.</B> on each part: press the pencil, make the changes and press <B>Save Changes</B>. Untick the reminder to remove it.
           </Note>
           <H3>Editing and deleting a job card</H3>
           <Bullets

@@ -274,6 +274,7 @@ INSERT INTO service_categories (name) VALUES
 CREATE TABLE service_reminders (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   bike_id       INT NOT NULL,
+  invoice_id    INT NULL,                           -- the invoice that set it (editable on a Completed job)
   reminder_date DATE NOT NULL,
   note          VARCHAR(255) NULL,
   details       TEXT NULL,                          -- follow-up details, added / edited on the Service Reminders page
@@ -281,6 +282,7 @@ CREATE TABLE service_reminders (
   done_at       DATETIME NULL,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_reminder_due (status, reminder_date),
+  INDEX idx_reminder_invoice (invoice_id),
   CONSTRAINT fk_reminders_bike FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
