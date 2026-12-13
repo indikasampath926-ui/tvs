@@ -74,3 +74,20 @@ describe('cleanCustomer', () => {
     });
   });
 });
+
+describe('unregistered bikes', () => {
+  it('keeps any number after UNREG, tidied, and accepts it as a plate', () => {
+    expect(formatPlate('unreg md2a11cz5lca12345')).toBe('UNREG MD2A11CZ5LCA12345');
+    expect(formatPlate('UNREG:  temp 12/45 ')).toBe('UNREG TEMP 12/45');
+    expect(isValidPlate('UNREG MD2A11CZ5LCA12345')).toBe(true);
+    expect(isValidPlate('UNREG TEMP 12/45')).toBe(true);
+  });
+  it('refuses an empty or too-long unregistered number', () => {
+    expect(isValidPlate(formatPlate('UNREG '))).toBe(false);
+    expect(isValidPlate('UNREG ' + 'A'.repeat(20))).toBe(false);
+  });
+  it('still checks registered plates as before', () => {
+    expect(formatPlate('wpbaa4821')).toBe('WP BAA-4821');
+    expect(isValidPlate('HELLO')).toBe(false);
+  });
+});

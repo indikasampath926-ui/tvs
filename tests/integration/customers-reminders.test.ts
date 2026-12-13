@@ -32,6 +32,13 @@ describe('bike registration', () => {
     expect(r).toEqual({ note: 'Full Service, Oil Change', status: 'Pending' });
   });
 
+  it('registers an unregistered bike by its number, and refuses the same number twice', async () => {
+    ok(await register('UNREG md2a11cz5lca12345'));
+    expect(await bikeId('UNREG MD2A11CZ5LCA12345')).toBeGreaterThan(0);
+    fails(await register('unreg MD2A11CZ5LCA12345'), /already exists/);
+    fails(await register('UNREG '), /not valid|required/);
+  });
+
   it('refuses a duplicate plate', async () => {
     ok(await register());
     fails(await register('WP BAA 4821'), /already exists/);
@@ -43,7 +50,10 @@ describe('bike registration', () => {
     ok(await addBike(cid, { plateNumber: 'cab1234', makeModel: 'Honda Dio', mileage: 800 }));
     const second = await bikeId('CAB-1234');
     ok(await updateBike(second, { plateNumber: 'cab1235', makeModel: 'Honda Dio', mileage: 900, year: '2022' }));
-    const b = await one<{ plate: string; km: number; year: string }>('SELECT plate_number AS plate, current_mileage AS km, model_year AS year FROM bikes WHERE id = ?', [second]);
+    const b = await one<{ plate: string; km: number; year: string }>(
+      'SELECT plate_number AS plate, current_mileage AS km, model_year AS year FROM bikes WHERE id = ?',
+      [second],
+    );
     expect(b).toEqual({ plate: 'CAB-1235', km: 900, year: '2022' });
     fails(await updateBike(second, { plateNumber: 'WP BAA-4821', makeModel: 'Honda Dio', mileage: 900 }), /already registered/);
   });
