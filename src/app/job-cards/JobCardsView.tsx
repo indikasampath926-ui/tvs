@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Pencil, Plus, Printer, Receipt, Search, Trash2 } from 'lucide-react';
 import { addLaborToJob, addPartToJob, assignMechanic, deleteJobCard, removeJobItem, updateJobCard, updateJobStatus } from '@/actions/jobs';
+import { getJobInvoicePartLines, saveJobPartEmployees } from '@/actions/parts-incentive';
 import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
 import { InvoiceModal } from '@/components/InvoiceModal';
 import { InvoicePrintModal } from '@/components/InvoicePrint';
@@ -49,6 +50,8 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
   const [invoiceFor, setInvoiceFor] = useState<JobCard | null>(null);
   const [printJobId, setPrintJobId] = useState<number | null>(null);
   const [editId, setEditId] = useState<number | null>(null);
+  // Invoiced + Completed job: only the Employee No. on its part lines can be changed.
+  const [empJobId, setEmpJobId] = useState<number | null>(null);
   const { pending, run } = useAction();
   const can = useCan();
   // Found by job id, so the preview opens as soon as a freshly issued invoice arrives.
@@ -79,6 +82,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
   const detailsJob = jobs.find((j) => j.id === detailsId) ?? null;
   const itemsJob = jobs.find((j) => j.id === itemsId) ?? null;
   const editJob = jobs.find((j) => j.id === editId) ?? null;
+  const empJob = jobs.find((j) => j.id === empJobId) ?? null;
 
   return (
     <>
@@ -189,9 +193,8 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                       {can('jobs', 'edit') && (
                         <button
                           type="button"
-                          title={locked ? 'Invoiced & Completed — change the status to edit' : 'Edit job card'}
-                          disabled={locked}
-                          onClick={() => setEditId(job.id)}
+                          title={locked ? 'Invoiced & Completed — edit the Employee No. on its parts' : 'Edit job card'}
+                          onClick={() => (locked ? setEmpJobId(job.id) : setEditId(job.id))}
                           className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-blue-600 disabled:opacity-30 disabled:hover:bg-transparent"
                         >
                           <Pencil className="h-4 w-4" />
@@ -241,6 +244,9 @@ Its spare parts and labor lines are deleted too. This cannot be undone.`) && run
       </Modal>
       <Modal open={!!editJob} onClose={() => setEditId(null)} title={`Edit Job Card ${editJob?.jobNumber ?? ''}`} size="max-w-lg">
         {editJob && <EditJobForm job={editJob} serviceCategories={serviceCategories} onClose={() => setEditId(null)} />}
+      </Modal>
+      <Modal open={!!empJob} onClose={() => setEmpJobId(null)} title={`Employee No. on parts — ${empJob?.invoiceNumber ?? ''} (${empJob?.jobNumber ?? ''})`}>
+        {empJob && <JobEmpNosForm key={empJob.id} job={empJob} onClose={() => setEmpJobId(null)} />}
       </Modal>
       <Modal open={!!itemsJob} onClose={() => setItemsId(null)} title={`Add Spare Part or Labor to ${itemsJob?.jobNumber ?? ''}`}>
         {itemsJob && <AddItemsForm job={itemsJob} parts={parts} onDone={() => setItemsId(null)} />}
@@ -568,6 +574,79 @@ function EditJobForm({ job, serviceCategories, onClose }: { job: JobCard; servic
         />
       </div>
       <ModalFooter onCancel={onClose} submitLabel="Save Changes" pending={pending} />
+    </form>
+  );
+}
+
+/** Invoiced + Completed job: everything is locked except the Employee No. on each spare-part line. */
+function JobEmpNosForm({ job, onClose }: { job: JobCard; onClose: () => void }) {
+  const { pending, run } = useAction();
+  const staff = useLaborStaff();
+  const [lines, setLines] = useState<{ lineId: number; name: string; qty: number; employeeNo: string | null; staffName: string | null }[] | null>(null);
+  const [nos, setNos] = useState<Record<number, string>>({});
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    getJobInvoicePartLines(job.id)
+      .then((l) => {
+        if (!alive) return;
+        setLines(l);
+        setNos(Object.fromEntries(l.map((x) => [x.lineId, x.employeeNo ?? ''])));
+      })
+      .catch(() => alive && setError('Could not load the invoice lines.'));
+    return () => {
+      alive = false;
+    };
+  }, [job.id]);
+
+  const changes = (lines ?? [])
+    .filter((l) => (nos[l.lineId] ?? '').trim() !== (l.employeeNo ?? ''))
+    .map((l) => ({ lineId: l.lineId, employeeNo: nos[l.lineId] ?? '' }));
+  const unknown = changes.some((c) => c.employeeNo.trim() && !staff.some((s) => s.employeeNo?.toUpperCase() === c.employeeNo.trim()));
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => saveJobPartEmployees(job.id, changes), onClose);
+      }}
+      className="space-y-3 p-6"
+    >
+      <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        This job is invoiced and Completed, so its parts, prices and labour are locked. Only the <strong>Employee No.</strong> on each part can be changed (it
+        decides whose parts incentive the part counts for).
+      </p>
+      {error && <p className="text-xs text-rose-600">{error}</p>}
+      {!lines && !error && <p className="text-xs text-slate-400">Loading…</p>}
+      {lines && lines.length === 0 && <p className="text-xs text-slate-500">This invoice has no spare parts.</p>}
+      {lines && lines.length > 0 && (
+        <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+          {lines.map((l) => {
+            const typed = (nos[l.lineId] ?? '').trim();
+            const match = typed ? staff.find((s) => s.employeeNo?.toUpperCase() === typed) : null;
+            return (
+              <div key={l.lineId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                <span className="min-w-0 flex-1 text-slate-800">
+                  {l.name} <span className="text-slate-400">× {l.qty}</span>
+                </span>
+                <span className="w-56">
+                  <input
+                    value={nos[l.lineId] ?? ''}
+                    onChange={(e) => setNos((n) => ({ ...n, [l.lineId]: e.target.value.toUpperCase() }))}
+                    maxLength={20}
+                    placeholder="Emp. No."
+                    className={`${inputCls} py-1.5 font-mono text-xs uppercase ${typed && !match && staff.length ? 'border-rose-300 bg-rose-50' : ''}`}
+                  />
+                  <span className={`mt-0.5 block truncate text-[10px] ${typed && !match && staff.length ? 'text-rose-600' : 'text-slate-500'}`}>
+                    {typed ? (match?.name ?? (staff.length ? 'No such employee' : '')) : 'No employee'}
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <ModalFooter onCancel={onClose} submitLabel="Save Employee Nos." pending={pending} disabled={!changes.length || unknown} />
     </form>
   );
 }

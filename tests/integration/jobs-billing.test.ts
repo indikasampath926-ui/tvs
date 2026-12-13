@@ -3,7 +3,8 @@ import { addLaborToJob, addPartToJob, createJobCard, deleteJobCard, removeJobIte
 import { createInvoice, recordCreditPayment, updateJobInvoice } from '@/actions/billing';
 import { getCashOpening, getPayroll } from '@/lib/data';
 import { isoDate } from '@/lib/format';
-import { query } from '@/lib/db';
+import { execute, query } from '@/lib/db';
+import { getJobInvoicePartLines, saveJobPartEmployees } from '@/actions/parts-incentive';
 import type { LineItem } from '@/lib/types';
 import { addPartFixture, addStaffFixture, fails, ok, one, resetDb, signInAs, stockOf, tomorrow, type TestUsers } from './helpers';
 
@@ -184,6 +185,32 @@ describe('invoicing a job card', () => {
     expect(part.staffId).toBe(staffId);
     const pay = (await getPayroll(isoDate().slice(0, 7))).find((r) => r.staffId === staffId);
     expect(pay?.laborEarnings).toBe(1500); // only the labour line, not the 5,000 part line
+  });
+
+  it('a Completed invoiced job can still change the Employee No. on its parts (job card line follows), nothing else', async () => {
+    const job = await billedJob();
+    await execute("UPDATE staff SET employee_no = 'EMP-007' WHERE id = ?", [staffId]);
+    const [line] = await getJobInvoicePartLines(job.id);
+    expect(line).toMatchObject({ name: 'Engine Oil 1L', qty: 2, employeeNo: null });
+    fails(await saveJobPartEmployees(job.id, [{ lineId: line.lineId, employeeNo: 'EMP-404' }]), /No current employee/);
+    ok(await saveJobPartEmployees(job.id, [{ lineId: line.lineId, employeeNo: 'emp-007' }]));
+    expect((await getJobInvoicePartLines(job.id))[0].employeeNo).toBe('EMP-007');
+    const jobPart = await one<{ staffId: number }>("SELECT staff_id AS staffId FROM job_card_items WHERE job_card_id = ? AND item_type = 'part'", [job.id]);
+    expect(jobPart.staffId).toBe(staffId);
+    expect(await invoice()).toMatchObject({ subtotal: 6500, total: 6000, paid: 3000 }); // bill unchanged
+    // A line from another invoice can't be changed through this job.
+    const inv2 = (
+      await execute(
+        "INSERT INTO invoices (invoice_number, invoice_date, due_date, subtotal, total_amount, payment_method) VALUES ('INV-X-1', CURDATE(), CURDATE(), 1, 1, 'Cash')",
+      )
+    ).insertId;
+    const otherLine = (
+      await execute("INSERT INTO invoice_items (invoice_id, item_type, part_id, description, quantity, unit_price) VALUES (?, 'part', ?, 'Oil', 1, 1)", [
+        inv2,
+        partId,
+      ])
+    ).insertId;
+    fails(await saveJobPartEmployees(job.id, [{ lineId: otherLine, employeeNo: 'EMP-007' }]), /no longer exists/);
   });
 
   it('Update Invoice is refused while the job is still Completed', async () => {
