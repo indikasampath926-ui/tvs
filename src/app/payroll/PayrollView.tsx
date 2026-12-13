@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, Printer, Trash2, UserPlus } from 'lucide-react';
-import { addSalaryAdvance, addStaff, deleteSalaryAdvance, markSalaryPaid, savePayroll, setStaffLaborPct } from '@/actions/payroll';
+import { addSalaryAdvance, addStaff, deleteSalaryAdvance, markSalaryPaid, savePayroll, setStaffEmployeeNo, setStaffLaborPct } from '@/actions/payroll';
 import { TotalRow } from '@/components/DocItemsTable';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { GARAGE } from '@/lib/config';
@@ -49,6 +49,7 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className={theadRowCls}>
+                <th className="px-4 py-3 whitespace-nowrap">Emp. No.</th>
                 <th className="px-4 py-3">Staff Member</th>
                 <th className="px-4 py-3">Base Salary</th>
                 <th className="px-4 py-3">OT Pay</th>
@@ -61,18 +62,26 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {rows.length === 0 && <EmptyRow colSpan={9}>No staff members yet.</EmptyRow>}
+              {rows.length === 0 && <EmptyRow colSpan={10}>No staff members yet.</EmptyRow>}
               {rows.map((s) => {
                 const { otPay, net } = calcNetSalary(s);
                 return (
                   <tr key={s.staffId} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3.5 font-mono text-xs font-semibold whitespace-nowrap text-slate-700">
+                      {s.employeeNo || <span className="text-slate-300">—</span>}
+                    </td>
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900">{s.name}</div>
                       <div className="text-xs text-slate-500">
                         {s.role} • {s.workingDays} days
-                        {s.laborPct !== null && <span className="ml-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Labour {s.laborPct}%</span>}
+                        {s.laborPct !== null && (
+                          <span className="ml-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Labour {s.laborPct}%</span>
+                        )}
                         {(s.partsSales > 0 || /cashier/i.test(s.role)) && (
-                          <span title={`Parts sales rung up as cashier in ${monthLabel(month)}`} className="ml-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                          <span
+                            title={`Parts sales rung up as cashier in ${monthLabel(month)}`}
+                            className="ml-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700"
+                          >
                             Sold {s.partsSold} part{s.partsSold === 1 ? '' : 's'} · {s.partsSales} sale{s.partsSales === 1 ? '' : 's'}
                           </span>
                         )}
@@ -166,13 +175,17 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
           <button
             type="button"
             disabled={pending}
-            onClick={() => confirm(`Mark ${row.name}'s ${monthLabel(month)} salary of ${formatLKR(net)} as paid? It will be locked.`) && run(() => markSalaryPaid(row.staffId, month))}
+            onClick={() =>
+              confirm(`Mark ${row.name}'s ${monthLabel(month)} salary of ${formatLKR(net)} as paid? It will be locked.`) &&
+              run(() => markSalaryPaid(row.staffId, month))
+            }
             className={btn('success', 'sm')}
           >
             Mark Salary as Paid
           </button>
         </div>
       )}
+      <EmployeeNoPanel key={`emp-${row.staffId}`} row={row} />
       <LaborPctPanel key={`pct-${row.staffId}`} row={row} />
       <AdvancesPanel row={row} month={month} advances={advances} />
 
@@ -218,6 +231,30 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
   );
 }
 
+/** Staff-level setting: the employee number (optional, unique). */
+function EmployeeNoPanel({ row }: { row: PayrollRow }) {
+  const { pending, run } = useAction();
+  const saved = row.employeeNo ?? '';
+  const [no, setNo] = useState(saved);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => setStaffEmployeeNo(row.staffId, no));
+      }}
+      className="no-print flex flex-wrap items-end gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-4"
+    >
+      <div className="min-w-40 flex-1">
+        <label className={labelCls}>Employee No.</label>
+        <input value={no} onChange={(e) => setNo(e.target.value.toUpperCase())} maxLength={20} placeholder="e.g. EMP-001" className={inputCls} />
+      </div>
+      <button type="submit" disabled={pending || no.trim() === saved} className={btn('primary', 'sm')}>
+        Save No.
+      </button>
+    </form>
+  );
+}
+
 /** Staff-level setting (not per month): fixed share of a job's labour charge. Locked % on invoices when set. */
 function LaborPctPanel({ row }: { row: PayrollRow }) {
   const { pending, run } = useAction();
@@ -234,7 +271,16 @@ function LaborPctPanel({ row }: { row: PayrollRow }) {
       <div className="min-w-40 flex-1">
         <label className={labelCls}>Fixed Labour %</label>
         <div className="relative">
-          <input type="number" min={0} max={100} step="0.01" value={pct} onChange={(e) => setPct(e.target.value)} placeholder="Not fixed" className={`${inputCls} pr-7`} />
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step="0.01"
+            value={pct}
+            onChange={(e) => setPct(e.target.value)}
+            placeholder="Not fixed"
+            className={`${inputCls} pr-7`}
+          />
           <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-slate-400">%</span>
         </div>
         <p className="mt-1 text-[11px] text-slate-500">
@@ -336,11 +382,27 @@ function AddStaffForm({ onClose }: { onClose: () => void }) {
         e.preventDefault();
         const f = formToObject(e.currentTarget);
         const role = isOther ? f.customRole : designation;
-        run(() => addStaff({ name: f.name, role, phone: f.phone, baseSalary: f.baseSalary, overtimeRate: f.overtimeRate, laborPct: f.laborPct }), onClose);
+        run(
+          () =>
+            addStaff({
+              employeeNo: f.employeeNo,
+              name: f.name,
+              role,
+              phone: f.phone,
+              baseSalary: f.baseSalary,
+              overtimeRate: f.overtimeRate,
+              laborPct: f.laborPct,
+            }),
+          onClose,
+        );
       }}
       className="space-y-4 p-6"
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label className={labelCls}>Employee No.</label>
+          <input name="employeeNo" maxLength={20} placeholder="e.g. EMP-001" className={`${inputCls} uppercase`} />
+        </div>
         <div>
           <label className={labelCls}>Full Name *</label>
           <input required name="name" placeholder="e.g. Nimal Shantha" className={inputCls} />
@@ -359,9 +421,7 @@ function AddStaffForm({ onClose }: { onClose: () => void }) {
             ))}
             <option value={OTHER}>Other (type below)…</option>
           </select>
-          {isOther && (
-            <input required autoFocus name="customRole" maxLength={60} placeholder="Enter designation" className={`${inputCls} mt-2`} />
-          )}
+          {isOther && <input required autoFocus name="customRole" maxLength={60} placeholder="Enter designation" className={`${inputCls} mt-2`} />}
         </div>
         <div>
           <label className={labelCls}>Phone</label>

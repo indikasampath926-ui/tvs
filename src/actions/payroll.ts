@@ -7,6 +7,7 @@ import { formatLKR, monthLabel } from '@/lib/format';
 import { ADVANCES_SQL, LABOR_EARNINGS_SQL, calcNetSalary } from '@/lib/payroll';
 
 export interface StaffInput {
+  employeeNo?: string;
   name: string;
   role: string;
   phone?: string;
@@ -29,7 +30,9 @@ export async function addStaff(input: StaffInput) {
     await requirePermission('payroll', 'add');
     const name = text(input.name, 'Full name', { required: true, max: 120 });
     const role = text(input.role, 'Role', { required: true, max: 60 });
-    await execute('INSERT INTO staff (full_name, role, phone, base_salary, overtime_rate, labor_share_pct) VALUES (?, ?, ?, ?, ?, ?)', [
+    const employeeNo = await cleanEmployeeNo(input.employeeNo);
+    await execute('INSERT INTO staff (employee_no, full_name, role, phone, base_salary, overtime_rate, labor_share_pct) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+      employeeNo,
       name,
       role,
       text(input.phone, 'Phone', { max: 20 }) || null,
@@ -39,6 +42,27 @@ export async function addStaff(input: StaffInput) {
     ]);
     await logActivity(undefined, 'Payroll', `Added new staff member ${name} (${role})`);
     return `Added ${name} to staff payroll`;
+  });
+}
+
+/** Employee number: trimmed, upper-case, unique among staff; empty = null. */
+async function cleanEmployeeNo(v: unknown, exceptId?: number): Promise<string | null> {
+  const no = text(v, 'Employee No.', { max: 20 }).toUpperCase();
+  if (!no) return null;
+  const [dup] = await query<{ name: string }>('SELECT full_name AS name FROM staff WHERE employee_no = ? AND id <> ?', [no, exceptId ?? 0]);
+  if (dup) throw new UserError(`Employee No. ${no} is already used by ${dup.name}.`);
+  return no;
+}
+
+/** Set (or clear) a staff member's employee number. */
+export async function setStaffEmployeeNo(staffId: number, employeeNo: string) {
+  return runAction(async () => {
+    await requirePermission('payroll', 'edit');
+    const s = await getStaffMember(staffId);
+    const no = await cleanEmployeeNo(employeeNo, s.id);
+    await execute('UPDATE staff SET employee_no = ? WHERE id = ?', [no, s.id]);
+    await logActivity(undefined, 'Payroll', no ? 'Set Employee No. for ' + s.name + ' to ' + no : 'Cleared Employee No. for ' + s.name);
+    return no ? s.name + "'s Employee No. is now " + no : 'Employee No. cleared for ' + s.name;
   });
 }
 
@@ -55,15 +79,17 @@ export async function setStaffLaborPct(staffId: number, pct: number | string | n
     const s = await getStaffMember(staffId);
     const value = cleanPct(pct);
     await execute('UPDATE staff SET labor_share_pct = ? WHERE id = ?', [value, s.id]);
-    await logActivity(undefined, 'Payroll', value === null ? 'Cleared fixed labour % for ' + s.name : 'Set fixed labour % for ' + s.name + ' to ' + value + '%');
+    await logActivity(
+      undefined,
+      'Payroll',
+      value === null ? 'Cleared fixed labour % for ' + s.name : 'Set fixed labour % for ' + s.name + ' to ' + value + '%',
+    );
     return value === null ? 'Fixed labour % cleared for ' + s.name : s.name + ' now gets ' + value + '% of the labour charge';
   });
 }
 
 async function getStaffMember(staffId: number) {
-  const [s] = await query<{ id: number; name: string }>('SELECT id, full_name AS name FROM staff WHERE id = ?', [
-    id(staffId, 'Staff member'),
-  ]);
+  const [s] = await query<{ id: number; name: string }>('SELECT id, full_name AS name FROM staff WHERE id = ?', [id(staffId, 'Staff member')]);
   if (!s) throw new UserError('Staff member not found.');
   return s;
 }
@@ -73,10 +99,7 @@ export async function savePayroll(staffId: number, month: string, input: Payroll
     await requirePermission('payroll', 'edit');
     const s = await getStaffMember(staffId);
     const m = monthStr(month);
-    const [existing] = await query<{ isPaid: number }>(
-      'SELECT is_paid AS isPaid FROM payroll_records WHERE staff_id = ? AND payroll_month = ?',
-      [s.id, m],
-    );
+    const [existing] = await query<{ isPaid: number }>('SELECT is_paid AS isPaid FROM payroll_records WHERE staff_id = ? AND payroll_month = ?', [s.id, m]);
     if (existing?.isPaid) throw new UserError(`${s.name}'s salary for ${monthLabel(m)} is already paid and locked.`);
 
     await execute(
@@ -148,10 +171,10 @@ export async function markSalaryPaid(staffId: number, month: string) {
 
 /** The month's payroll is paid → its advances are locked. */
 async function assertMonthOpen(staffId: number, date: string, name: string) {
-  const [p] = await query<{ isPaid: number }>(
-    'SELECT is_paid AS isPaid FROM payroll_records WHERE staff_id = ? AND payroll_month = ?',
-    [staffId, date.slice(0, 7)],
-  );
+  const [p] = await query<{ isPaid: number }>('SELECT is_paid AS isPaid FROM payroll_records WHERE staff_id = ? AND payroll_month = ?', [
+    staffId,
+    date.slice(0, 7),
+  ]);
   if (p?.isPaid) throw new UserError(`${name}'s salary for ${monthLabel(date.slice(0, 7))} is already paid — advances for that month are locked.`);
 }
 

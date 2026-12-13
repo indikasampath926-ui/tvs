@@ -605,7 +605,9 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                Add staff with <B>Add New Workshop Staff / Mechanic</B>: name, phone, base salary and overtime hourly rate.
+                Add staff with <B>Add New Workshop Staff / Mechanic</B>: Employee No. (optional, each number used once), name, phone, base salary and overtime
+                hourly rate. The Employee No. shows in the first column of the payroll table; to set or change it later, open <B>Adjust / Payslip</B> and press{' '}
+                <B>Save No.</B>
               </>,
               <>
                 Open the <B>Payroll</B> tab and pick the month.

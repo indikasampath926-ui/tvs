@@ -154,6 +154,15 @@ const MIGRATIONS = [
     sql: `ALTER TABLE staff ADD COLUMN labor_share_pct DECIMAL(5,2) NULL AFTER overtime_rate`,
   },
   {
+    // Employee number for staff (optional, unique).
+    name: 'staff.employee_no',
+    table: 'staff',
+    column: 'employee_no',
+    needed: (col) => !col,
+    sql: `ALTER TABLE staff ADD COLUMN employee_no VARCHAR(20) NULL AFTER id`,
+    then: `ALTER TABLE staff ADD UNIQUE INDEX uq_staff_employee_no (employee_no)`,
+  },
+  {
     // Unregistered No. for bikes without a number plate yet (kept after the plate arrives, still searchable).
     name: 'bikes.temp_number',
     table: 'bikes',

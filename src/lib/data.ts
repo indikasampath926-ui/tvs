@@ -154,7 +154,7 @@ export async function getServiceCategories(): Promise<ServiceCategory[]> {
 
 export async function getStaff(): Promise<Staff[]> {
   return query<Staff>(`
-    SELECT id, full_name AS name, role, phone, base_salary AS baseSalary, overtime_rate AS overtimeRate, labor_share_pct AS laborPct
+    SELECT id, employee_no AS employeeNo, full_name AS name, role, phone, base_salary AS baseSalary, overtime_rate AS overtimeRate, labor_share_pct AS laborPct
     FROM staff WHERE is_active = 1 ORDER BY id`);
 }
 
@@ -307,7 +307,7 @@ export async function getAttendanceMonth(month: string): Promise<AttendanceSumma
 
 export async function getPayroll(month: string): Promise<PayrollRow[]> {
   const rows = await query<Omit<PayrollRow, 'isPaid'> & { isPaid: number }>(
-    `SELECT s.id AS staffId, s.full_name AS name, s.role, s.phone,
+    `SELECT s.id AS staffId, s.employee_no AS employeeNo, s.full_name AS name, s.role, s.phone,
             s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate, s.labor_share_pct AS laborPct,
             -- Typed on the payslip, else days worked from Staff Attendance (Present + ½ Half Day), else 26.
             COALESCE(p.working_days, (

@@ -55,6 +55,7 @@ CREATE TABLE bikes (
 
 CREATE TABLE staff (
   id            INT AUTO_INCREMENT PRIMARY KEY,
+  employee_no   VARCHAR(20)  NULL UNIQUE,            -- Employee number (optional)
   full_name     VARCHAR(120) NOT NULL,
   role          VARCHAR(60)  NOT NULL,
   phone         VARCHAR(20),

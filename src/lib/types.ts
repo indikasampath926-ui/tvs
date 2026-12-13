@@ -129,6 +129,8 @@ export interface ServiceCategory {
 
 export interface Staff {
   id: number;
+  /** Employee number (optional). */
+  employeeNo: string | null;
   name: string;
   role: string;
   phone: string | null;
@@ -269,6 +271,8 @@ export interface SalaryAdvance {
 
 export interface PayrollRow {
   staffId: number;
+  /** Employee number (optional). */
+  employeeNo: string | null;
   name: string;
   role: string;
   /** Fixed share (%) of a job's labour charge; null = typed on each invoice. */
