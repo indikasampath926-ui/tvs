@@ -3,7 +3,7 @@
 import { Printer } from 'lucide-react';
 import { DocItemsTable, TotalRow } from './DocItemsTable';
 import { Modal, btn } from './ui';
-import { WhatsAppShareButton } from './WhatsAppShare';
+import { WhatsAppShareButton, paidByMethod } from './WhatsAppShare';
 import { GARAGE } from '@/lib/config';
 import { formatLKR } from '@/lib/format';
 import { printDocument } from '@/lib/print';
@@ -85,6 +85,15 @@ export function InvoiceDocument({ inv }: { inv: Invoice }) {
           <TotalRow label="Subtotal:" value={formatLKR(inv.subtotal)} />
           <TotalRow label="Discount:" value={`- ${formatLKR(inv.discount)}`} />
           <TotalRow label="Net Total:" value={formatLKR(inv.totalAmount)} className="border-t border-slate-200 pt-1.5 text-sm font-bold text-slate-900" />
+          {/* How it was paid: one line per method (Cash, Card, Bank Transfer), then any balance left on credit. */}
+          <div className="space-y-1 border-t border-dashed border-slate-200 pt-1.5">
+            <p className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">Payment</p>
+            {paidByMethod(inv).map(([method, amount]) => (
+              <TotalRow key={method} label={`${method}:`} value={formatLKR(amount)} className="text-slate-700" />
+            ))}
+            {invoiceBalance(inv) > 0 && <TotalRow label="Balance (Credit):" value={formatLKR(invoiceBalance(inv))} className="font-semibold text-amber-700" />}
+            {inv.payments.length === 0 && invoiceBalance(inv) === 0 && <TotalRow label={`${inv.paymentMethod}:`} value={formatLKR(inv.totalAmount)} />}
+          </div>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-8 pt-8 text-center text-[11px] text-slate-500">

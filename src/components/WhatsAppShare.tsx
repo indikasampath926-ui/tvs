@@ -14,6 +14,13 @@ export function waNumber(phone: string | null | undefined): string {
   return d.length >= 11 ? d : '';
 }
 
+/** Amount paid per method, in the order first used: [["Cash", 3000], ["Card", 1500]]. */
+export function paidByMethod(i: Invoice): [string, number][] {
+  const m = new Map<string, number>();
+  for (const p of i.payments) m.set(p.method, (m.get(p.method) ?? 0) + Number(p.amount));
+  return [...m];
+}
+
 /** The invoice as a WhatsApp message (same lines as the printed bill: parts, then one "Labour Charges" line). */
 export function invoiceMessage(inv: Invoice): string {
   const lines = forCustomer(inv.items).map((i) => `• ${i.name}${i.qty > 1 ? ` × ${i.qty}` : ''} — ${formatLKR(lineTotal(i))}`);
@@ -27,6 +34,8 @@ export function invoiceMessage(inv: Invoice): string {
     `Subtotal: ${formatLKR(inv.subtotal)}`,
     ...(inv.discount ? [`Discount: - ${formatLKR(inv.discount)}`] : []),
     `*Net Total: ${formatLKR(inv.totalAmount)}*`,
+    ...paidByMethod(inv).map(([m, amt]) => `Paid by ${m}: ${formatLKR(amt)}`),
+    ...(inv.totalAmount - inv.paidAmount > 0.005 ? [`Balance (Credit): ${formatLKR(inv.totalAmount - inv.paidAmount)}`] : []),
     ...(inv.nextServiceKm ? ['', `🔧 Next service at *${inv.nextServiceKm.toLocaleString()} km*`] : []),
     '',
     `Thank you for servicing with ${GARAGE.shortName}! 🙏`,
