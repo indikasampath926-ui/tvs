@@ -156,8 +156,11 @@ export async function createPartsSale(input: PartsSaleInput) {
         if (!c) throw new UserError('Customer not found.');
         who = c.name;
       }
-      const items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
-      if (items.some((i) => i.type !== 'part')) throw new UserError('A parts sale can only contain spare parts.');
+      const sold = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
+      if (sold.some((i) => i.type !== 'part')) throw new UserError('A parts sale can only contain spare parts.');
+      // Parts incentive: every part on a counter sale counts for the cashier (staff member matched by name, as in payroll).
+      const cashierStaff = cashierName ? await staffForCashier(conn, cashierName) : null;
+      const items = cashierStaff ? sold.map((i) => ({ ...i, staffId: cashierStaff })) : sold;
 
       const { invoiceNumber, total, status, payments, balance } = await issueBill(conn, {
         jobCardId: null,
@@ -392,4 +395,15 @@ export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
       return `Invoice ${inv.num} updated`;
     });
   });
+}
+
+/** Staff member for a cashier's name: exact name first, else "Preethi" matching cashier "Preethi Abeyrathne" (same rule as payroll). */
+async function staffForCashier(conn: Parameters<typeof query>[2], cashierName: string): Promise<number | null> {
+  const [s] = await query<{ id: number }>(
+    `SELECT id FROM staff WHERE is_active = 1 AND (full_name = ? OR ? LIKE CONCAT(full_name, ' %'))
+     ORDER BY full_name = ? DESC, CHAR_LENGTH(full_name) DESC LIMIT 1`,
+    [cashierName, cashierName, cashierName],
+    conn,
+  );
+  return s?.id ?? null;
 }

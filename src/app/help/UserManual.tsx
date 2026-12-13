@@ -641,7 +641,8 @@ export function UserManual() {
           <P>
             Open <B>Staff &amp; Payroll → Parts Incentive</B> and pick the month. Each employee&apos;s row counts the spare parts on invoices where their
             Employee No. was typed in the <B>Emp. No.</B> column: <B>Parts Qty</B>, <B>Parts Revenue</B> (after line discounts) and <B>Net Income</B> (revenue −
-            the parts&apos; cost price).
+            the parts&apos; cost price). On <B>Parts Sales</B> (counter sales) every part automatically counts for the selected <B>Cashier</B> — the staff
+            member with the same name in Staff &amp; Payroll.
           </P>
           <Bullets
             items={[
