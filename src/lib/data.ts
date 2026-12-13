@@ -2,6 +2,8 @@
 import { query } from './db';
 import { ADVANCES_SQL, LABOR_EARNINGS_SQL } from './payroll';
 import type {
+  PartsIncentiveLine,
+  PartsIncentiveRow,
   ActivityLog,
   Bike,
   Customer,
@@ -227,9 +229,13 @@ export async function getQuotations(): Promise<Quotation[]> {
 
 // ---------------------------------------------------------------- invoices
 
-export async function getInvoices(opts: { customerId?: number; jobOnly?: boolean; partsSales?: boolean } = {}): Promise<Invoice[]> {
+export async function getInvoices(opts: { id?: number; customerId?: number; jobOnly?: boolean; partsSales?: boolean } = {}): Promise<Invoice[]> {
   const where: string[] = [];
   const params: unknown[] = [];
+  if (opts.id) {
+    where.push('inv.id = ?');
+    params.push(opts.id);
+  }
   if (opts.customerId) {
     where.push('inv.customer_id = ?');
     params.push(opts.customerId);
@@ -304,6 +310,60 @@ export async function getAttendanceMonth(month: string): Promise<AttendanceSumma
 }
 
 // ---------------------------------------------------------------- payroll
+
+/** Part lines on invoices in the month that carry a staff member (entered by Employee No.). */
+const PART_LINES_SQL = `FROM invoice_items ii
+  JOIN invoices i ON i.id = ii.invoice_id
+  LEFT JOIN inventory_parts p ON p.id = ii.part_id
+  WHERE ii.item_type = 'part' AND ii.staff_id IS NOT NULL AND DATE_FORMAT(i.invoice_date, '%Y-%m') = ?`;
+
+/** Parts Incentive tab: active staff plus anyone (even resigned) with part sales in the month. */
+export async function getPartsIncentives(month: string): Promise<PartsIncentiveRow[]> {
+  const rows = await query<Omit<PartsIncentiveRow, 'active'> & { active: number }>(
+    `SELECT s.id AS staffId, s.employee_no AS employeeNo, s.full_name AS name, s.role, s.is_active AS active,
+            COALESCE(x.qty, 0) AS partsQty, COALESCE(x.revenue, 0) AS revenue, COALESCE(x.cost, 0) AS cost,
+            pi.mode, COALESCE(pi.value, 0) AS value
+     FROM staff s
+     LEFT JOIN (
+       SELECT ii.staff_id, SUM(ii.quantity) AS qty, SUM(GREATEST(ii.quantity * ii.unit_price - ii.discount, 0)) AS revenue,
+              SUM(ii.quantity * COALESCE(p.cost_price, 0)) AS cost
+       ${PART_LINES_SQL}
+       GROUP BY ii.staff_id
+     ) x ON x.staff_id = s.id
+     LEFT JOIN parts_incentives pi ON pi.staff_id = s.id AND pi.incentive_month = ?
+     WHERE s.is_active = 1 OR x.staff_id IS NOT NULL
+     ORDER BY s.id`,
+    [month, month],
+  );
+  return rows.map((r) => ({
+    ...r,
+    active: Boolean(r.active),
+    partsQty: Number(r.partsQty),
+    revenue: Number(r.revenue),
+    cost: Number(r.cost),
+    value: Number(r.value),
+  }));
+}
+
+export async function getPartsIncentiveLines(month: string): Promise<PartsIncentiveLine[]> {
+  const rows = await query<PartsIncentiveLine>(
+    `SELECT ii.staff_id AS staffId, i.id AS invoiceId, i.invoice_number AS invoiceNumber, i.invoice_date AS date,
+            COALESCE(c.full_name, NULLIF(i.guest_name, ''), 'Walk-in customer') AS customerName,
+            ii.description AS partName, ii.quantity AS qty, ii.unit_price AS unitPrice, ii.discount,
+            GREATEST(ii.quantity * ii.unit_price - ii.discount, 0) AS amount, ii.quantity * COALESCE(p.cost_price, 0) AS cost
+     ${PART_LINES_SQL.replace('WHERE', 'LEFT JOIN customers c ON c.id = i.customer_id\n  WHERE')}
+     ORDER BY i.invoice_date, i.id, ii.id`,
+    [month],
+  );
+  return rows.map((r) => ({
+    ...r,
+    qty: Number(r.qty),
+    unitPrice: Number(r.unitPrice),
+    discount: Number(r.discount),
+    amount: Number(r.amount),
+    cost: Number(r.cost),
+  }));
+}
 
 export async function getPayroll(month: string): Promise<PayrollRow[]> {
   const rows = await query<Omit<PayrollRow, 'isPaid'> & { isPaid: number }>(

@@ -10,6 +10,7 @@ DROP TABLE IF EXISTS suppliers;
 DROP TABLE IF EXISTS salary_advances;
 DROP TABLE IF EXISTS staff_attendance;
 DROP TABLE IF EXISTS employee_numbers;
+DROP TABLE IF EXISTS parts_incentives;
 DROP TABLE IF EXISTS service_reminders;
 DROP TABLE IF EXISTS service_categories;
 DROP TABLE IF EXISTS users;
@@ -73,6 +74,16 @@ CREATE TABLE employee_numbers (
   staff_id    INT NOT NULL,
   assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_employee_numbers_staff (staff_id)
+) ENGINE=InnoDB;
+
+-- Parts incentive per staff member and month: a % of the net income on parts they sold, or a fixed amount.
+CREATE TABLE parts_incentives (
+  staff_id        INT NOT NULL,
+  incentive_month CHAR(7) NOT NULL,
+  mode            ENUM('pct','amount') NOT NULL,
+  value           DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (staff_id, incentive_month)
 ) ENGINE=InnoDB;
 
 CREATE TABLE inventory_parts (

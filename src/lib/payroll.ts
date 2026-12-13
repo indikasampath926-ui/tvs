@@ -22,6 +22,13 @@ export function calcNetSalary(s: SalaryInput) {
  * A labour line belongs to its chosen mechanic, or (older lines with none) to the job card's assigned mechanic.
  * Each line counts its own amount after its line discount (a bill-level discount doesn't reduce it).
  */
+/** Parts incentive: % of the net income (revenue − cost, never below 0) or a fixed amount. */
+export function calcPartsIncentive(r: { revenue: number; cost: number; mode: 'pct' | 'amount' | null; value: number }): number {
+  if (!r.mode) return 0;
+  if (r.mode === 'amount') return r.value;
+  return Math.round(Math.max(0, r.revenue - r.cost) * r.value) / 100;
+}
+
 export const LABOR_EARNINGS_SQL = `(COALESCE((
   SELECT SUM(GREATEST(ii.quantity * ii.unit_price - ii.discount, 0))
   FROM invoice_items ii

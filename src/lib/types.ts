@@ -269,6 +269,40 @@ export interface SalaryAdvance {
   note: string | null;
 }
 
+export type IncentiveMode = 'pct' | 'amount';
+
+/** One staff member's parts sales in a month (part lines on invoices entered with their Employee No.). */
+export interface PartsIncentiveRow {
+  staffId: number;
+  employeeNo: string | null;
+  name: string;
+  role: string;
+  active: boolean;
+  partsQty: number;
+  /** Sum of the part lines after line discounts. */
+  revenue: number;
+  /** Cost of those parts (current cost price). */
+  cost: number;
+  /** Incentive setting for the month; null = not set. */
+  mode: IncentiveMode | null;
+  value: number;
+}
+
+/** A part line sold by a staff member (shown in the Parts Details popup). */
+export interface PartsIncentiveLine {
+  staffId: number;
+  invoiceId: number;
+  invoiceNumber: string;
+  date: string;
+  customerName: string;
+  partName: string;
+  qty: number;
+  unitPrice: number;
+  discount: number;
+  amount: number;
+  cost: number;
+}
+
 export interface PayrollRow {
   staffId: number;
   /** Employee number (optional). */

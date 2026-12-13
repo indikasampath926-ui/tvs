@@ -636,6 +636,25 @@ export function UserManual() {
             <B>Labour Earned</B> is the labour charged to that mechanic on invoices issued in the month. It is added automatically. A paid salary shows{' '}
             <B>Salary Paid</B> with the date.
           </P>
+          <H3>Parts incentive</H3>
+          <P>
+            Open <B>Staff &amp; Payroll → Parts Incentive</B> and pick the month. Each employee&apos;s row counts the spare parts on invoices where their
+            Employee No. was typed in the <B>Emp. No.</B> column: <B>Parts Qty</B>, <B>Parts Revenue</B> (after line discounts) and <B>Net Income</B> (revenue −
+            the parts&apos; cost price).
+          </P>
+          <Bullets
+            items={[
+              <>
+                Tick <B>%</B> and type a percentage to give that % of the Net Income, or tick <B>Rs.</B> and type a fixed amount. It saves when you leave the
+                box (or press Enter); untick to clear. The <B>Incentive</B> column shows the result.
+              </>,
+              <>
+                <B>Parts Details → View</B> lists every part sold: date, invoice, customer, part, qty, price, discount, amount, cost and net income. Click an
+                invoice number to open that invoice.
+              </>,
+              <>The incentive is shown here for the month; it is not added to the payslip automatically.</>,
+            ]}
+          />
           <H3>Reports</H3>
           <P>
             Pick a period at the top: <B>Today</B>, <B>Last 7 days</B>, <B>This month</B> or <B>Last month</B>. Then choose a report:

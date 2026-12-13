@@ -2,14 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BadgeDollarSign, CalendarCheck } from 'lucide-react';
+import { BadgeDollarSign, CalendarCheck, PackageCheck } from 'lucide-react';
 
 const TABS = [
   { href: '/payroll', label: 'Payroll', icon: BadgeDollarSign, exact: true },
   { href: '/payroll/attendance', label: 'Attendance', icon: CalendarCheck, exact: false },
+  { href: '/payroll/parts-incentive', label: 'Parts Incentive', icon: PackageCheck, exact: false },
 ];
 
-/** Staff & Payroll section: Payroll | Attendance. */
+/** Staff & Payroll section: Payroll | Attendance | Parts Incentive. */
 export function PayrollTabs() {
   const pathname = usePathname();
   return (
