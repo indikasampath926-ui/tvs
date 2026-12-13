@@ -331,7 +331,7 @@ export function UserManual() {
               </>,
               'Check the parts and labour lines. You can still adjust them here.',
               <>
-                Enter any <B>Bill Discount (LKR)</B>. The <B>Net Total</B> updates.
+                Enter any <B>Bill Discount</B> in rupees, or tick <B>%</B> to enter it as a percentage of the subtotal. The <B>Net Total</B> updates.
               </>,
               <>
                 Enter how the customer pays. You can split one bill across <B>Cash</B>, <B>Card</B> and <B>Bank Transfer</B>.
@@ -448,8 +448,8 @@ export function UserManual() {
                 the red <B>×</B> to remove a line. A part cannot be sold beyond its stock.
               </>,
               <>
-                Enter any <B>Bill Discount (LKR)</B> and the payment, and check the cashier at the top of the cart. Payment and <B>Complete Sale</B> are on the
-                right, under the products.
+                Enter any <B>Bill Discount</B> (tick <B>%</B> for a percentage) and the payment, and check the cashier at the top of the cart. Payment and{' '}
+                <B>Complete Sale</B> are on the right, under the products.
               </>,
               <>
                 Press <B>Complete Sale</B>. The receipt opens for printing and the form clears for the next customer.

@@ -8,6 +8,7 @@ import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
 import { LineItemsEditor } from './LineItemsEditor';
 import { PaymentGrid, sumPayments } from './PaymentLines';
 import { ServiceTypeSelect } from './ServiceTypeSelect';
+import { BillDiscountInput } from './BillDiscountInput';
 import { Modal, ModalFooter, inputCls, labelCls, useAction } from './ui';
 
 /** POS invoice (free items) or invoice for a job card (items locked to the job). */
@@ -176,15 +177,7 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
 
       <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr] lg:sticky lg:top-0 lg:grid-cols-1">
         <div>
-          <label className={labelCls}>Bill Discount (LKR)</label>
-          <input
-            type="number"
-            min={0}
-            max={subtotal}
-            value={discount}
-            onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
-            className={inputCls}
-          />
+          <BillDiscountInput subtotal={subtotal} discount={discount} onChange={setDiscount} labelClassName={labelCls} />
           {job?.quoteNumber && job.suggestedDiscount > 0 && <p className="mt-1 text-[11px] text-slate-500">Pre-filled from {job.quoteNumber}</p>}
           <p className="mt-3 text-xs text-slate-500">Net Total</p>
           <p className="text-lg font-bold text-slate-900">{formatLKR(net)}</p>

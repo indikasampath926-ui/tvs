@@ -1,5 +1,6 @@
 'use client';
 
+import { BillDiscountInput } from '@/components/BillDiscountInput';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -801,15 +802,13 @@ function NewSaleForm({
           {/* Checkout */}
           <div className={`${cardCls} space-y-2.5 p-3`}>
             <div className="flex items-end gap-3">
-              <div className="w-36">
-                <label className="mb-1 block text-xs font-medium text-slate-600">Bill Discount (LKR)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={subtotal}
-                  value={discount}
-                  onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
-                  className={`${inputCls} py-1.5`}
+              <div className="w-44">
+                <BillDiscountInput
+                  subtotal={subtotal}
+                  discount={discount}
+                  onChange={setDiscount}
+                  inputClassName="py-1.5"
+                  labelClassName="mb-1 block text-xs font-medium text-slate-600"
                 />
               </div>
               <div className="ml-auto text-right">
