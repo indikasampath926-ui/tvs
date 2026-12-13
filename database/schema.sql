@@ -9,6 +9,7 @@ DROP TABLE IF EXISTS purchase_invoices;
 DROP TABLE IF EXISTS suppliers;
 DROP TABLE IF EXISTS salary_advances;
 DROP TABLE IF EXISTS staff_attendance;
+DROP TABLE IF EXISTS employee_numbers;
 DROP TABLE IF EXISTS service_reminders;
 DROP TABLE IF EXISTS service_categories;
 DROP TABLE IF EXISTS users;
@@ -64,6 +65,14 @@ CREATE TABLE staff (
   labor_share_pct DECIMAL(5,2) NULL,                 -- fixed % of a job's labour charge (NULL = typed per invoice)
   is_active     TINYINT(1) NOT NULL DEFAULT 1,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Every Employee No. ever given out. A number is never reused - not even after the person resigns or the number is changed.
+CREATE TABLE employee_numbers (
+  employee_no VARCHAR(20) PRIMARY KEY,
+  staff_id    INT NOT NULL,
+  assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_employee_numbers_staff (staff_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE inventory_parts (

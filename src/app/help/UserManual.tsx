@@ -607,7 +607,12 @@ export function UserManual() {
               <>
                 Add staff with <B>Add New Workshop Staff / Mechanic</B>: Employee No. (optional, each number used once), name, phone, base salary and overtime
                 hourly rate. The Employee No. shows in the first column of the payroll table; to set or change it later, open <B>Adjust / Payslip</B> and press{' '}
-                <B>Save No.</B>
+                <B>Save No.</B> An Employee No. is never given out twice: once a number has been used, nobody else can have it, even after that person resigns
+                or their number is changed.
+              </>,
+              <>
+                When someone leaves, open <B>Adjust / Payslip</B> and press <B>Mark as Resigned</B>. They are removed from payroll and the mechanic lists, but
+                their records and Employee No. are kept. If they join again later, add them as new staff with a <B>new</B> Employee No.
               </>,
               <>
                 Open the <B>Payroll</B> tab and pick the month.

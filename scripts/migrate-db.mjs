@@ -219,6 +219,13 @@ const MIGRATIONS = [
 
 /** Tables added after the first release (CREATE TABLE IF NOT EXISTS — safe to repeat). */
 const NEW_TABLES = {
+  // Every Employee No. ever given out, so a number is never reused (resigned staff, changed numbers).
+  employee_numbers: `CREATE TABLE IF NOT EXISTS employee_numbers (
+    employee_no VARCHAR(20) PRIMARY KEY,
+    staff_id    INT NOT NULL,
+    assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_employee_numbers_staff (staff_id)
+  ) ENGINE=InnoDB`,
   users: `CREATE TABLE IF NOT EXISTS users (
     id            INT AUTO_INCREMENT PRIMARY KEY,
     full_name     VARCHAR(120) NOT NULL,
@@ -366,6 +373,7 @@ const NEW_TABLES = {
 
 /** Starter rows inserted once, right after the table is first created. */
 const NEW_TABLE_SEEDS = {
+  employee_numbers: `INSERT IGNORE INTO employee_numbers (employee_no, staff_id) SELECT employee_no, id FROM staff WHERE employee_no IS NOT NULL`,
   // Bills already paid: cash bills on their date; settled credit bills as cash (as the Cashbook counted them); cheque bills by cheque.
   purchase_payments: `INSERT INTO purchase_payments (purchase_id, pay_date, amount, method, cheque_no, note)
     SELECT id, IF(payment_type = 'Cash', bill_date, COALESCE(paid_date, bill_date)), total,

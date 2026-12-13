@@ -31,27 +31,58 @@ export async function addStaff(input: StaffInput) {
     const name = text(input.name, 'Full name', { required: true, max: 120 });
     const role = text(input.role, 'Role', { required: true, max: 60 });
     const employeeNo = await cleanEmployeeNo(input.employeeNo);
-    await execute('INSERT INTO staff (employee_no, full_name, role, phone, base_salary, overtime_rate, labor_share_pct) VALUES (?, ?, ?, ?, ?, ?, ?)', [
-      employeeNo,
-      name,
-      role,
-      text(input.phone, 'Phone', { max: 20 }) || null,
-      num(input.baseSalary, 'Base salary', { min: 0 }),
-      num(input.overtimeRate || 0, 'Overtime rate', { min: 0 }),
-      cleanPct(input.laborPct),
-    ]);
+    const res = await execute(
+      'INSERT INTO staff (employee_no, full_name, role, phone, base_salary, overtime_rate, labor_share_pct) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [
+        employeeNo,
+        name,
+        role,
+        text(input.phone, 'Phone', { max: 20 }) || null,
+        num(input.baseSalary, 'Base salary', { min: 0 }),
+        num(input.overtimeRate || 0, 'Overtime rate', { min: 0 }),
+        cleanPct(input.laborPct),
+      ],
+    );
+    await reserveEmployeeNo(employeeNo, res.insertId);
     await logActivity(undefined, 'Payroll', `Added new staff member ${name} (${role})`);
     return `Added ${name} to staff payroll`;
   });
 }
 
-/** Employee number: trimmed, upper-case, unique among staff; empty = null. */
+/**
+ * Employee number: trimmed, upper-case; empty = null.
+ * A number ever given to someone else (even a resigned employee, or a number since changed) is never reused.
+ */
 async function cleanEmployeeNo(v: unknown, exceptId?: number): Promise<string | null> {
   const no = text(v, 'Employee No.', { max: 20 }).toUpperCase();
   if (!no) return null;
-  const [dup] = await query<{ name: string }>('SELECT full_name AS name FROM staff WHERE employee_no = ? AND id <> ?', [no, exceptId ?? 0]);
-  if (dup) throw new UserError(`Employee No. ${no} is already used by ${dup.name}.`);
+  const [dup] = await query<{ name: string; active: number }>(
+    `SELECT s.full_name AS name, s.is_active AS active FROM staff s
+     WHERE s.id <> ? AND (s.employee_no = ? OR s.id IN (SELECT staff_id FROM employee_numbers WHERE employee_no = ?))
+     LIMIT 1`,
+    [exceptId ?? 0, no, no],
+  );
+  if (dup)
+    throw new UserError(
+      `Employee No. ${no} was already given to ${dup.name}${dup.active ? '' : ' (resigned)'}. Numbers are never reused - enter a new Employee No.`,
+    );
   return no;
+}
+
+/** Records a number as used for good. */
+async function reserveEmployeeNo(no: string | null, staffId: number) {
+  if (no) await execute('INSERT IGNORE INTO employee_numbers (employee_no, staff_id) VALUES (?, ?)', [no, staffId]);
+}
+
+/** Resigned staff leave the payroll and mechanic lists; their record and Employee No. stay (the number is never given out again). */
+export async function markStaffResigned(staffId: number) {
+  return runAction(async () => {
+    await requirePermission('payroll', 'edit');
+    const s = await getStaffMember(staffId);
+    await execute('UPDATE staff SET is_active = 0 WHERE id = ?', [s.id]);
+    await logActivity(undefined, 'Payroll', 'Marked ' + s.name + ' as resigned');
+    return s.name + ' marked as resigned. If they join again, add them with a new Employee No.';
+  });
 }
 
 /** Set (or clear) a staff member's employee number. */
@@ -61,6 +92,7 @@ export async function setStaffEmployeeNo(staffId: number, employeeNo: string) {
     const s = await getStaffMember(staffId);
     const no = await cleanEmployeeNo(employeeNo, s.id);
     await execute('UPDATE staff SET employee_no = ? WHERE id = ?', [no, s.id]);
+    await reserveEmployeeNo(no, s.id);
     await logActivity(undefined, 'Payroll', no ? 'Set Employee No. for ' + s.name + ' to ' + no : 'Cleared Employee No. for ' + s.name);
     return no ? s.name + "'s Employee No. is now " + no : 'Employee No. cleared for ' + s.name;
   });

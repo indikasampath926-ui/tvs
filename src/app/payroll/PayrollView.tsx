@@ -3,7 +3,16 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, Printer, Trash2, UserPlus } from 'lucide-react';
-import { addSalaryAdvance, addStaff, deleteSalaryAdvance, markSalaryPaid, savePayroll, setStaffEmployeeNo, setStaffLaborPct } from '@/actions/payroll';
+import {
+  addSalaryAdvance,
+  addStaff,
+  deleteSalaryAdvance,
+  markSalaryPaid,
+  markStaffResigned,
+  savePayroll,
+  setStaffEmployeeNo,
+  setStaffLaborPct,
+} from '@/actions/payroll';
 import { TotalRow } from '@/components/DocItemsTable';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { GARAGE } from '@/lib/config';
@@ -188,12 +197,31 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
       <EmployeeNoPanel key={`emp-${row.staffId}`} row={row} />
       <LaborPctPanel key={`pct-${row.staffId}`} row={row} />
       <AdvancesPanel row={row} month={month} advances={advances} />
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-100 bg-rose-50/30 p-3">
+        <p className="text-xs text-slate-600">
+          Left the workshop? Mark as resigned to remove {row.name} from payroll and mechanic lists.{' '}
+          {row.employeeNo ? `Employee No. ${row.employeeNo} stays with them and is never reused.` : ''}
+        </p>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() =>
+            confirm(
+              `Mark ${row.name} as resigned? They will no longer show in payroll or mechanic lists. If they join again, add them with a new Employee No.`,
+            ) && run(() => markStaffResigned(row.staffId), onClose)
+          }
+          className={btn('danger', 'sm')}
+        >
+          Mark as Resigned
+        </button>
+      </div>
 
       <div id="printable-area" className="space-y-4">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3">
           <div>
             <h4 className="font-bold text-slate-900">{GARAGE.shortName} — Employee Payslip</h4>
             <p className="text-xs text-slate-500">
+              {row.employeeNo ? `${row.employeeNo} • ` : ''}
               {row.name} • {row.role} • Period: {monthLabel(month)}
             </p>
             {row.isPaid && <p className="text-xs text-emerald-700">Paid on {formatDateTime(row.paidAt)}</p>}
@@ -247,6 +275,7 @@ function EmployeeNoPanel({ row }: { row: PayrollRow }) {
       <div className="min-w-40 flex-1">
         <label className={labelCls}>Employee No.</label>
         <input value={no} onChange={(e) => setNo(e.target.value.toUpperCase())} maxLength={20} placeholder="e.g. EMP-001" className={inputCls} />
+        <p className="mt-1 text-[11px] text-slate-500">Each number is used once - a changed or resigned employee's number is never given out again.</p>
       </div>
       <button type="submit" disabled={pending || no.trim() === saved} className={btn('primary', 'sm')}>
         Save No.

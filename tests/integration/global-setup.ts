@@ -26,6 +26,7 @@ export default async function setup() {
       ['purchase_payments', 'cheque_status'],
       ['bikes', 'temp_number'],
       ['staff', 'employee_no'],
+      ['employee_numbers', 'employee_no'],
       ['job_cards', 'service_types'],
       ['service_reminders', 'details'],
     ]) {
