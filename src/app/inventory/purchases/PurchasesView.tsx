@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { FilePlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { FilePlus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { createPurchaseInvoice, deletePurchaseInvoice, setChequeStatus, updatePurchaseInvoice } from '@/actions/purchases';
 import { useCan } from '@/components/Permissions';
 import { SupplierPayCell } from '@/components/SupplierPayment';
@@ -333,10 +333,10 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
         </div>
       )}
 
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Supplier Invoice" size="max-w-3xl">
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Supplier Invoice" size="max-w-5xl">
         {addOpen && <PurchaseForm suppliers={suppliers} parts={parts} onClose={() => setAddOpen(false)} />}
       </Modal>
-      <Modal open={!!editing} onClose={() => setEditing(null)} title={`Edit Supplier Invoice${editing?.billNo ? ` #${editing.billNo}` : ''}`} size="max-w-3xl">
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={`Edit Supplier Invoice${editing?.billNo ? ` #${editing.billNo}` : ''}`} size="max-w-5xl">
         {editing && <PurchaseForm key={editing.id} bill={editing} suppliers={suppliers} parts={parts} onClose={() => setEditing(null)} />}
       </Modal>
     </>
@@ -346,15 +346,23 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
 /** partId = existing part; newPart = item to create in Spare Parts when the invoice is saved. */
 type Line = {
   partId: number | null;
-  newPart?: { category: string; sellingPrice: number };
+  newPart?: { category: string };
   sku: string;
   name: string;
   unitCost: number;
+  /** Profit margin: % of the unit cost (marginPct) or a rupee amount. Unit price = cost + margin → the part's selling price. */
+  marginPct: boolean;
+  margin: number;
   qty: number;
   discount: number;
 };
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
 const lineValue = (l: Line) => Math.max(0, l.qty * l.unitCost - l.discount);
+/** Selling price from cost + margin. */
+const priceOf = (cost: number, pct: boolean, margin: number) => round2(pct ? cost * (1 + margin / 100) : cost + margin);
+/** Margin that gives this selling price. */
+const marginFrom = (cost: number, price: number, pct: boolean) => (pct ? (cost > 0 ? round2(((price - cost) / cost) * 100) : 0) : round2(price - cost));
 
 /** Laid out like a supplier's printed invoice: header details, then No / Item No / Description / Unit Price / Qty / Discount / Value. */
 function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvoice; suppliers: Supplier[]; parts: Part[]; onClose: () => void }) {
@@ -369,6 +377,8 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
       sku: parts.find((x) => x.id === i.partId)?.sku ?? '',
       name: i.name,
       unitCost: i.unitCost,
+      marginPct: true,
+      margin: marginFrom(i.unitCost, parts.find((x) => x.id === i.partId)?.sellingPrice ?? i.unitCost, true),
       qty: i.qty,
       discount: i.discount,
     })),
@@ -377,12 +387,13 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
   const [price, setPrice] = useState('');
   const [qty, setQty] = useState('1');
   const [disc, setDisc] = useState('');
+  const [marginPct, setMarginPct] = useState(true);
+  const [margin, setMargin] = useState('');
   // 'New item' entry: create a part that isn't in Spare Parts yet.
   const [newMode, setNewMode] = useState(false);
   const [newSku, setNewSku] = useState('');
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<string>(PART_CATEGORIES[0]);
-  const [newSelling, setNewSelling] = useState('');
   const [payType, setPayType] = useState<PurchasePayType>(bill?.paymentType ?? 'Credit');
   const [chequeNo, setChequeNo] = useState(bill?.chequeNo ?? '');
   const [chequeBank, setChequeBank] = useState(bill?.chequeBank ?? '');
@@ -408,13 +419,15 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
   const total = lines.reduce((s, l) => s + lineValue(l), 0);
   const totalQty = lines.reduce((s, l) => s + l.qty, 0);
 
-  const canAdd = price !== '' && (newMode ? !!newSku.trim() && !!newName.trim() && newSelling !== '' : !!pick);
+  const canAdd = price !== '' && (newMode ? !!newSku.trim() && !!newName.trim() : !!pick);
+  const entryPrice = price === '' ? null : priceOf(Number(price) || 0, marginPct, Number(margin) || 0);
 
   const addLine = () => {
     const p = Number(price);
     const q = Number(qty);
     const d = Number(disc) || 0;
     if (!canAdd || !(q >= 1) || !(p >= 0)) return;
+    const m = Number(margin) || 0;
     if (newMode) {
       const sku = newSku.trim().toUpperCase();
       if (lines.some((l) => l.sku === sku) || parts.some((x) => x.sku.toUpperCase() === sku)) {
@@ -425,22 +438,24 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
         ...ls,
         {
           partId: null,
-          newPart: { category: newCategory, sellingPrice: Number(newSelling) || 0 },
+          newPart: { category: newCategory },
           sku,
           name: newName.trim(),
           unitCost: p,
+          marginPct,
+          margin: m,
           qty: q,
           discount: Math.min(d, p * q),
         },
       ]);
       setNewSku('');
       setNewName('');
-      setNewSelling('');
     } else if (pick) {
-      setLines((ls) => [...ls, { partId: pick.id, sku: pick.sku, name: pick.name, unitCost: p, qty: q, discount: Math.min(d, p * q) }]);
+      setLines((ls) => [...ls, { partId: pick.id, sku: pick.sku, name: pick.name, unitCost: p, marginPct, margin: m, qty: q, discount: Math.min(d, p * q) }]);
     }
     setPick(null);
     setPrice('');
+    setMargin('');
     setQty('1');
     setDisc('');
   };
@@ -466,11 +481,13 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
             orderNo: bill?.orderNo ?? undefined,
             billNo,
             billDate,
-            items: lines.map(({ partId, newPart, sku, name, qty, unitCost, discount }) =>
-              newPart
-                ? { newPart: { sku, name, category: newPart.category, sellingPrice: newPart.sellingPrice }, qty, unitCost, discount }
-                : { partId: partId!, qty, unitCost, discount },
-            ),
+            items: lines.map((l) => {
+              const sellingPrice = priceOf(l.unitCost, l.marginPct, l.margin);
+              const { qty, unitCost, discount } = l;
+              return l.newPart
+                ? { newPart: { sku: l.sku, name: l.name, category: l.newPart.category, sellingPrice }, qty, unitCost, discount, sellingPrice }
+                : { partId: l.partId!, qty, unitCost, discount, sellingPrice };
+            }),
             paymentType: payType,
             dueDate: payType === 'Credit' ? dueDate || undefined : payType === 'Cheque' ? chequeDate : undefined,
             chequeNo: payType === 'Cheque' ? chequeNo : undefined,
@@ -568,17 +585,23 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
         </div>
       </div>
 
-      {/* Items — No / Item No / Description / Unit Price / Qty / Discount / Value */}
-      <div className="rounded-lg border border-slate-300">
-        <table className="w-full text-left text-xs">
+      {/* Items — No / Item No / Description / Unit Cost / Profit Margin / Unit Price / Qty / Discount / Value */}
+      <div className="overflow-x-auto rounded-lg border border-slate-300">
+        <table className="w-full min-w-[860px] text-left text-xs">
           <thead className="border-b border-slate-300 bg-slate-100 text-[11px] font-semibold text-slate-600 uppercase">
             <tr>
               <th className="w-8 px-2 py-2">No</th>
-              <th className="w-28 px-2 py-2">Item No</th>
+              <th className="w-24 px-2 py-2">Item No</th>
               <th className="px-2 py-2">Description</th>
-              <th className="w-28 px-2 py-2 text-right">Unit Price</th>
+              <th className="w-24 px-2 py-2 text-right">Unit Cost</th>
+              <th className="w-32 px-2 py-2" title="Tick % for a percentage of the unit cost; untick for rupees">
+                Profit Margin
+              </th>
+              <th className="w-24 px-2 py-2 text-right" title="Selling price = unit cost + profit margin">
+                Unit Price
+              </th>
               <th className="w-16 px-2 py-2 text-center">Qty</th>
-              <th className="w-28 px-2 py-2 text-right">Discount</th>
+              <th className="w-24 px-2 py-2 text-right">Discount</th>
               <th className="w-28 px-2 py-2 text-right">Value</th>
               <th className="w-6" />
             </tr>
@@ -593,7 +616,7 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
                   {l.newPart && (
                     <span
                       className="ml-1.5 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
-                      title={`New item: ${l.newPart.category}, sells at ${formatLKR(l.newPart.sellingPrice)}`}
+                      title={`New item: ${l.newPart.category}`}
                     >
                       NEW
                     </span>
@@ -607,6 +630,26 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
                     value={l.unitCost}
                     onChange={(e) => update(i, { unitCost: Math.max(0, Number(e.target.value) || 0) })}
                     className={`${cell} text-right`}
+                  />
+                </td>
+                <td className="px-2 py-1">
+                  <MarginInput
+                    pct={l.marginPct}
+                    value={String(l.margin)}
+                    onPct={(pct) => update(i, { marginPct: pct, margin: marginFrom(l.unitCost, priceOf(l.unitCost, l.marginPct, l.margin), pct) })}
+                    onValue={(v) => update(i, { margin: Number(v) || 0 })}
+                    cell={cell}
+                  />
+                </td>
+                <td className="px-2 py-1">
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={priceOf(l.unitCost, l.marginPct, l.margin)}
+                    onChange={(e) => update(i, { margin: marginFrom(l.unitCost, Math.max(0, Number(e.target.value) || 0), l.marginPct) })}
+                    title="Selling price (changes the margin)"
+                    className={`${cell} text-right font-semibold`}
                   />
                 </td>
                 <td className="px-2 py-1">
@@ -642,60 +685,58 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
                 </td>
               </tr>
             ))}
-            {/* Entry row — pick an existing part, or switch to "New item" to create one */}
+            {/* Entry row — pick an existing part, or press + to create a new item */}
             <tr className="bg-blue-50/40">
               <td className="px-2 py-1.5 align-top text-slate-400">{lines.length + 1}</td>
               <td colSpan={2} className="px-2 py-1 align-top">
-                {newMode ? (
-                  <div className="space-y-1">
-                    <div className="grid grid-cols-[100px_1fr] gap-1">
-                      <input
-                        value={newSku}
-                        onChange={(e) => setNewSku(e.target.value.toUpperCase())}
-                        maxLength={40}
-                        placeholder="Item No *"
-                        className={`${cell} font-mono uppercase`}
+                <div className="flex items-start gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setNewMode((v) => !v)}
+                    title={newMode ? 'Pick an existing part instead' : 'New item (not in Spare Parts yet)'}
+                    className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                      newMode ? 'border-slate-300 bg-white text-slate-500 hover:bg-slate-100' : 'border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100'
+                    }`}
+                  >
+                    {newMode ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    {newMode ? (
+                      <div className="space-y-1">
+                        <div className="grid grid-cols-[90px_1fr] gap-1">
+                          <input
+                            value={newSku}
+                            onChange={(e) => setNewSku(e.target.value.toUpperCase())}
+                            maxLength={40}
+                            placeholder="Item No *"
+                            className={`${cell} font-mono uppercase`}
+                          />
+                          <input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={150} placeholder="Description *" className={cell} />
+                        </div>
+                        <select value={newCategory} onChange={(e) => setNewCategory(e.target.value)} className={cell} title="Category">
+                          {PART_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <PartPicker
+                        parts={parts}
+                        value={pick?.id ?? null}
+                        onChange={(p) => {
+                          setPick(p);
+                          if (p) {
+                            const cost = price === '' ? p.costPrice : Number(price) || 0;
+                            if (price === '') setPrice(String(p.costPrice));
+                            setMargin(String(marginFrom(cost, p.sellingPrice, marginPct)));
+                          }
+                        }}
                       />
-                      <input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={150} placeholder="Description *" className={cell} />
-                    </div>
-                    <div className="grid grid-cols-[1fr_120px] gap-1">
-                      <select value={newCategory} onChange={(e) => setNewCategory(e.target.value)} className={cell}>
-                        {PART_CATEGORIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={newSelling}
-                        onChange={(e) => setNewSelling(e.target.value)}
-                        placeholder="Selling price *"
-                        title="Selling price (LKR) for the new item"
-                        className={`${cell} text-right`}
-                      />
-                    </div>
-                    <button type="button" onClick={() => setNewMode(false)} className="text-[11px] font-medium text-slate-500 hover:underline">
-                      ← Pick an existing part instead
-                    </button>
+                    )}
                   </div>
-                ) : (
-                  <div className="space-y-1">
-                    <PartPicker
-                      parts={parts}
-                      value={pick?.id ?? null}
-                      onChange={(p) => {
-                        setPick(p);
-                        if (p && price === '') setPrice(String(p.costPrice));
-                      }}
-                    />
-                    <button type="button" onClick={() => setNewMode(true)} className="text-[11px] font-medium text-blue-600 hover:underline">
-                      + New item (not in Spare Parts yet)
-                    </button>
-                  </div>
-                )}
+                </div>
               </td>
               <td className="px-2 py-1 align-top">
                 <input
@@ -704,9 +745,24 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
                   step="0.01"
                   value={price}
                   onChange={(e) => setPrice(e.target.value)}
-                  placeholder="Unit price"
+                  placeholder="Unit cost"
                   className={`${cell} text-right`}
                 />
+              </td>
+              <td className="px-2 py-1 align-top">
+                <MarginInput
+                  pct={marginPct}
+                  value={margin}
+                  onPct={(pct) => {
+                    if (entryPrice !== null && margin !== '') setMargin(String(marginFrom(Number(price) || 0, entryPrice, pct)));
+                    setMarginPct(pct);
+                  }}
+                  onValue={setMargin}
+                  cell={cell}
+                />
+              </td>
+              <td className="px-2 py-1.5 text-right align-top font-semibold whitespace-nowrap text-slate-700" title="Selling price = unit cost + profit margin">
+                {entryPrice === null ? '—' : formatLKR(entryPrice)}
               </td>
               <td className="px-2 py-1 align-top">
                 <input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} className={`${cell} text-center`} />
@@ -737,7 +793,7 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
           </tbody>
           <tfoot className="border-t-2 border-slate-300 bg-slate-50">
             <tr>
-              <td colSpan={3} />
+              <td colSpan={5} />
               <td className="px-2 py-2 text-right text-[11px] font-semibold text-slate-600 uppercase">Invoice Total</td>
               <td className="px-2 py-2 text-center font-bold text-slate-800">{totalQty || ''}</td>
               <td />
@@ -805,7 +861,10 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
         </div>
       </div>
 
-      <p className="text-[11px] text-slate-500">Saving adds these quantities to stock; each part&apos;s cost price becomes its value ÷ qty (after discount).</p>
+      <p className="text-[11px] text-slate-500">
+        Saving adds these quantities to stock; each part&apos;s cost price becomes its value ÷ qty (after discount), and its selling price becomes the Unit
+        Price (unit cost + profit margin).
+      </p>
       <ModalFooter
         onCancel={onClose}
         submitLabel={`${bill ? 'Update' : 'Save'} Invoice${total ? ` (${formatLKR(total)})` : ''}`}
@@ -813,5 +872,35 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
         disabled={!supplierId || lines.length === 0}
       />
     </form>
+  );
+}
+
+/** Profit margin box: tick % (default) for a percentage of the unit cost, untick for rupees. */
+function MarginInput({
+  pct,
+  value,
+  onPct,
+  onValue,
+  cell,
+}: {
+  pct: boolean;
+  value: string;
+  onPct: (pct: boolean) => void;
+  onValue: (v: string) => void;
+  cell: string;
+}) {
+  return (
+    <div className="flex items-center gap-1">
+      <label
+        className="flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] font-semibold text-slate-600"
+        title="Ticked: % of the unit cost. Unticked: rupees."
+      >
+        <input type="checkbox" checked={pct} onChange={(e) => onPct(e.target.checked)} className="h-3.5 w-3.5 accent-blue-600" />%
+      </label>
+      <div className="relative min-w-0 flex-1">
+        <input type="number" step="0.01" value={value} onChange={(e) => onValue(e.target.value)} placeholder="0" className={`${cell} pr-6 text-right`} />
+        <span className="pointer-events-none absolute top-1/2 right-1.5 -translate-y-1/2 text-[10px] text-slate-400">{pct ? '%' : 'Rs'}</span>
+      </div>
+    </div>
   );
 }

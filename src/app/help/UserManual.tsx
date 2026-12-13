@@ -548,11 +548,11 @@ export function UserManual() {
               <>
                 Pick the supplier (or <B>Add a new supplier</B>), the invoice no and bill date.
               </>,
-              'Add each line: part, quantity, unit price and any discount. A part not yet in the list can be created on the line, with its selling price.',
+              'Add each line: part, Unit Cost, Profit Margin (tick % for a percentage of the cost — the default — or untick for rupees), quantity and any discount. Unit Price = unit cost + margin. Press the + icon beside the part search to create an item that is not in Spare Parts yet.',
               <>
                 Choose how it is paid: <B>Cash</B>, <B>Credit</B> (with a pay-by date) or <B>Cheque</B>.
               </>,
-              "Save. The quantities are added to stock and each part's cost price is updated.",
+              "Save. The quantities are added to stock, each part's cost price is updated, and its selling price becomes the Unit Price.",
             ]}
           />
           <P>

@@ -28,6 +28,8 @@ export interface PurchaseInput {
     qty: number | string;
     unitCost: number | string;
     discount?: number | string;
+    /** New selling price for the part (unit cost + profit margin); left as it was when not given. */
+    sellingPrice?: number | string | null;
   }[];
   paymentType: PurchasePayType;
   /** Credit: pay-by date. Cheque: date written on the cheque. */
@@ -103,7 +105,11 @@ async function readLines(conn: Conn, input: PurchaseInput) {
     const unitCost = num(i.unitCost, `Unit price for ${name}`, { min: 0 });
     const discount = num(i.discount || 0, `Discount for ${name}`, { min: 0 });
     if (discount > qty * unitCost) throw new UserError(`Discount on ${name} is more than its value.`);
-    return { partId, name, qty, unitCost, discount, value: round2(qty * unitCost - discount) };
+    const sellingPrice =
+      i.sellingPrice === undefined || i.sellingPrice === null || i.sellingPrice === ''
+        ? null
+        : round2(num(i.sellingPrice, `Unit price for ${name}`, { min: 0 }));
+    return { partId, name, qty, unitCost, discount, sellingPrice, value: round2(qty * unitCost - discount) };
   });
 }
 
@@ -118,6 +124,8 @@ async function stockIn(conn: Conn, purchaseId: number, lines: Line[]) {
   );
   for (const l of lines) {
     await execute('UPDATE inventory_parts SET stock_qty = stock_qty + ?, cost_price = ? WHERE id = ?', [l.qty, round2(l.value / l.qty), l.partId], conn);
+    // Unit price on the invoice form (cost + profit margin) becomes the part's selling price.
+    if (l.sellingPrice !== null) await execute('UPDATE inventory_parts SET selling_price = ? WHERE id = ?', [l.sellingPrice, l.partId], conn);
   }
 }
 

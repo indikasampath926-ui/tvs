@@ -50,6 +50,28 @@ describe('supplier credit bills', () => {
     expect(await cashInHand()).toBe(10000); // nothing paid yet
   });
 
+  it('the Unit Price on the line (unit cost + profit margin) becomes the selling price; left alone when not sent', async () => {
+    ok(await createPurchaseInvoice({ supplierId, billDate: today(), items: [{ partId, qty: 2, unitCost: 1000, sellingPrice: 1250 }], paymentType: 'Credit' }));
+    expect(await one<{ cost: number; sell: number }>('SELECT cost_price AS cost, selling_price AS sell FROM inventory_parts WHERE id = ?', [partId])).toEqual({
+      cost: 1000,
+      sell: 1250,
+    });
+    ok(
+      await createPurchaseInvoice({
+        supplierId,
+        billDate: today(),
+        items: [{ newPart: { sku: 'NEW-1', name: 'Brake Cable', category: 'Brakes', sellingPrice: 600 }, qty: 3, unitCost: 400, sellingPrice: 600 }],
+        paymentType: 'Credit',
+      }),
+    );
+    expect(await one<{ sell: number; stock: number }>("SELECT selling_price AS sell, stock_qty AS stock FROM inventory_parts WHERE sku = 'NEW-1'")).toEqual({
+      sell: 600,
+      stock: 3,
+    });
+    ok(await creditBill()); // no sellingPrice → unchanged
+    expect((await one<{ sell: number }>('SELECT selling_price AS sell FROM inventory_parts WHERE id = ?', [partId])).sell).toBe(1250);
+  });
+
   it('part payment in cash → Part paid, and the Cashbook goes down that day', async () => {
     ok(await creditBill());
     const b = await bill();
