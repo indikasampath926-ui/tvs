@@ -210,31 +210,31 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
         open={!!row}
         onClose={onClose}
         title={`Parts sold by ${row?.name ?? ''}${row?.employeeNo ? ` (${row.employeeNo})` : ''} — ${monthLabel(month)}`}
-        size="max-w-5xl"
+        size="max-w-6xl"
       >
         <div className="overflow-x-auto p-4 sm:p-6">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className={theadRowCls}>
-                <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">Invoice</th>
-                <th className="px-3 py-2">Customer</th>
-                <th className="px-3 py-2">Part</th>
-                <th className="px-3 py-2 text-right">Qty</th>
-                <th className="px-3 py-2 text-right">Unit Price</th>
-                <th className="px-3 py-2 text-right">Discount</th>
-                <th className="px-3 py-2 text-right">Amount</th>
-                <th className="px-3 py-2 text-right">Cost</th>
-                <th className="px-3 py-2 text-right">Net Income</th>
-                <th className="px-3 py-2 text-right">Action</th>
+                <th className="px-2.5 py-2">Date</th>
+                <th className="px-2.5 py-2">Invoice</th>
+                <th className="px-2.5 py-2">Customer</th>
+                <th className="min-w-40 px-2.5 py-2">Part</th>
+                <th className="px-2.5 py-2 text-right">Qty</th>
+                <th className="px-2.5 py-2 text-right">Unit Price</th>
+                <th className="px-2.5 py-2 text-right">Discount</th>
+                <th className="px-2.5 py-2 text-right">Amount</th>
+                <th className="px-2.5 py-2 text-right">Cost</th>
+                <th className="px-2.5 py-2 text-right">Net Income</th>
+                <th className="w-36 px-2.5 py-2 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {lines.length === 0 && <EmptyRow colSpan={11}>No parts sold this month.</EmptyRow>}
               {lines.map((l) => (
                 <tr key={l.lineId} className="hover:bg-slate-50/70">
-                  <td className="px-3 py-2 whitespace-nowrap text-slate-600">{l.date}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">
+                  <td className="px-2.5 py-2 whitespace-nowrap text-slate-600">{l.date}</td>
+                  <td className="px-2.5 py-2 whitespace-nowrap">
                     <button
                       type="button"
                       onClick={() => open(l.invoiceId)}
@@ -246,17 +246,17 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
                       {loading === l.invoiceId ? 'Opening…' : l.invoiceNumber}
                     </button>
                   </td>
-                  <td className="px-3 py-2 text-slate-700">{l.customerName}</td>
-                  <td className="px-3 py-2 text-slate-800">{l.partName}</td>
-                  <td className="px-3 py-2 text-right">{l.qty}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatLKR(l.unitPrice)}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap text-rose-600">{l.discount ? `- ${formatLKR(l.discount)}` : ''}</td>
-                  <td className="px-3 py-2 text-right font-medium whitespace-nowrap">{formatLKR(l.amount)}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap text-slate-500">{formatLKR(l.cost)}</td>
-                  <td className={`px-3 py-2 text-right font-semibold whitespace-nowrap ${l.amount - l.cost < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                  <td className="px-2.5 py-2 text-slate-700">{l.customerName}</td>
+                  <td className="px-2.5 py-2 text-slate-800">{l.partName}</td>
+                  <td className="px-2.5 py-2 text-right">{l.qty}</td>
+                  <td className="px-2.5 py-2 text-right whitespace-nowrap">{formatLKR(l.unitPrice)}</td>
+                  <td className="px-2.5 py-2 text-right whitespace-nowrap text-rose-600">{l.discount ? `- ${formatLKR(l.discount)}` : ''}</td>
+                  <td className="px-2.5 py-2 text-right font-medium whitespace-nowrap">{formatLKR(l.amount)}</td>
+                  <td className="px-2.5 py-2 text-right whitespace-nowrap text-slate-500">{formatLKR(l.cost)}</td>
+                  <td className={`px-2.5 py-2 text-right font-semibold whitespace-nowrap ${l.amount - l.cost < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
                     {formatLKR(l.amount - l.cost)}
                   </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">
+                  <td className="px-2.5 py-2 text-right whitespace-nowrap">
                     {editId === l.lineId ? (
                       <form
                         onSubmit={(e) => {
@@ -270,8 +270,8 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
                           value={empNo}
                           onChange={(e) => setEmpNo(e.target.value.toUpperCase())}
                           maxLength={20}
-                          placeholder="New Emp. No."
-                          className="w-24 rounded-lg border border-blue-300 px-2 py-1 font-mono text-xs uppercase focus:border-blue-500 focus:outline-none"
+                          placeholder="Emp. No."
+                          className="w-20 rounded-lg border border-blue-300 px-2 py-1 font-mono text-xs uppercase focus:border-blue-500 focus:outline-none"
                         />
                         <button
                           type="submit"
@@ -321,25 +321,25 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
             {lines.length > 0 && (
               <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-800">
                 <tr>
-                  <td colSpan={4} className="px-3 py-2 text-right">
+                  <td colSpan={4} className="px-2.5 py-2 text-right">
                     Total
                   </td>
-                  <td className="px-3 py-2 text-right">{sum((l) => l.qty)}</td>
+                  <td className="px-2.5 py-2 text-right">{sum((l) => l.qty)}</td>
                   <td />
-                  <td className="px-3 py-2 text-right whitespace-nowrap text-rose-600">
+                  <td className="px-2.5 py-2 text-right whitespace-nowrap text-rose-600">
                     {sum((l) => l.discount) ? `- ${formatLKR(sum((l) => l.discount))}` : ''}
                   </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap">{formatLKR(sum((l) => l.amount))}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap text-slate-500">{formatLKR(sum((l) => l.cost))}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap text-emerald-700">{formatLKR(sum((l) => l.amount - l.cost))}</td>
+                  <td className="px-2.5 py-2 text-right whitespace-nowrap">{formatLKR(sum((l) => l.amount))}</td>
+                  <td className="px-2.5 py-2 text-right whitespace-nowrap text-slate-500">{formatLKR(sum((l) => l.cost))}</td>
+                  <td className="px-2.5 py-2 text-right whitespace-nowrap text-emerald-700">{formatLKR(sum((l) => l.amount - l.cost))}</td>
                   <td />
                 </tr>
               </tfoot>
             )}
           </table>
           <p className="mt-3 text-[11px] text-slate-500">
-            Cost uses each part&apos;s current cost price. Click an invoice number to see the invoice. ✏ moves a part to another employee (by Employee No.); 🗑
-            removes the employee from it.
+            Cost uses each part&apos;s current cost price. Click an invoice number to see the invoice. Pencil: move a part to another employee (by Employee
+            No.). Bin: remove the employee from it.
           </p>
         </div>
       </Modal>
