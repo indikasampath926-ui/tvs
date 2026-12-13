@@ -70,8 +70,8 @@ describe('creating users (Settings → System Users)', () => {
 
   it('enforces username and password rules', async () => {
     signInAs(u.admin);
-    fails(await createSystemUser(newUser({ password: 'short1' })), /at least 8/);
-    fails(await createSystemUser(newUser({ password: 'onlyletters' })), /letters and numbers/);
+    fails(await createSystemUser(newUser({ password: '' })), /Enter a password/);
+    ok(await createSystemUser(newUser({ password: '123' }))); // any password is fine
     fails(await createSystemUser(newUser({ username: 'cashier' })), /already taken/);
   });
 

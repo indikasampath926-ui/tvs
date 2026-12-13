@@ -159,7 +159,7 @@ function PasswordFields({ label = 'Password' }: { label?: string }) {
       <div>
         <label className={labelCls}>{label} *</label>
         <div className="relative">
-          <input required name="password" type={show ? 'text' : 'password'} minLength={8} autoComplete="new-password" className={`${inputCls} pr-9`} />
+          <input required name="password" type={show ? 'text' : 'password'} autoComplete="new-password" className={`${inputCls} pr-9`} />
           <button
             type="button"
             tabIndex={-1}
@@ -172,9 +172,8 @@ function PasswordFields({ label = 'Password' }: { label?: string }) {
       </div>
       <div>
         <label className={labelCls}>Confirm {label} *</label>
-        <input required name="confirm" type={show ? 'text' : 'password'} minLength={8} autoComplete="new-password" className={inputCls} />
+        <input required name="confirm" type={show ? 'text' : 'password'} autoComplete="new-password" className={inputCls} />
       </div>
-      <p className="-mt-1 text-[11px] text-slate-500 sm:col-span-2">At least 8 characters, with letters and numbers.</p>
     </div>
   );
 }

@@ -16,8 +16,6 @@ export interface NewUserInput {
   password: string;
 }
 
-const MIN_PASSWORD = 8;
-
 function cleanUsername(v: unknown): string {
   const u = text(v, 'Username', { required: true, max: 50 }).toLowerCase();
   if (!/^[a-z0-9._-]{3,50}$/.test(u)) throw new UserError('Username must be 3–50 characters: letters, numbers, dot, dash or underscore.');
@@ -26,9 +24,9 @@ function cleanUsername(v: unknown): string {
 
 function cleanPassword(v: unknown): string {
   const p = typeof v === 'string' ? v : '';
-  if (p.length < MIN_PASSWORD) throw new UserError(`Password must be at least ${MIN_PASSWORD} characters.`);
+  // Any password is accepted (the shop chose simple passwords); it just cannot be empty.
+  if (!p) throw new UserError('Enter a password.');
   if (p.length > 200) throw new UserError('Password is too long.');
-  if (!/[A-Za-z]/.test(p) || !/[0-9]/.test(p)) throw new UserError('Password must contain both letters and numbers.');
   return p;
 }
 

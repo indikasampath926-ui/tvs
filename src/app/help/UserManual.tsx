@@ -117,7 +117,7 @@ export function UserManual() {
             Accounts are created only by an Admin, in <B>Settings → System Users</B>. If you don&apos;t have a username yet, ask your Admin to create one for
             you.
           </P>
-          <Note>Passwords must be at least 8 characters and contain both letters and numbers.</Note>
+          <Note>Any password can be used; it only cannot be left empty.</Note>
           <H3>Finding your way around</H3>
           <P>The menu on the left lists only the pages you may open:</P>
           <Table
