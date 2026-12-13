@@ -548,7 +548,7 @@ export function UserManual() {
               <>
                 Pick the supplier (or <B>Add a new supplier</B>), the invoice no and bill date.
               </>,
-              'Add each line: part, Unit Cost, Profit Margin (tick % for a percentage of the cost — the default — or untick for rupees), quantity and any discount. Unit Price = unit cost + margin. Press the + icon beside the part search to create an item that is not in Spare Parts yet.',
+              'Add each line: part, Unit Cost, Profit Margin (tick % for a percentage of the cost — the default — or untick for rupees), and quantity. Unit Price = unit cost + margin. Press the + icon beside the part search to create an item that is not in Spare Parts yet.',
               <>
                 Choose how it is paid: <B>Cash</B>, <B>Credit</B> (with a pay-by date) or <B>Cheque</B>.
               </>,

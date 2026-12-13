@@ -364,7 +364,7 @@ const priceOf = (cost: number, pct: boolean, margin: number) => round2(pct ? cos
 /** Margin that gives this selling price. */
 const marginFrom = (cost: number, price: number, pct: boolean) => (pct ? (cost > 0 ? round2(((price - cost) / cost) * 100) : 0) : round2(price - cost));
 
-/** Laid out like a supplier's printed invoice: header details, then No / Item No / Description / Unit Price / Qty / Discount / Value. */
+/** Laid out like a supplier's printed invoice: header details, then No / Item No / Description / Unit Cost / Profit Margin / Unit Price / Qty / Value. */
 function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvoice; suppliers: Supplier[]; parts: Part[]; onClose: () => void }) {
   // bill = editing an existing invoice: the form starts with its details and lines.
   const [supplierId, setSupplierId] = useState(bill?.supplierId ?? 0);
@@ -386,7 +386,6 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
   const [pick, setPick] = useState<Part | null>(null);
   const [price, setPrice] = useState('');
   const [qty, setQty] = useState('1');
-  const [disc, setDisc] = useState('');
   const [marginPct, setMarginPct] = useState(true);
   const [margin, setMargin] = useState('');
   // 'New item' entry: create a part that isn't in Spare Parts yet.
@@ -425,7 +424,6 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
   const addLine = () => {
     const p = Number(price);
     const q = Number(qty);
-    const d = Number(disc) || 0;
     if (!canAdd || !(q >= 1) || !(p >= 0)) return;
     const m = Number(margin) || 0;
     if (newMode) {
@@ -445,19 +443,18 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
           marginPct,
           margin: m,
           qty: q,
-          discount: Math.min(d, p * q),
+          discount: 0,
         },
       ]);
       setNewSku('');
       setNewName('');
     } else if (pick) {
-      setLines((ls) => [...ls, { partId: pick.id, sku: pick.sku, name: pick.name, unitCost: p, marginPct, margin: m, qty: q, discount: Math.min(d, p * q) }]);
+      setLines((ls) => [...ls, { partId: pick.id, sku: pick.sku, name: pick.name, unitCost: p, marginPct, margin: m, qty: q, discount: 0 }]);
     }
     setPick(null);
     setPrice('');
     setMargin('');
     setQty('1');
-    setDisc('');
   };
   const update = (i: number, patch: Partial<Line>) =>
     setLines((ls) =>
@@ -585,9 +582,9 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
         </div>
       </div>
 
-      {/* Items — No / Item No / Description / Unit Cost / Profit Margin / Unit Price / Qty / Discount / Value */}
+      {/* Items — No / Item No / Description / Unit Cost / Profit Margin / Unit Price / Qty / Value */}
       <div className="overflow-x-auto rounded-lg border border-slate-300">
-        <table className="w-full min-w-[860px] text-left text-xs">
+        <table className="w-full min-w-[760px] text-left text-xs">
           <thead className="border-b border-slate-300 bg-slate-100 text-[11px] font-semibold text-slate-600 uppercase">
             <tr>
               <th className="w-8 px-2 py-2">No</th>
@@ -601,7 +598,6 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
                 Unit Price
               </th>
               <th className="w-16 px-2 py-2 text-center">Qty</th>
-              <th className="w-24 px-2 py-2 text-right">Discount</th>
               <th className="w-28 px-2 py-2 text-right">Value</th>
               <th className="w-6" />
             </tr>
@@ -659,17 +655,6 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
                     value={l.qty}
                     onChange={(e) => update(i, { qty: Math.max(1, Number(e.target.value) || 1) })}
                     className={`${cell} text-center`}
-                  />
-                </td>
-                <td className="px-2 py-1">
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={l.discount || ''}
-                    placeholder="0.00"
-                    onChange={(e) => update(i, { discount: Math.max(0, Number(e.target.value) || 0) })}
-                    className={`${cell} text-right`}
                   />
                 </td>
                 <td className="px-2 py-1.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(lineValue(l))}</td>
@@ -767,17 +752,6 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
               <td className="px-2 py-1 align-top">
                 <input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} className={`${cell} text-center`} />
               </td>
-              <td className="px-2 py-1 align-top">
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={disc}
-                  onChange={(e) => setDisc(e.target.value)}
-                  placeholder="0.00"
-                  className={`${cell} text-right`}
-                />
-              </td>
               <td className="px-2 py-1 text-right align-top">
                 <button
                   type="button"
@@ -796,7 +770,6 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
               <td colSpan={5} />
               <td className="px-2 py-2 text-right text-[11px] font-semibold text-slate-600 uppercase">Invoice Total</td>
               <td className="px-2 py-2 text-center font-bold text-slate-800">{totalQty || ''}</td>
-              <td />
               <td className="px-2 py-2 text-right text-sm font-bold whitespace-nowrap text-slate-900">{formatLKR(total)}</td>
               <td />
             </tr>
@@ -862,8 +835,8 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
       </div>
 
       <p className="text-[11px] text-slate-500">
-        Saving adds these quantities to stock; each part&apos;s cost price becomes its value ÷ qty (after discount), and its selling price becomes the Unit
-        Price (unit cost + profit margin).
+        Saving adds these quantities to stock; each part&apos;s cost price becomes its Unit Cost, and its selling price becomes the Unit Price (unit cost +
+        profit margin).
       </p>
       <ModalFooter
         onCancel={onClose}
