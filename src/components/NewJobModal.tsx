@@ -7,7 +7,7 @@ import { createJobCard } from '@/actions/jobs';
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
 import { Modal, ModalFooter, formToObject, inputCls, labelCls, useAction } from './ui';
 import type { Bike, Customer, ServiceCategory, Staff } from '@/lib/types';
-import { PlateInput } from './PlateInput';
+import { PlateFields } from './PlateFields';
 import { BikeModelSelect } from '@/components/BikeModelSelect';
 import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
 
@@ -86,10 +86,10 @@ function NewJobForm({
       () =>
         createJobCard({
           customerId: isNew ? 0 : sel.customerId,
-          newCustomer: isNew ?{ name: f.name, phone: f.phone, nic: f.nic, address: f.address } : undefined,
+          newCustomer: isNew ? { name: f.name, phone: f.phone, nic: f.nic, address: f.address } : undefined,
           bikeId: isNew ? 0 : sel.bikeId,
           newBike: isNew
-            ? { plateNumber: f.plateNumber, makeModel: f.makeModel, year: f.year, chassisNo: f.chassisNo, engineNo: f.engineNo }
+            ? { plateNumber: f.plateNumber, tempNumber: f.tempNumber, makeModel: f.makeModel, year: f.year, chassisNo: f.chassisNo, engineNo: f.engineNo }
             : undefined,
           odometerIn: odometer,
           serviceTypes: serviceTypes.join(', '),
@@ -142,10 +142,7 @@ function NewJobForm({
               )
             }
           >
-            <div>
-              <label className={labelCls}>Registration Plate No *</label>
-              <PlateInput required name="plateNumber" />
-            </div>
+            <PlateFields />
             <div>
               <label className={labelCls}>Model</label>
               <BikeModelSelect name="makeModel" />
@@ -188,7 +185,14 @@ function NewJobForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className={labelCls}>Odometer Reading (km)</label>
-          <input type="number" min={0} value={odometer || ''} placeholder="e.g. 12500" onChange={(e) => setOdometer(Number(e.target.value))} className={inputCls} />
+          <input
+            type="number"
+            min={0}
+            value={odometer || ''}
+            placeholder="e.g. 12500"
+            onChange={(e) => setOdometer(Number(e.target.value))}
+            className={inputCls}
+          />
         </div>
       </div>
       <div>

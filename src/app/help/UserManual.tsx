@@ -212,8 +212,9 @@ export function UserManual() {
           />
           <P>
             Type the plate any way you like (“wpbaa4821” or “WP BAA 4821”). The system stores it in one standard format, WP BAA-4821, and refuses a plate that
-            is already registered. For a bike with no number plate yet, tick <B>Unregistered bike</B> under the plate boxes and type the number you use for it
-            (for example the chassis number); it is saved as “UNREG …” and can be searched everywhere like any plate.
+            is already registered. For a bike with no number plate yet, leave the plate empty and fill <B>Unregistered No.</B> with the number you use for it
+            (for example the chassis number). Until the plate arrives the bike shows as “UNREG …”. When it arrives, edit the bike and type the plate: the
+            Unregistered No. stays on the bike and can still be searched.
           </P>
           <H3>Adding, editing and deleting</H3>
           <Bullets

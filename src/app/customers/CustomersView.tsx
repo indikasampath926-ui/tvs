@@ -8,7 +8,7 @@ import { Modal, ModalFooter, Plate, btn, cardCls, formToObject, inputCls, labelC
 import { isoDate } from '@/lib/format';
 import { formatPlate } from '@/lib/plate';
 import type { Bike, Customer, ServiceCategory } from '@/lib/types';
-import { PlateInput } from '@/components/PlateInput';
+import { PlateFields } from '@/components/PlateFields';
 import { BikeModelSelect } from '@/components/BikeModelSelect';
 import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
 import { useCan } from '@/components/Permissions';
@@ -42,7 +42,7 @@ export function CustomersView({
       const own = bikes.filter((b) => b.customerId === c.id);
       return (
         [c.name, c.phone, c.nic ?? '', c.code].some((v) => v.toLowerCase().includes(s)) ||
-        own.some((b) => b.plateNumber.toLowerCase().includes(s) || b.makeModel.toLowerCase().includes(s))
+        own.some((b) => b.plateNumber.toLowerCase().includes(s) || (b.tempNumber ?? '').toLowerCase().includes(s) || b.makeModel.toLowerCase().includes(s))
       );
     });
   }, [q, customers, bikes]);
@@ -255,10 +255,7 @@ function BikeFields({
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
-          <label className={labelCls}>Registration Plate No *</label>
-          <PlateInput required name="plateNumber" />
-        </div>
+        <PlateFields />
         <div>
           <label className={labelCls}>Model *</label>
           <BikeModelSelect name="makeModel" allowAdd />
@@ -306,6 +303,7 @@ function BikeFields({
 function bikeFrom(f: Record<string, string>) {
   return {
     plateNumber: f.plateNumber,
+    tempNumber: f.tempNumber,
     makeModel: f.makeModel,
     mileage: f.mileage,
     year: f.year,
@@ -403,10 +401,7 @@ function EditBikeForm({ bike, onClose }: { bike: Bike; onClose: () => void }) {
       className="space-y-4 p-6"
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
-          <label className={labelCls}>Registration Plate No *</label>
-          <PlateInput required name="plateNumber" defaultValue={bike.plateNumber} />
-        </div>
+        <PlateFields plate={bike.plateNumber} tempNumber={bike.tempNumber} />
         <div>
           <label className={labelCls}>Model *</label>
           <BikeModelSelect name="makeModel" defaultValue={bike.makeModel} allowAdd />

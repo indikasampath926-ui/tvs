@@ -24,6 +24,7 @@ export default async function setup() {
       ['purchase_invoices', 'paid_amount'],
       ['purchase_payments', 'method'],
       ['purchase_payments', 'cheque_status'],
+      ['bikes', 'temp_number'],
       ['job_cards', 'service_types'],
       ['service_reminders', 'details'],
     ]) {

@@ -31,9 +31,9 @@ export async function registerCustomer(customer: CustomerInput, bike: BikeInput)
         conn,
       );
       const bikeRes = await execute(
-        `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, fuel_type, current_mileage)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [res.insertId, b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage],
+        `INSERT INTO bikes (customer_id, plate_number, temp_number, make_model, chassis_no, engine_no, model_year, fuel_type, current_mileage)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [res.insertId, b.plateNumber, b.tempNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage],
         conn,
       );
       await addReminder(conn, bikeRes.insertId, b.reminderDate, b.serviceTypes);
@@ -70,9 +70,9 @@ export async function addBike(customerId: number, bike: BikeInput) {
     if (!cust) throw new UserError('Customer not found.');
     return withTransaction(async (conn) => {
       const bikeRes = await execute(
-        `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, fuel_type, current_mileage)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [cid, b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage],
+        `INSERT INTO bikes (customer_id, plate_number, temp_number, make_model, chassis_no, engine_no, model_year, fuel_type, current_mileage)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [cid, b.plateNumber, b.tempNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage],
         conn,
       );
       await addReminder(conn, bikeRes.insertId, b.reminderDate, b.serviceTypes);
@@ -91,8 +91,8 @@ export async function updateBike(bikeId: number, bike: BikeInput) {
     const [taken] = await query('SELECT 1 FROM bikes WHERE plate_number = ? AND id <> ?', [b.plateNumber, bid]);
     if (taken) throw new UserError(`Motorcycle ${b.plateNumber} is already registered.`);
     const res = await execute(
-      `UPDATE bikes SET plate_number = ?, make_model = ?, chassis_no = ?, engine_no = ?, model_year = ?, fuel_type = ?, current_mileage = ? WHERE id = ?`,
-      [b.plateNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage, bid],
+      `UPDATE bikes SET plate_number = ?, temp_number = ?, make_model = ?, chassis_no = ?, engine_no = ?, model_year = ?, fuel_type = ?, current_mileage = ? WHERE id = ?`,
+      [b.plateNumber, b.tempNumber, b.makeModel, b.chassisNo, b.engineNo, b.year, await modelFuel(b.makeModel), b.mileage, bid],
     );
     if (res.affectedRows === 0) throw new UserError('Motorcycle not found.');
     await logActivity(pool, 'Customers', `Updated motorcycle ${b.plateNumber} (${b.makeModel})`);

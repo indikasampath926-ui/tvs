@@ -132,7 +132,7 @@ export async function getCustomer(id: number): Promise<Customer | null> {
 
 export async function getBikes(customerId?: number): Promise<Bike[]> {
   return query<Bike>(
-    `SELECT id, customer_id AS customerId, plate_number AS plateNumber, make_model AS makeModel,
+    `SELECT id, customer_id AS customerId, plate_number AS plateNumber, temp_number AS tempNumber, make_model AS makeModel,
             chassis_no AS chassisNo, engine_no AS engineNo, model_year AS year,
             COALESCE(fuel_type, (SELECT m.fuel_type FROM bike_models m WHERE m.name = bikes.make_model)) AS fuelType,
             current_mileage AS mileage

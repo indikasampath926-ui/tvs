@@ -32,11 +32,14 @@ describe('bike registration', () => {
     expect(r).toEqual({ note: 'Full Service, Oil Change', status: 'Pending' });
   });
 
-  it('registers an unregistered bike by its number, and refuses the same number twice', async () => {
-    ok(await register('UNREG md2a11cz5lca12345'));
-    expect(await bikeId('UNREG MD2A11CZ5LCA12345')).toBeGreaterThan(0);
-    fails(await register('unreg MD2A11CZ5LCA12345'), /already exists/);
-    fails(await register('UNREG '), /not valid|required/);
+  it('registers a bike with only an Unregistered No., then keeps that number when the plate arrives', async () => {
+    ok(await register('', { tempNumber: 'md2a11cz5lca12345' }));
+    const id = await bikeId('UNREG MD2A11CZ5LCA12345');
+    expect((await one<{ t: string }>('SELECT temp_number AS t FROM bikes WHERE id = ?', [id])).t).toBe('MD2A11CZ5LCA12345');
+    fails(await register('', { tempNumber: 'MD2A11CZ5LCA12345' }), /already/);
+    fails(await register(''), /Unregistered No/);
+    ok(await updateBike(id, { plateNumber: 'wpbaa4821', tempNumber: 'MD2A11CZ5LCA12345', makeModel: 'TVS Apache RTR 160', mileage: '15400' }));
+    expect(await one('SELECT plate_number AS plate, temp_number AS t FROM bikes WHERE id = ?', [id])).toEqual({ plate: 'WP BAA-4821', t: 'MD2A11CZ5LCA12345' });
   });
 
   it('refuses a duplicate plate', async () => {

@@ -153,6 +153,14 @@ const MIGRATIONS = [
     needed: (col) => !col,
     sql: `ALTER TABLE staff ADD COLUMN labor_share_pct DECIMAL(5,2) NULL AFTER overtime_rate`,
   },
+  {
+    // Unregistered No. for bikes without a number plate yet (kept after the plate arrives, still searchable).
+    name: 'bikes.temp_number',
+    table: 'bikes',
+    column: 'temp_number',
+    needed: (col) => !col,
+    sql: `ALTER TABLE bikes ADD COLUMN temp_number VARCHAR(25) NULL AFTER plate_number`,
+  },
   // Supplier invoices laid out like the supplier's bill: credit period, delivery date, CO no, line discounts.
   // cheque_status: Upcoming Cheques — Pending until the cheque has cleared, then Done.
   ...[

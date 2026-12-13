@@ -41,7 +41,8 @@ CREATE TABLE customers (
 CREATE TABLE bikes (
   id              INT AUTO_INCREMENT PRIMARY KEY,
   customer_id     INT NOT NULL,
-  plate_number    VARCHAR(25)  NOT NULL UNIQUE,        -- WP BAA-4821
+  plate_number    VARCHAR(25)  NOT NULL UNIQUE,        -- WP BAA-4821 (no plate yet: 'UNREG ' + temp_number)
+  temp_number     VARCHAR(25)  NULL,                   -- Unregistered No. (chassis / temporary no.), kept after the plate arrives
   make_model      VARCHAR(100) NOT NULL,
   chassis_no      VARCHAR(50),
   engine_no       VARCHAR(50),

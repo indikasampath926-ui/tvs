@@ -108,7 +108,10 @@ export type FuelType = 'Petrol' | 'EV';
 export interface Bike {
   id: number;
   customerId: number;
+  /** Registration plate; a bike without one is saved as "UNREG <tempNumber>". */
   plateNumber: string;
+  /** Unregistered No. (chassis / temporary no.) — kept after the plate arrives. */
+  tempNumber: string | null;
   makeModel: string;
   chassisNo: string | null;
   engineNo: string | null;

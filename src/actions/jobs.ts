@@ -101,9 +101,9 @@ export async function createJobCard(input: NewJobInput) {
       }
       if (newBike) {
         const bikeRes = await execute(
-          `INSERT INTO bikes (customer_id, plate_number, make_model, chassis_no, engine_no, model_year, current_mileage)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [customerId, newBike.plateNumber, newBike.makeModel, newBike.chassisNo, newBike.engineNo, newBike.year, newBike.mileage],
+          `INSERT INTO bikes (customer_id, plate_number, temp_number, make_model, chassis_no, engine_no, model_year, current_mileage)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [customerId, newBike.plateNumber, newBike.tempNumber, newBike.makeModel, newBike.chassisNo, newBike.engineNo, newBike.year, newBike.mileage],
           conn,
         );
         bikeId = bikeRes.insertId;

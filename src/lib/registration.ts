@@ -1,8 +1,11 @@
 import { UserError, dateStr, num, text } from './action-utils';
-import { PLATE_HINT, formatPlate, isValidPlate } from './plate';
+import { PLATE_HINT, UNREG_MAX, UNREG_PREFIX, formatPlate, isUnregistered, isValidPlate, tidyUnreg } from './plate';
 
 export interface BikeInput {
+  /** May be empty when tempNumber is given (bike without a plate yet). */
   plateNumber: string;
+  /** Unregistered No. (chassis / temporary no.). */
+  tempNumber?: string;
   makeModel: string;
   mileage: number | string;
   chassisNo?: string;
@@ -23,11 +26,17 @@ export interface CustomerInput {
 
 /** Validates and normalises motorcycle details from a form (server side). Only the plate is required when `quick` is set. */
 export function cleanBike(b: BikeInput, { quick = false } = {}) {
-  const plateNumber = formatPlate(text(b.plateNumber, 'Registration plate', { required: true, max: 25 }));
-  if (!isValidPlate(plateNumber)) throw new UserError(`Registration plate "${plateNumber}" is not valid. ${PLATE_HINT}`);
+  const tempNumber = tidyUnreg(text(b.tempNumber, 'Unregistered No.', { max: 50 })).trim() || null;
+  if (tempNumber && tempNumber.length > UNREG_MAX) throw new UserError(`Unregistered No. can be at most ${UNREG_MAX} characters.`);
+  const typed = formatPlate(text(b.plateNumber, 'Registration plate', { max: 25 }));
+  if (!typed && !tempNumber) throw new UserError('Enter the registration plate, or the Unregistered No. for a bike without a plate yet.');
+  if (typed && (isUnregistered(typed) || !isValidPlate(typed))) throw new UserError(`Registration plate "${typed}" is not valid. ${PLATE_HINT}`);
+  // No plate yet: the bike is filed under "UNREG <no>" until the plate is entered.
+  const plateNumber = typed || `${UNREG_PREFIX} ${tempNumber}`;
   if (b.serviceTypes?.trim() && !b.reminderDate) throw new UserError('Pick a Service Reminder date for the selected service types.');
   return {
     plateNumber,
+    tempNumber,
     makeModel: text(b.makeModel, 'Model', { required: !quick, max: 100 }),
     mileage: num(b.mileage || 0, 'Odometer', { min: 0, int: true }),
     chassisNo: text(b.chassisNo, 'Chassis number', { max: 50 }).toUpperCase() || null,

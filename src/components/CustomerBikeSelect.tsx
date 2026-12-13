@@ -35,7 +35,12 @@ export function CustomerBikeSelect({
     () =>
       [...bikes]
         .sort((a, b) => a.plateNumber.localeCompare(b.plateNumber))
-        .map((b) => ({ value: b.id, label: b.plateNumber, hint: b.makeModel })),
+        // The Unregistered No. is in the hint, so a bike can still be found by it after its plate arrives.
+        .map((b) => ({
+          value: b.id,
+          label: b.plateNumber,
+          hint: b.tempNumber && !b.plateNumber.endsWith(b.tempNumber) ? `${b.makeModel} • ${b.tempNumber}` : b.makeModel,
+        })),
     [bikes],
   );
   const customerOptions = useMemo(() => customers.map((c) => ({ value: c.id, label: c.name, hint: c.phone })), [customers]);
@@ -79,9 +84,7 @@ export function CustomerBikeSelect({
           disabled={disabled}
           placeholder="Select customer name"
           emptyText="No customer with that name or phone"
-          onChange={(cid) =>
-            onChange(cid, plateOptional ? 0 : (bikes.find((b) => b.customerId === cid)?.id ?? 0))
-          }
+          onChange={(cid) => onChange(cid, plateOptional ? 0 : (bikes.find((b) => b.customerId === cid)?.id ?? 0))}
         />
       </div>
     </div>
