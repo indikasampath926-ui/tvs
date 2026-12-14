@@ -541,9 +541,9 @@ export function UserManual() {
           <Bullets
             items={[
               <>
-                <B>Cash Deposit</B>: cash from the shop paid into the bank. The Cash Ledger gets a <B>Bank Deposit</B> line (cash in hand goes down) and the
-                bank&apos;s balance goes up. It can&apos;t be more than the cash in hand on that day. The same deposit can be made from the Cash Ledger: pick
-                the category <B>Bank Ledger (deposit cash to a bank)</B> and the bank.
+                <B>Cash Deposit</B> (cash from the shop paid into the bank) is made from the <B>Cash Ledger</B>: pick the category{' '}
+                <B>Bank Ledger (deposit cash to a bank)</B> and the bank. The Cash Ledger gets a <B>Bank Deposit</B> line (cash in hand goes down), the
+                bank&apos;s balance goes up, and the deposit shows here as <B>Cash Deposit</B>. It can&apos;t be more than the cash in hand on that day.
               </>,
               <>
                 <B>Deposit</B>: other money into the bank (cheque, transfer…). If it is earnings, pick an <B>Income</B> category (e.g. Customer Payment); leave

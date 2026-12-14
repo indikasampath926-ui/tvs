@@ -32,6 +32,9 @@ const TYPE_CLS: Record<BankTxnType, string> = {
   Withdrawal: 'border-rose-200 bg-rose-50 text-rose-700',
 };
 const TYPES: BankTxnType[] = ['Cash Deposit', 'Deposit', 'Withdrawal'];
+// Cash deposits are made from the Cash Ledger (Bank Ledger category), so the entry form offers only these.
+const ENTRY_TYPES = ['Deposit', 'Withdrawal'] as const;
+type EntryType = (typeof ENTRY_TYPES)[number];
 const filterSelCls = 'w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none sm:w-48';
 const exportBtnCls =
   'inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50';
@@ -50,12 +53,10 @@ const bankLabel = (b: Bank) => (b.accountNo ? `${b.name} (${b.accountNo})` : b.n
 export function BankLedgerView({
   banks,
   txns,
-  cashInHand,
   categories,
 }: {
   banks: Bank[];
   txns: BankTransaction[];
-  cashInHand: number;
   /** Settings → Bank Categories: income (deposits), expense / owner drawings (withdrawals). */
   categories: Category[];
 }) {
@@ -262,14 +263,7 @@ export function BankLedgerView({
             <div className="border-b border-slate-200 px-5 py-3">
               <h3 className="text-base font-semibold text-slate-900">Add Bank Ledger Entry</h3>
             </div>
-            <EntryForm
-              key={entryKey}
-              banks={banks}
-              categories={categories}
-              defaultBank={bankF}
-              cashInHand={cashInHand}
-              onDone={() => setEntryKey((k) => k + 1)}
-            />
+            <EntryForm key={entryKey} banks={banks} categories={categories} defaultBank={bankF} onDone={() => setEntryKey((k) => k + 1)} />
           </div>
         )}
 
@@ -483,35 +477,22 @@ export function BankLedgerView({
 }
 
 /** Inline entry form (left), like the Cash Ledger's "Add Cash Ledger Entry". */
-function EntryForm({
-  banks,
-  categories,
-  defaultBank,
-  cashInHand,
-  onDone,
-}: {
-  banks: Bank[];
-  categories: Category[];
-  defaultBank: number;
-  cashInHand: number;
-  onDone: () => void;
-}) {
+function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; categories: Category[]; defaultBank: number; onDone: () => void }) {
   const { pending, run } = useAction();
   const [bankId, setBankId] = useState(defaultBank || banks[0]?.id || 0);
-  const [type, setType] = useState<BankTxnType>('Cash Deposit');
+  const [type, setType] = useState<EntryType>('Deposit');
   const [date, setDate] = useState(isoDate());
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [category, setCategory] = useState('');
   if (!banks.length) return <p className="p-5 text-sm text-slate-500">Add a bank first (the + Add Bank box above).</p>;
   const amt = Number(amount) || 0;
-  const tooMuch = type === 'Cash Deposit' && date === isoDate() && amt > cashInHand;
   const fitting = categories.filter((c) => kindFitsType(c.kind, type));
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => addBankEntry({ bankId, date, type, amount, note, category: type === 'Cash Deposit' ? '' : category }), onDone);
+        run(() => addBankEntry({ bankId, date, type, amount, note, category }), onDone);
       }}
       className="space-y-3 p-5"
     >
@@ -527,8 +508,8 @@ function EntryForm({
       </div>
       <div>
         <label className={labelCls}>Type *</label>
-        <div className="grid grid-cols-3 gap-1.5">
-          {TYPES.map((t) => (
+        <div className="grid grid-cols-2 gap-1.5">
+          {ENTRY_TYPES.map((t) => (
             <button
               key={t}
               type="button"
@@ -543,46 +524,42 @@ function EntryForm({
           ))}
         </div>
         <p className="mt-1 text-[11px] text-slate-500">
-          {type === 'Cash Deposit'
-            ? `Cash from the Cash Ledger into the bank — cash in hand goes down, the bank goes up. Cash in hand now: ${formatLKR(cashInHand)}.`
-            : type === 'Deposit'
-              ? 'Other money into the bank (cheque, transfer…). The Cash Ledger is not changed.'
-              : 'Money taken out of the bank. The Cash Ledger is not changed.'}
+          {type === 'Deposit'
+            ? 'Money into the bank (cheque, transfer…). The Cash Ledger is not changed — to bank shop cash, use the Bank Ledger category in the Cash Ledger.'
+            : 'Money taken out of the bank. The Cash Ledger is not changed.'}
         </p>
       </div>
-      {type !== 'Cash Deposit' && (
-        <div>
-          <label className={labelCls}>
-            {type === 'Deposit' ? 'Income Category' : 'Category'} {type === 'Withdrawal' && fitting.length > 0 && '*'}
-          </label>
-          {fitting.length ? (
-            <select required={type === 'Withdrawal'} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
-              <option value="">{type === 'Deposit' ? '— Not income (transfer, loan…) —' : '— Select category —'}</option>
-              {(['income', 'expense', 'drawings'] as const).map((k) => {
-                const list = fitting.filter((c) => c.kind === k);
-                return (
-                  list.length > 0 && (
-                    <optgroup key={k} label={BANK_CATEGORY_KIND_LABELS[k]}>
-                      {list.map((c) => (
-                        <option key={c.name} value={c.name}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )
-                );
-              })}
-            </select>
-          ) : (
-            <p className="text-[11px] text-slate-500">
-              No {type === 'Deposit' ? 'income' : 'expense / drawings'} categories yet — add them in Settings → Bank Categories.
-            </p>
-          )}
-          {type === 'Withdrawal' && fitting.find((c) => c.name === category)?.kind === 'drawings' && (
-            <p className="mt-1 text-[11px] text-amber-700">Owner drawings are not an expense — they don&apos;t reduce net profit.</p>
-          )}
-        </div>
-      )}
+      <div>
+        <label className={labelCls}>
+          {type === 'Deposit' ? 'Income Category' : 'Category'} {type === 'Withdrawal' && fitting.length > 0 && '*'}
+        </label>
+        {fitting.length ? (
+          <select required={type === 'Withdrawal'} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
+            <option value="">{type === 'Deposit' ? '— Not income (transfer, loan…) —' : '— Select category —'}</option>
+            {(['income', 'expense', 'drawings'] as const).map((k) => {
+              const list = fitting.filter((c) => c.kind === k);
+              return (
+                list.length > 0 && (
+                  <optgroup key={k} label={BANK_CATEGORY_KIND_LABELS[k]}>
+                    {list.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )
+              );
+            })}
+          </select>
+        ) : (
+          <p className="text-[11px] text-slate-500">
+            No {type === 'Deposit' ? 'income' : 'expense / drawings'} categories yet — add them in Settings → Bank Categories.
+          </p>
+        )}
+        {type === 'Withdrawal' && fitting.find((c) => c.name === category)?.kind === 'drawings' && (
+          <p className="mt-1 text-[11px] text-amber-700">Owner drawings are not an expense — they don&apos;t reduce net profit.</p>
+        )}
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelCls}>Date *</label>
@@ -598,16 +575,15 @@ function EntryForm({
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="0.00"
-            className={`${inputCls} ${tooMuch ? 'border-rose-300 bg-rose-50' : ''}`}
+            className={inputCls}
           />
         </div>
       </div>
-      {tooMuch && <p className="-mt-1 text-[11px] font-semibold text-rose-600">More than the cash in hand ({formatLKR(cashInHand)}).</p>}
       <div>
         <label className={labelCls}>Description</label>
         <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={150} placeholder="Optional — e.g. slip no." className={inputCls} />
       </div>
-      <ModalFooter onCancel={onDone} submitLabel={type === 'Cash Deposit' ? 'Deposit Cash' : `Save ${type}`} pending={pending} disabled={!amt || tooMuch} />
+      <ModalFooter onCancel={onDone} submitLabel={`Save ${type}`} pending={pending} disabled={!amt} />
     </form>
   );
 }
