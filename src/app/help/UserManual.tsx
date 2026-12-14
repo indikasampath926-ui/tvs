@@ -332,7 +332,10 @@ export function UserManual() {
               <>
                 Open the job&apos;s details and press <B>Generate Invoice</B>.
               </>,
-              'Check the parts and labour lines. You can still adjust them here.',
+              <>
+                Check the parts and labour lines. You can still adjust them here. A part line can have its own <B>Discount</B> in rupees, or tick its <B>%</B>{' '}
+                box to enter a percentage of that line (it follows the line if you change the qty or price).
+              </>,
               <>
                 Enter any <B>Bill Discount</B> in rupees, or tick <B>%</B> to enter it as a percentage of the subtotal. The <B>Net Total</B> updates.
               </>,
