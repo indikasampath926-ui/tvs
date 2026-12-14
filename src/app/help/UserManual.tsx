@@ -337,7 +337,8 @@ export function UserManual() {
                 Enter any <B>Bill Discount</B> in rupees, or tick <B>%</B> to enter it as a percentage of the subtotal. The <B>Net Total</B> updates.
               </>,
               <>
-                Enter how the customer pays. You can split one bill across <B>Cash</B>, <B>Card</B> and <B>Bank Transfer</B>.
+                Enter how the customer pays. You can split one bill across <B>Cash</B>, <B>Card</B> and <B>Bank Transfer</B>. For a bank transfer pick the bank
+                it was paid <B>into</B> (required once you have banks in the Bank Ledger); for a card payment you can pick the bank it settles into.
               </>,
               <>
                 Optionally set <B>Next Service (km)</B> and a reminder date for the next visit.
@@ -360,6 +361,17 @@ export function UserManual() {
             ]}
           />
           <P>Only the cash part of a payment goes into the Cash Ledger. Card and bank payments do not change cash in hand.</P>
+          <H3>Bank payments and the Bank Ledger</H3>
+          <P>
+            A Card or Bank Transfer payment with a bank picked — at invoicing, on <B>Record Payment</B>, or when an invoice is updated — is also written to the{' '}
+            <B>Bank Ledger</B> as a <B>Credit</B> (Deposit) in that bank: dated the day it was paid, with the invoice number, customer and method, and marked
+            “payment on INV-…”. Each payment makes exactly one entry: saving or re-issuing the invoice again adds an entry only for new money taken.
+          </P>
+          <P>
+            To undo a payment taken by mistake, open the invoice and press <B>Payments</B>, then <B>Reverse</B> on that payment (needs the Invoices Edit
+            privilege). The amount goes back on the customer&apos;s credit and its Bank Ledger entry (or Cash Ledger line, for cash) is removed. Deleting the
+            entry in the Bank Ledger does the same. To change a payment, reverse it and take it again.
+          </P>
           <H3>Collecting a credit balance</H3>
           <Steps
             items={[

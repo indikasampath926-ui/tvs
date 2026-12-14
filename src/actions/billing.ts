@@ -8,29 +8,33 @@ import { insertItems, sanitizeItems } from '@/lib/line-items';
 import { settleInvoice, syncJobInvoice } from '@/lib/invoice-sync';
 import { reminderNote, saveInvoiceReminder } from '@/lib/reminders';
 import { getInvoices } from '@/lib/data';
-import { SETTLEMENT_METHODS, type Invoice, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
+import { addInvoicePayments, checkPaymentBanks, reverseInvoicePayment } from '@/lib/invoice-payments';
+import { BANKED_METHODS, SETTLEMENT_METHODS, type Invoice, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Validates payment lines; merges lines with the same method; total may not exceed `max`. */
+/** Validates payment lines; merges lines with the same method (and bank); total may not exceed `max`. Banks are checked by checkPaymentBanks. */
 function cleanPayments(raw: unknown, max: number, { required = false } = {}): PaymentLine[] {
   if (!Array.isArray(raw)) throw new UserError('Invalid payment details.');
   if (raw.length > 10) throw new UserError('Too many payment lines.');
-  const merged = new Map<PaymentLine['method'], number>();
+  const merged = new Map<string, PaymentLine>();
   for (const r of raw) {
     const amount = num(r?.amount || 0, 'Payment amount', { min: 0 });
     if (amount === 0) continue;
     const method = oneOf(r?.method, SETTLEMENT_METHODS, 'payment method');
-    merged.set(method, round2((merged.get(method) ?? 0) + amount));
+    const bankId = BANKED_METHODS.includes(method) && Number(r?.bankId) > 0 ? Number(r.bankId) : null;
+    const key = `${method}|${bankId ?? ''}`;
+    const prev = merged.get(key);
+    merged.set(key, { method, amount: round2((prev?.amount ?? 0) + amount), bankId });
   }
-  const lines = [...merged].map(([method, amount]) => ({ method, amount }));
+  const lines = [...merged.values()];
   const total = round2(lines.reduce((s, l) => s + l.amount, 0));
   if (required && total <= 0) throw new UserError('Enter at least one payment amount.');
   if (total > round2(max)) throw new UserError(`Payments (${formatLKR(total)}) exceed the amount due (${formatLKR(max)}).`);
   return lines;
 }
 
-const describe = (lines: PaymentLine[]) => lines.map((l) => `${l.method} ${formatLKR(l.amount)}`).join(' + ');
+const describe = (lines: PaymentLine[]) => lines.map((l) => `${l.method}${l.bankId ? ' (to bank)' : ''} ${formatLKR(l.amount)}`).join(' + ');
 
 /**
  * Shared by job card invoices and Parts Sales: snapshot warranties, work out totals & payment status,
@@ -65,7 +69,7 @@ async function issueBill(
   const subtotal = calcItemsSubtotal(items);
   if (bill.discount > subtotal) throw new UserError('Discount cannot exceed the subtotal.');
   const total = round2(subtotal - bill.discount);
-  const payments = cleanPayments(bill.payments ?? [], total);
+  const payments = await checkPaymentBanks(conn, cleanPayments(bill.payments ?? [], total));
   const paid = round2(payments.reduce((s, p) => s + p.amount, 0));
   const balance = round2(total - paid);
   if (balance > 0 && !bill.customerId) throw new UserError('Credit needs a registered customer — pick one, or take the full amount now.');
@@ -101,14 +105,8 @@ async function issueBill(
   );
   await insertItems(conn, 'invoice_items', 'invoice_id', res.insertId, items);
 
-  if (payments.length) {
-    const note = balance > 0 ? 'Advance on credit bill' : 'Payment at invoicing';
-    await execute(
-      'INSERT INTO invoice_payments (invoice_id, payment_date, amount, payment_method, note) VALUES ?',
-      [payments.map((p) => [res.insertId, isoDate(), p.amount, p.method, note])],
-      conn,
-    );
-  }
+  // Payments into a bank are also written to the Bank Ledger (one entry per payment).
+  await addInvoicePayments(conn, res.insertId, isoDate(), payments, balance > 0 ? 'Advance on credit bill' : 'Payment at invoicing');
 
   // Deduct stock for every billed part, then warn about anything that dropped to its reorder level.
   const partItems = items.filter((i) => i.type === 'part' && i.partId);
@@ -310,19 +308,29 @@ export async function recordCreditPayment(invoiceId: number, input: { payments: 
       if (!inv) throw new UserError('Invoice not found.');
       const balance = round2(inv.total - inv.paid);
       if (balance <= 0) throw new UserError(`${inv.num} is already fully paid.`);
-      const payments = cleanPayments(input.payments, balance, { required: true });
+      const payments = await checkPaymentBanks(conn, cleanPayments(input.payments, balance, { required: true }));
       const amount = round2(payments.reduce((s, p) => s + p.amount, 0));
 
       const newPaid = round2(inv.paid + amount);
       const status = newPaid >= inv.total ? 'Paid' : 'Partial Credit';
       await execute('UPDATE invoices SET paid_amount = ?, status = ? WHERE id = ?', [newPaid, status, inv.id], conn);
-      await execute(
-        'INSERT INTO invoice_payments (invoice_id, payment_date, amount, payment_method, note) VALUES ?',
-        [payments.map((p) => [inv.id, isoDate(), p.amount, p.method, note])],
-        conn,
-      );
+      await addInvoicePayments(conn, inv.id, isoDate(), payments, note);
       await logActivity(conn, 'Billing & Credit', `Received ${describe(payments)} on ${inv.num} (${inv.customer})`);
       return `Recorded ${formatLKR(amount)} on ${inv.num}`;
+    });
+  });
+}
+
+/**
+ * Reverse (cancel) one payment taken on an invoice: it comes off the bill, that amount goes back on credit, and its
+ * Bank Ledger entry (bank payments) or Cash Ledger line (cash) disappears with it.
+ */
+export async function reverseInvoicePaymentAction(paymentId: number) {
+  return runAction(async () => {
+    await requirePermission('billing', 'edit');
+    return withTransaction(async (conn) => {
+      const r = await reverseInvoicePayment(conn, paymentId);
+      return `Payment of ${formatLKR(r.amount)} reversed on ${r.invoiceNumber}${r.bank ? ` — removed from ${r.bank} in the Bank Ledger` : ''}`;
     });
   });
 }
@@ -374,14 +382,11 @@ export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
         [inv.id],
         conn,
       );
-      const payments = cleanPayments(input.payments ?? [], round2(Number(cur.total) - Number(cur.paid)));
+      // Only the new money received now is added; payments already on the bill (and their Bank Ledger entries) are kept as they are.
+      const payments = await checkPaymentBanks(conn, cleanPayments(input.payments ?? [], round2(Number(cur.total) - Number(cur.paid))));
       const amount = round2(payments.reduce((s, p) => s + p.amount, 0));
       if (payments.length) {
-        await execute(
-          'INSERT INTO invoice_payments (invoice_id, payment_date, amount, payment_method, note) VALUES ?',
-          [payments.map((p) => [inv.id, isoDate(), p.amount, p.method, 'Payment on updated bill'])],
-          conn,
-        );
+        await addInvoicePayments(conn, inv.id, isoDate(), payments, 'Payment on updated bill');
         await execute('UPDATE invoices SET paid_amount = paid_amount + ? WHERE id = ?', [amount, inv.id], conn);
       }
       await execute('UPDATE invoices SET next_service_km = ? WHERE id = ?', [nextServiceKm, inv.id], conn);

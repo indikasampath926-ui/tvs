@@ -2,7 +2,8 @@
 
 import { Plus, Trash2 } from 'lucide-react';
 import { formatLKR } from '@/lib/format';
-import { SETTLEMENT_METHODS, type PaymentLine, type SettlementMethod } from '@/lib/types';
+import { BANKED_METHODS, SETTLEMENT_METHODS, type PaymentLine, type SettlementMethod } from '@/lib/types';
+import { usePaymentBanks } from './usePaymentBanks';
 
 const small = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none';
 
@@ -150,9 +151,46 @@ export function PaymentGrid({
   const paid = sumPayments(lines);
   const remaining = Math.round((due - paid - credit) * 100) / 100;
 
-  /** Rebuild the lines from one amount per method (zero amounts dropped). */
+  // Card / Bank Transfer money goes into one of the shop's banks: picked here, it is also recorded in the Bank Ledger.
+  const banks = usePaymentBanks();
+  const bankOf = (m: SettlementMethod) => lines.find((l) => l.method === m)?.bankId ?? null;
+  // A bank transfer with only one bank set up goes to that bank.
+  const defaultBank = (m: SettlementMethod) => (m === 'Bank Transfer' && banks.length === 1 ? banks[0].id : null);
+
+  /** Rebuild the lines from one amount per method (zero amounts dropped), keeping each method's bank. */
   const setAmount = (method: SettlementMethod, amount: number) =>
-    onChange(SETTLEMENT_METHODS.map((m) => ({ method: m, amount: m === method ? amount : amountOf(m) })).filter((l) => l.amount > 0));
+    onChange(
+      SETTLEMENT_METHODS.map((m) => ({
+        method: m,
+        amount: m === method ? amount : amountOf(m),
+        bankId: bankOf(m) ?? (m === method ? defaultBank(m) : null),
+      })).filter((l) => l.amount > 0),
+    );
+  const setBank = (method: SettlementMethod, bankId: number | null) => onChange(lines.map((l) => (l.method === method ? { ...l, bankId } : l)));
+
+  /** Bank picker under a Card / Bank Transfer row that has an amount. */
+  const bankRow = (m: SettlementMethod) => {
+    if (!BANKED_METHODS.includes(m) || amountOf(m) <= 0 || !banks.length) return null;
+    const missing = m === 'Bank Transfer' && !bankOf(m);
+    return (
+      <div key={`${m}-bank`} className="flex items-center gap-2">
+        <span className="w-28 shrink-0 text-right text-[11px] text-slate-500 sm:w-40">into bank</span>
+        <select
+          value={bankOf(m) ?? ''}
+          onChange={(e) => setBank(m, Number(e.target.value) || null)}
+          title="Also recorded in the Bank Ledger for this bank"
+          className={`${small} min-w-0 flex-1 py-1 text-xs ${missing ? 'border-rose-300 bg-rose-50 text-rose-700' : ''}`}
+        >
+          <option value="">{m === 'Bank Transfer' ? '— Pick the bank —' : '— Not into a bank —'}</option>
+          {banks.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.label}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  };
 
   const row = (key: string, label: React.ReactNode, amount: number, set: (v: number) => void, credit = false) => (
     <div key={key} className="flex items-center gap-2">
@@ -174,7 +212,7 @@ export function PaymentGrid({
 
   return (
     <div className="space-y-2">
-      {SETTLEMENT_METHODS.map((m) => row(m, LABELS[m], amountOf(m), (v) => setAmount(m, v)))}
+      {SETTLEMENT_METHODS.map((m) => [row(m, LABELS[m], amountOf(m), (v) => setAmount(m, v)), bankRow(m)])}
       {onCreditChange && row('credit', 'Credit (pay later)', credit, onCreditChange, true)}
 
       <div className="flex flex-wrap justify-end gap-3 pt-1 text-xs">

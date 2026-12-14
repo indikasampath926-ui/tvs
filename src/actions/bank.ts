@@ -1,11 +1,13 @@
 'use server';
 
-import { requirePermission } from '@/lib/session';
+import { getSessionUser, requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { kindFitsType, type BankCategoryKind, type BankTxnType } from '@/lib/types';
 import { getCashOpening } from '@/lib/data';
 import { formatLKR, isoDate } from '@/lib/format';
+import { reverseInvoicePayment } from '@/lib/invoice-payments';
+import { hasPerm } from '@/lib/permissions';
 
 export interface BankInput {
   name: string;
@@ -156,16 +158,25 @@ export async function addBankEntry(input: {
   });
 }
 
-/** Deleting a cash deposit also removes its Cash Ledger line (the cash comes back). */
+/**
+ * Deleting a cash deposit also removes its Cash Ledger line (the cash comes back). Deleting a customer's invoice payment
+ * reverses that payment on the invoice (the amount goes back on credit) — it also needs the Invoices Edit privilege.
+ */
 export async function deleteBankTransaction(txnId: number) {
   return runAction(async () => {
-    await requirePermission('bank', 'delete');
-    const [t] = await query<{ id: number; amount: number; type: string; expenseId: number | null; bank: string }>(
-      `SELECT t.id, t.amount, t.txn_type AS type, t.expense_id AS expenseId, b.name AS bank
+    const user = await requirePermission('bank', 'delete');
+    const [t] = await query<{ id: number; amount: number; type: string; expenseId: number | null; paymentId: number | null; bank: string }>(
+      `SELECT t.id, t.amount, t.txn_type AS type, t.expense_id AS expenseId, t.invoice_payment_id AS paymentId, b.name AS bank
        FROM bank_transactions t JOIN banks b ON b.id = t.bank_id WHERE t.id = ?`,
       [id(txnId, 'Transaction')],
     );
     if (!t) throw new UserError('Transaction not found.');
+    if (t.paymentId) {
+      if (!hasPerm(user.permissions, 'billing', 'edit'))
+        throw new UserError('This is a customer payment on an invoice — deleting it reverses the payment, which needs the Invoices Edit privilege.');
+      const r = await withTransaction((conn) => reverseInvoicePayment(conn, t.paymentId!));
+      return `Payment of ${formatLKR(r.amount)} on ${r.invoiceNumber} reversed — ${r.invoiceNumber} is now ${r.status}`;
+    }
     await withTransaction(async (conn) => {
       await execute('DELETE FROM bank_transactions WHERE id = ?', [t.id], conn);
       if (t.expenseId) await execute('DELETE FROM expenses WHERE id = ?', [t.expenseId], conn);
@@ -173,4 +184,13 @@ export async function deleteBankTransaction(txnId: number) {
     });
     return `${t.type} deleted${t.expenseId ? ' — the cash is back in the Cash Ledger' : ''}`;
   });
+}
+
+/** Banks offered on invoice payments (Card / Bank Transfer). Signed-in users only. */
+export async function listPaymentBanks(): Promise<{ id: number; label: string }[]> {
+  if (!(await getSessionUser())) return [];
+  const rows = await query<{ id: number; name: string; accountNo: string | null }>(
+    'SELECT id, name, account_no AS accountNo FROM banks WHERE is_active = 1 ORDER BY name',
+  );
+  return rows.map((b) => ({ id: b.id, label: label(b) }));
 }

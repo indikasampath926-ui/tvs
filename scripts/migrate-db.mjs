@@ -28,6 +28,23 @@ const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD =
  */
 const MIGRATIONS = [
   {
+    // Invoice payments by Card / Bank Transfer into one of the shop's banks.
+    name: 'invoice_payments.bank_id',
+    table: 'invoice_payments',
+    column: 'bank_id',
+    needed: (col) => !col,
+    sql: `ALTER TABLE invoice_payments ADD COLUMN bank_id INT NULL AFTER payment_method`,
+  },
+  {
+    // The Bank Ledger deposit made by an invoice payment — unique, so a payment is never in the ledger twice.
+    name: 'bank_transactions.invoice_payment_id',
+    table: 'bank_transactions',
+    column: 'invoice_payment_id',
+    needed: (col) => !col,
+    sql: `ALTER TABLE bank_transactions ADD COLUMN invoice_payment_id INT NULL`,
+    then: `ALTER TABLE bank_transactions ADD UNIQUE INDEX uq_bank_txn_payment (invoice_payment_id)`,
+  },
+  {
     // Bank Ledger withdrawals: category from Settings → Bank Categories.
     name: 'bank_transactions.category',
     table: 'bank_transactions',

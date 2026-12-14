@@ -215,6 +215,7 @@ CREATE TABLE invoice_payments (
   payment_date   DATE NOT NULL,
   amount         DECIMAL(12,2) NOT NULL,
   payment_method ENUM('Cash','Card','Bank Transfer') NOT NULL,
+  bank_id        INT NULL,                              -- Card / Bank Transfer paid into this bank: also a Bank Ledger deposit
   note           VARCHAR(255),
   created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_payments_invoice FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE
@@ -414,7 +415,9 @@ CREATE TABLE bank_transactions (
   description VARCHAR(200) NOT NULL,
   expense_id  INT NULL,
   category    VARCHAR(60) NULL,                         -- Deposits / withdrawals: Settings → Bank Categories
+  invoice_payment_id INT NULL,                          -- a customer's invoice payment into this bank (one entry per payment)
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_bank_txn_payment (invoice_payment_id),
   INDEX idx_bank_txn (bank_id, txn_date),
   INDEX idx_bank_txn_expense (expense_id),
   CONSTRAINT fk_bank_txn_bank FOREIGN KEY (bank_id) REFERENCES banks(id)

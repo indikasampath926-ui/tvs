@@ -30,6 +30,8 @@ export default async function setup() {
       ['service_reminders', 'invoice_id'],
       ['bank_transactions', 'expense_id'],
       ['bank_transactions', 'category'],
+      ['bank_transactions', 'invoice_payment_id'],
+      ['invoice_payments', 'bank_id'],
       ['bank_withdrawal_categories', 'kind'],
       ['job_cards', 'service_types'],
       ['service_reminders', 'details'],

@@ -267,8 +267,9 @@ export async function getInvoices(opts: { id?: number; customerId?: number; jobO
   const payments = new Map<number, Payment[]>();
   if (ids.length) {
     const prow = await query<Payment & { invoiceId: number }>(
-      `SELECT id, invoice_id AS invoiceId, payment_date AS date, amount, payment_method AS method, note
-       FROM invoice_payments WHERE invoice_id IN (?) ORDER BY id`,
+      `SELECT ip.id, ip.invoice_id AS invoiceId, ip.payment_date AS date, ip.amount, ip.payment_method AS method, ip.note,
+              ip.bank_id AS bankId, b.name AS bankName
+       FROM invoice_payments ip LEFT JOIN banks b ON b.id = ip.bank_id WHERE ip.invoice_id IN (?) ORDER BY ip.id`,
       [ids],
     );
     for (const { invoiceId, ...p } of prow) {
@@ -736,8 +737,12 @@ export async function getBankCategories(): Promise<BankCategory[]> {
 export async function getBankTransactions(): Promise<BankTransaction[]> {
   const rows = await query<BankTransaction>(
     `SELECT t.id, t.bank_id AS bankId, t.txn_date AS date, t.txn_type AS type, t.amount, t.description, t.expense_id AS expenseId, t.category,
-            c.kind AS categoryKind
-     FROM bank_transactions t LEFT JOIN bank_withdrawal_categories c ON c.name = t.category ORDER BY t.txn_date DESC, t.id DESC`,
+            c.kind AS categoryKind, t.invoice_payment_id AS invoicePaymentId, i.invoice_number AS invoiceNumber
+     FROM bank_transactions t
+     LEFT JOIN bank_withdrawal_categories c ON c.name = t.category
+     LEFT JOIN invoice_payments ip ON ip.id = t.invoice_payment_id
+     LEFT JOIN invoices i ON i.id = ip.invoice_id
+     ORDER BY t.txn_date DESC, t.id DESC`,
   );
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
 }

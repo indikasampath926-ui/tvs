@@ -13,7 +13,12 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 export interface PaymentLine {
   method: SettlementMethod;
   amount: number;
+  /** Card / Bank Transfer: the shop bank it was paid into — also recorded in the Bank Ledger. */
+  bankId?: number | null;
 }
+
+/** Methods whose money lands in one of the shop's banks. */
+export const BANKED_METHODS: readonly SettlementMethod[] = ['Card', 'Bank Transfer'];
 
 /** Suggestions for the warranty field (free text is also allowed). */
 export const WARRANTY_SUGGESTIONS = ['No warranty', '1 month', '3 months', '6 months', '1 year', '2 years', '6 months / 10,000 km'] as const;
@@ -201,6 +206,9 @@ export interface Payment {
   amount: number;
   method: SettlementMethod;
   note: string | null;
+  /** Bank it was paid into (Card / Bank Transfer), also in the Bank Ledger. */
+  bankId: number | null;
+  bankName: string | null;
 }
 
 export interface Invoice {
@@ -331,6 +339,9 @@ export interface BankTransaction {
   category: string | null;
   /** That category's kind (null when uncategorised). */
   categoryKind: BankCategoryKind | null;
+  /** A customer's invoice payment into this bank (made from the invoice; deleting it reverses that payment). */
+  invoicePaymentId: number | null;
+  invoiceNumber: string | null;
 }
 
 /** income = deposits that are earnings; expense = withdrawals that are costs; drawings = the owner taking money out (not a cost). */

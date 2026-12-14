@@ -1,6 +1,8 @@
 'use client';
 
-import { Printer } from 'lucide-react';
+import { useState } from 'react';
+import { Printer, Wallet } from 'lucide-react';
+import { InvoicePaymentsModal } from './InvoicePayments';
 import { DocItemsTable, TotalRow } from './DocItemsTable';
 import { Modal, btn } from './ui';
 import { WhatsAppShareButton, paidByMethod } from './WhatsAppShare';
@@ -20,23 +22,33 @@ export function describePaymentMethods(i: Invoice): string {
 
 /** Print-preview modal for an invoice; the Print button prints only the document. */
 export function InvoicePrintModal({ invoice, onClose }: { invoice: Invoice | null; onClose: () => void }) {
+  // Payment history for this invoice (by id, so it never reopens on another invoice).
+  const [paymentsFor, setPaymentsFor] = useState<number | null>(null);
   return (
-    <Modal
-      open={!!invoice}
-      onClose={onClose}
-      title={`Invoice ${invoice?.invoiceNumber ?? ''}`}
-      size="max-w-2xl"
-      actions={
-        <>
-          {invoice && <WhatsAppShareButton invoice={invoice} />}
-          <button onClick={() => printDocument('A5', onClose)} className={btn('primary', 'sm')}>
-            <Printer className="h-3.5 w-3.5" /> Print Invoice (A5)
-          </button>
-        </>
-      }
-    >
-      {invoice && <InvoiceDocument inv={invoice} />}
-    </Modal>
+    <>
+      <Modal
+        open={!!invoice}
+        onClose={onClose}
+        title={`Invoice ${invoice?.invoiceNumber ?? ''}`}
+        size="max-w-2xl"
+        actions={
+          <>
+            {invoice && invoice.payments.length > 0 && (
+              <button onClick={() => setPaymentsFor(invoice.id)} className={btn('secondary', 'sm')} title="Payments taken on this invoice (reverse a payment)">
+                <Wallet className="h-3.5 w-3.5" /> Payments ({invoice.payments.length})
+              </button>
+            )}
+            {invoice && <WhatsAppShareButton invoice={invoice} />}
+            <button onClick={() => printDocument('A5', onClose)} className={btn('primary', 'sm')}>
+              <Printer className="h-3.5 w-3.5" /> Print Invoice (A5)
+            </button>
+          </>
+        }
+      >
+        {invoice && <InvoiceDocument inv={invoice} />}
+      </Modal>
+      {invoice && paymentsFor === invoice.id && <InvoicePaymentsModal key={invoice.id} invoice={invoice} open onClose={() => setPaymentsFor(null)} />}
+    </>
   );
 }
 

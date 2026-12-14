@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addLaborToJob, addPartToJob, createJobCard, deleteJobCard, removeJobItem, saveJobItems, updateJobCard, updateJobStatus } from '@/actions/jobs';
-import { createInvoice, getUnpaidInvoices, recordCreditPayment, updateJobInvoice } from '@/actions/billing';
-import { getCashOpening, getPayroll } from '@/lib/data';
+import { createInvoice, getUnpaidInvoices, recordCreditPayment, reverseInvoicePaymentAction, updateJobInvoice } from '@/actions/billing';
+import { addBank, deleteBankTransaction } from '@/actions/bank';
+import { getBankTransactions, getBanks, getCashOpening, getPayroll } from '@/lib/data';
 import { isoDate } from '@/lib/format';
 import { execute, query } from '@/lib/db';
 import { getJobInvoicePartLines, saveJobPartEmployees } from '@/actions/parts-incentive';
@@ -337,5 +338,136 @@ describe('invoicing a job card', () => {
     expect(await invoice()).toMatchObject({ paid: 6000, status: 'Paid' });
     expect(await getCashOpening(tomorrow())).toBe(5000); // 3,000 + 2,000 cash (bank not counted)
     fails(await recordCreditPayment(inv.id, { payments: [{ method: 'Cash', amount: 1 }] }), /already fully paid/);
+  });
+});
+
+describe('invoice payments into a bank → Bank Ledger', () => {
+  const bankTxns = () =>
+    query<{ bankId: number; type: string; amount: number; description: string; paymentId: number }>(
+      'SELECT bank_id AS bankId, txn_type AS type, amount, description, invoice_payment_id AS paymentId FROM bank_transactions ORDER BY id',
+    );
+  const bankBalance = async (bankId: number) => (await getBanks()).find((b) => b.id === bankId)!.balance;
+
+  async function setup() {
+    ok(await addBank({ name: 'BOC', accountNo: '8678766' }));
+    ok(await addBank({ name: 'RDB' }));
+    const banks = await getBanks();
+    const job = await openJob();
+    ok(await addPartToJob(job.id, partId, 2)); // 5,000
+    ok(await addLaborToJob(job.id, staffId, 1500)); // 6,500
+    return { job, boc: banks.find((b) => b.name === 'BOC')!.id, rdb: banks.find((b) => b.name === 'RDB')!.id };
+  }
+
+  it('records a bank payment at invoicing (full or part) as one credit in that bank, dated, with the invoice no.', async () => {
+    const { job, boc } = await setup();
+    // Bank Transfer must say which bank once banks exist.
+    fails(
+      await createInvoice({
+        jobCardId: job.id,
+        customerId: job.customerId,
+        bikeId: job.bikeId,
+        discount: 0,
+        payments: [{ method: 'Bank Transfer', amount: 2000 }],
+      }),
+      /Pick the bank/,
+    );
+    ok(
+      await createInvoice({
+        jobCardId: job.id,
+        customerId: job.customerId,
+        bikeId: job.bikeId,
+        discount: 0,
+        payments: [
+          { method: 'Bank Transfer', amount: 2000, bankId: boc },
+          { method: 'Cash', amount: 1000, bankId: boc }, // cash never goes to a bank
+          { method: 'Card', amount: 500 }, // card without a bank: not in the Bank Ledger
+        ],
+      }),
+    );
+    const inv = await invoice();
+    expect(inv).toMatchObject({ paid: 3500, status: 'Partial Credit' });
+    const txns = await bankTxns();
+    expect(txns).toHaveLength(1);
+    expect(txns[0]).toMatchObject({ bankId: boc, type: 'Deposit', amount: 2000, description: `${inv.num} — Nuwan Jayasinghe (Bank Transfer)` });
+    expect(await bankBalance(boc)).toBe(2000);
+    const ledger = (await getBankTransactions())[0];
+    expect(ledger).toMatchObject({ invoiceNumber: inv.num, date: isoDate() });
+    expect(await getCashOpening(tomorrow())).toBe(1000);
+  });
+
+  it('credit installments and re-issued bills add only the new payment — never a duplicate entry', async () => {
+    const { job, boc, rdb } = await setup();
+    ok(
+      await createInvoice({
+        jobCardId: job.id,
+        customerId: job.customerId,
+        bikeId: job.bikeId,
+        discount: 0,
+        payments: [{ method: 'Card', amount: 1000, bankId: boc }],
+      }),
+    );
+    const inv = await invoice();
+    ok(await recordCreditPayment(inv.id, { payments: [{ method: 'Bank Transfer', amount: 1500, bankId: rdb }] }));
+    // Re-issue the bill (same items) with no new payment: the Bank Ledger is unchanged.
+    signInAs(u.admin);
+    ok(await updateJobStatus(job.id, 'In Progress'));
+    const items = (await jobItems(job.id)).map(({ id: _id, ...i }) => i);
+    ok(await updateJobInvoice({ jobCardId: job.id, items, discount: 0, payments: [] }));
+    expect(await bankTxns()).toHaveLength(2);
+    // Re-issue again taking the rest by bank transfer: exactly one more entry.
+    ok(await updateJobStatus(job.id, 'In Progress'));
+    ok(await updateJobInvoice({ jobCardId: job.id, items, discount: 0, payments: [{ method: 'Bank Transfer', amount: 4000, bankId: boc }] }));
+    expect((await bankTxns()).map((t) => [t.bankId, t.amount])).toEqual([
+      [boc, 1000],
+      [rdb, 1500],
+      [boc, 4000],
+    ]);
+    expect(await invoice()).toMatchObject({ paid: 6500, status: 'Paid' });
+    expect(await bankBalance(boc)).toBe(5000);
+    expect(await bankBalance(rdb)).toBe(1500);
+    // The database refuses a second ledger entry for the same payment.
+    const [{ paymentId }] = await bankTxns();
+    await expect(
+      execute(
+        `INSERT INTO bank_transactions (bank_id, txn_date, txn_type, amount, description, invoice_payment_id) VALUES (?, CURDATE(), 'Deposit', 1, 'dup', ?)`,
+        [boc, paymentId],
+      ),
+    ).rejects.toThrow(/Duplicate/);
+  });
+
+  it('reversing a bank payment (from the invoice or the Bank Ledger) removes its entry and puts the amount back on credit', async () => {
+    const { job, boc } = await setup();
+    ok(
+      await createInvoice({
+        jobCardId: job.id,
+        customerId: job.customerId,
+        bikeId: job.bikeId,
+        discount: 0,
+        payments: [
+          { method: 'Bank Transfer', amount: 6000, bankId: boc },
+          { method: 'Cash', amount: 500 },
+        ],
+      }),
+    );
+    expect(await invoice()).toMatchObject({ paid: 6500, status: 'Paid', method: 'Split' });
+    const pays = await query<{ id: number; method: string }>('SELECT id, payment_method AS method FROM invoice_payments ORDER BY id');
+
+    // From the invoice's payment history: reverse the cash → it leaves the Cash Ledger, the bank is untouched.
+    ok(await reverseInvoicePaymentAction(pays.find((p) => p.method === 'Cash')!.id));
+    expect(await invoice()).toMatchObject({ paid: 6000, status: 'Partial Credit', method: 'Credit' });
+    expect(await getCashOpening(tomorrow())).toBe(0);
+    expect(await bankBalance(boc)).toBe(6000);
+
+    // From the Bank Ledger: deleting the entry reverses the bank payment on the invoice.
+    const [entry] = await getBankTransactions();
+    signInAs(u.cashier); // no Bank Ledger delete privilege
+    fails(await deleteBankTransaction(entry.id), /privilege/);
+    signInAs(u.manager);
+    ok(await deleteBankTransaction(entry.id));
+    expect(await bankTxns()).toHaveLength(0);
+    expect(await bankBalance(boc)).toBe(0);
+    expect(await invoice()).toMatchObject({ paid: 0, status: 'Unpaid Credit' });
+    expect(await query('SELECT id FROM invoice_payments')).toHaveLength(0);
+    fails(await reverseInvoicePaymentAction(pays[0].id), /not found/);
   });
 });

@@ -402,6 +402,7 @@ export function BankLedgerView({
                       <td className="px-4 py-2.5">
                         <Badge cls={TYPE_CLS[t.type]}>{t.type}</Badge>
                         {t.expenseId && <div className="mt-0.5 text-[11px] text-slate-500">from Cash Ledger</div>}
+                        {t.invoiceNumber && <div className="mt-0.5 text-[11px] text-slate-500">payment on {t.invoiceNumber}</div>}
                         {t.category && (
                           <div className="mt-0.5 text-[11px] font-medium text-slate-600">
                             {t.category}
@@ -414,14 +415,21 @@ export function BankLedgerView({
                       <td className="px-4 py-2.5 text-right">
                         {can('bank', 'delete') && (
                           <button
-                            title="Delete"
-                            disabled={pending}
+                            // An invoice payment is reversed on its invoice too, which needs the Invoices Edit privilege.
+                            title={
+                              t.invoiceNumber && !can('billing', 'edit')
+                                ? `Payment on ${t.invoiceNumber} — reversing it needs the Invoices Edit privilege`
+                                : 'Delete'
+                            }
+                            disabled={pending || (!!t.invoiceNumber && !can('billing', 'edit'))}
                             onClick={() =>
                               confirm(
-                                `Delete this ${t.type} of ${formatLKR(t.amount)}?${t.expenseId ? '\n\nIts Cash Ledger line is deleted too (the cash comes back).' : ''}`,
+                                t.invoiceNumber
+                                  ? `Reverse this payment of ${formatLKR(t.amount)} on ${t.invoiceNumber}?\n\nIt is removed from this bank and from the invoice — ${formatLKR(t.amount)} goes back on the customer's credit.`
+                                  : `Delete this ${t.type} of ${formatLKR(t.amount)}?${t.expenseId ? '\n\nIts Cash Ledger line is deleted too (the cash comes back).' : ''}`,
                               ) && run(() => deleteBankTransaction(t.id))
                             }
-                            className="text-rose-400 hover:text-rose-700"
+                            className="text-rose-400 hover:text-rose-700 disabled:opacity-30"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
