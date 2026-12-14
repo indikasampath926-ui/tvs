@@ -252,7 +252,6 @@ export function BankLedgerView({
         {chip('Credit', formatLKR(credit), ArrowUpCircle, 'text-emerald-600')}
         {chip('Debit', formatLKR(debit), ArrowDownCircle, 'text-rose-600')}
         {chip('Closing Balance', formatLKR(closing), Wallet, closing < 0 ? 'text-rose-600' : 'text-blue-600')}
-        {chip('Cash in hand', formatLKR(cashInHand), Wallet, 'text-amber-600')}
         {chip('Owner Drawings (not in profit)', formatLKR(profit.drawings), HandCoins, 'text-amber-600')}
       </div>
 
