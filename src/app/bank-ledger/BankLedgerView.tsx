@@ -64,7 +64,8 @@ export function BankLedgerView({
   const today = isoDate();
   const [bankF, setBankF] = useState(0); // 0 = all banks
   const [typeF, setTypeF] = useState(''); // '' | a type | 'cat:<category>'
-  const [from, setFrom] = useState(monthStart(today));
+  // Opens on today, so the opening balance is the balance at the start of today; picking a range moves it to the start date.
+  const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [bankForm, setBankForm] = useState<Bank | 'new' | null>(null);
   const [entryKey, setEntryKey] = useState(0);
@@ -73,7 +74,7 @@ export function BankLedgerView({
   const ofBank = (t: BankTransaction) => !bankF || t.bankId === bankF;
   const shownBanks = bankF ? banks.filter((b) => b.id === bankF) : banks;
 
-  // Opening = opening balances + everything before `from` (for the bank(s) shown).
+  // Opening = the balance at the start of `from`: opening balances + everything dated before it (for the bank(s) shown).
   const opening = useMemo(
     () =>
       shownBanks.reduce((s, b) => s + b.openingBalance, 0) +
@@ -126,7 +127,7 @@ export function BankLedgerView({
       isIn(t) ? '' : t.amount.toFixed(2),
     ]);
     const summary: [string, string][] = [
-      ['Opening balance', formatLKR(opening)],
+      [`Opening balance (start of ${from})`, formatLKR(opening)],
       ['Total credit', formatLKR(credit)],
       ['Total debit', formatLKR(debit)],
       ['Income', formatLKR(profit.income)],
@@ -248,7 +249,7 @@ export function BankLedgerView({
 
       {/* Figures for the period and bank(s) shown — like the Cash Ledger. */}
       <div className="flex flex-wrap gap-2">
-        {chip('Opening Balance', formatLKR(opening), Wallet, 'text-slate-600')}
+        {chip(`Opening Balance (${from === today ? 'today' : from})`, formatLKR(opening), Wallet, 'text-slate-600')}
         {chip('Credit', formatLKR(credit), ArrowUpCircle, 'text-emerald-600')}
         {chip('Debit', formatLKR(debit), ArrowDownCircle, 'text-rose-600')}
         {chip('Closing Balance', formatLKR(closing), Wallet, closing < 0 ? 'text-rose-600' : 'text-blue-600')}
@@ -437,7 +438,7 @@ export function BankLedgerView({
                 <tfoot className="border-t border-slate-200 bg-slate-50 text-sm">
                   <tr>
                     <td colSpan={4} className="px-4 py-2 text-right text-slate-600">
-                      Opening balance
+                      Opening balance (start of {from === today ? 'today' : from})
                     </td>
                     <td colSpan={2} className="px-4 py-2 text-right font-semibold text-slate-900">
                       {formatLKR(opening)}

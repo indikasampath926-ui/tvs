@@ -556,7 +556,8 @@ export function UserManual() {
           <P>
             On the right, filter by bank, type or category and date range (arrows and <B>Quick range</B>), and export with <B>CSV</B>, <B>PDF</B> or{' '}
             <B>Print</B>. The table shows money into the bank under <B>Credit</B> and money out under <B>Debit</B>, and ends with the opening balance, the
-            period&apos;s credit and debit totals and the closing balance.
+            period&apos;s credit and debit totals and the closing balance. The page opens on <B>today</B>, so the <B>Opening Balance</B> is the balance at the
+            start of today; when you pick another date range it changes to the balance at the start of the From date.
           </P>
           <P>
             The <B>Owner Drawings</B> figure shows the drawings for the period and bank(s) shown. Drawings are never counted as an expense, so they don&apos;t
