@@ -52,6 +52,21 @@ export async function syncJobInvoice(conn: Conn, jobId: number, opts: { discount
   const diff = new Map<number, number>();
   for (const p of oldParts) diff.set(p.partId, -Number(p.qty));
   for (const i of items) if (i.type === 'part' && i.partId) diff.set(i.partId, (diff.get(i.partId) ?? 0) + Number(i.qty));
+  const more = [...diff].filter(([, d]) => d > 0);
+  if (more.length) {
+    const rows = await query<{ id: number; name: string; stock: number }>(
+      'SELECT id, part_name AS name, stock_qty AS stock FROM inventory_parts WHERE id IN (?) FOR UPDATE',
+      [more.map(([pid]) => pid)],
+      conn,
+    );
+    for (const r of rows) {
+      const extra = diff.get(r.id) ?? 0;
+      if (extra > Number(r.stock))
+        throw new UserError(
+          Number(r.stock) <= 0 ? `${r.name} is out of stock — it can't be added to ${inv.num}.` : `Only ${r.stock} more of ${r.name} in stock.`,
+        );
+    }
+  }
   for (const [partId, d] of diff) {
     if (d !== 0) await execute('UPDATE inventory_parts SET stock_qty = GREATEST(stock_qty - ?, 0) WHERE id = ?', [d, partId], conn);
   }

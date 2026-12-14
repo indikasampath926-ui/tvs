@@ -112,6 +112,7 @@ async function issueBill(
 
   // Deduct stock for every billed part, then warn about anything that dropped to its reorder level.
   const partItems = items.filter((i) => i.type === 'part' && i.partId);
+  await assertInStock(conn, partItems);
   for (const item of partItems) {
     await execute('UPDATE inventory_parts SET stock_qty = GREATEST(stock_qty - ?, 0) WHERE id = ?', [item.qty, item.partId], conn);
   }
@@ -414,4 +415,23 @@ export async function getUnpaidInvoices(customerId: number): Promise<Invoice[]> 
   await requirePermission('jobs', 'view');
   const list = await getInvoices({ customerId: id(customerId, 'Customer') });
   return list.filter((i) => i.totalAmount - i.paidAmount > 0.005).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+}
+
+/** Out-of-stock parts can't be billed: each part's total quantity must be in stock. */
+async function assertInStock(conn: Parameters<typeof query>[2], items: LineItem[]) {
+  const need = new Map<number, number>();
+  for (const i of items) if (i.type === 'part' && i.partId) need.set(i.partId, (need.get(i.partId) ?? 0) + Number(i.qty));
+  if (!need.size) return;
+  const rows = await query<{ id: number; name: string; stock: number }>(
+    'SELECT id, part_name AS name, stock_qty AS stock FROM inventory_parts WHERE id IN (?) FOR UPDATE',
+    [[...need.keys()]],
+    conn,
+  );
+  for (const r of rows) {
+    const q = need.get(r.id) ?? 0;
+    if (q > Number(r.stock))
+      throw new UserError(
+        Number(r.stock) <= 0 ? `${r.name} is out of stock — it can't be billed.` : `Only ${r.stock} of ${r.name} in stock (the bill has ${q}).`,
+      );
+  }
 }

@@ -52,6 +52,12 @@ export function LineItemsEditor({
   const addPart = () => {
     const part = parts.find((p) => p.id === partId);
     if (!part || partQty < 1) return;
+    // Invoices: can't bill more than is in stock (what's already on this form counts).
+    const left = pickerParts.find((p) => p.id === part.id)?.stock ?? part.stock;
+    if (showStockAfterItems && partQty > left) {
+      alert(left <= 0 ? `${part.name} is out of stock.` : `Only ${left} of ${part.name} left in stock.`);
+      return;
+    }
     const existing = items.findIndex((i) => i.type === 'part' && i.partId === part.id);
     if (existing >= 0) {
       // Same part again: bump the quantity instead of adding a duplicate line.
@@ -85,6 +91,7 @@ export function LineItemsEditor({
         <div className="flex flex-wrap gap-2 sm:flex-nowrap">
           <PartPicker
             parts={pickerParts}
+            blockOutOfStock={showStockAfterItems}
             value={partId}
             onChange={(p) => {
               setPartId(p?.id ?? null);

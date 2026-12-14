@@ -16,6 +16,7 @@ export function PartPicker({
   name,
   className = '',
   autoFocus,
+  blockOutOfStock = false,
 }: {
   parts: Part[];
   value: number | null;
@@ -24,6 +25,8 @@ export function PartPicker({
   name?: string;
   className?: string;
   autoFocus?: boolean;
+  /** Invoices: parts with no stock left are shown but can't be picked. */
+  blockOutOfStock?: boolean;
 }) {
   const selected = parts.find((p) => p.id === value) ?? null;
   const [query, setQuery] = useState('');
@@ -62,7 +65,9 @@ export function PartPicker({
     listRef.current?.querySelector<HTMLElement>(`[data-idx="${active}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [active, open]);
 
+  const blocked = (p: Part) => blockOutOfStock && p.stock <= 0;
   const choose = (p: Part) => {
+    if (blocked(p)) return;
     onChange(p);
     setQuery('');
     setOpen(false);
@@ -145,7 +150,9 @@ export function PartPicker({
                   choose(p);
                 }}
                 onMouseEnter={() => setActive(i)}
-                className={`flex cursor-pointer items-center gap-3 px-3 py-1.5 text-xs ${i === active ? 'bg-blue-50' : ''}`}
+                aria-disabled={blocked(p)}
+                title={blocked(p) ? 'Out of stock — cannot be added' : undefined}
+                className={`flex items-center gap-3 px-3 py-1.5 text-xs ${blocked(p) ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${i === active ? (blocked(p) ? 'bg-slate-50' : 'bg-blue-50') : ''}`}
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium text-slate-900">{p.name}</span>
@@ -157,7 +164,9 @@ export function PartPicker({
                 </span>
                 <span className="w-24 shrink-0 text-right">
                   <span className="block font-semibold text-slate-900">{formatLKR(p.sellingPrice)}</span>
-                  <span className={`text-[11px] ${p.stock === 0 ? 'text-rose-600' : low ? 'text-amber-600' : 'text-slate-500'}`}>{p.stock} in stock</span>
+                  <span className={`text-[11px] ${p.stock <= 0 ? 'text-rose-600' : low ? 'text-amber-600' : 'text-slate-500'}`}>
+                    {blocked(p) ? 'Out of stock' : `${p.stock} in stock`}
+                  </span>
                 </span>
               </li>
             );

@@ -181,6 +181,30 @@ describe('invoicing a job card', () => {
     expect((await getCompletedJobReminder(job.id)).date).toBe(isoDate(30));
   });
 
+  it('out-of-stock parts cannot be billed, nor more than is in stock (also when re-issuing)', async () => {
+    const job = await openJob();
+    const empty = await addPartFixture('Air Filter', 1450, 0);
+    ok(await addPartToJob(job.id, empty, 1)); // a job card may list it (with a warning) …
+    const bill = () =>
+      createInvoice({ jobCardId: job.id, customerId: job.customerId, bikeId: job.bikeId, discount: 0, payments: [{ method: 'Cash', amount: 1450 }] });
+    fails(await bill(), /Air Filter is out of stock/); // … but it can't be invoiced
+    expect(await query('SELECT id FROM invoices')).toHaveLength(0);
+
+    const items = (await jobItems(job.id)).filter((i) => i.partId !== empty).map(({ id: _id, ...i }) => i);
+    ok(await saveJobItems(job.id, [...items, { type: 'part', partId, staffId: null, name: 'Engine Oil 1L', qty: 11, unitPrice: 2500, discount: 0 }]));
+    fails(
+      await createInvoice({ jobCardId: job.id, customerId: job.customerId, bikeId: job.bikeId, discount: 0, payments: [{ method: 'Cash', amount: 27500 }] }),
+      /Only 10 of Engine Oil 1L/,
+    );
+    ok(await saveJobItems(job.id, [{ type: 'part', partId, staffId: null, name: 'Engine Oil 1L', qty: 10, unitPrice: 2500, discount: 0 }]));
+    ok(await createInvoice({ jobCardId: job.id, customerId: job.customerId, bikeId: job.bikeId, discount: 0, payments: [{ method: 'Cash', amount: 25000 }] }));
+    expect(await stockOf(partId)).toBe(0);
+
+    // Reopened: adding one more oil (none left) is refused.
+    ok(await updateJobStatus(job.id, 'In Progress'));
+    fails(await addPartToJob(job.id, partId, 1), /out of stock/);
+  });
+
   it('cannot invoice the same job twice, or delete an invoiced job', async () => {
     const job = await billedJob();
     fails(await createInvoice({ jobCardId: job.id, customerId: job.customerId, bikeId: job.bikeId, discount: 0, payments: [] }), /already been invoiced/);
