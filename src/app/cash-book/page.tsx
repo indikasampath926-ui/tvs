@@ -1,4 +1,4 @@
-import { getCashCategories, getCashMovements, getCashOpening, getExpenses, getPurchaseInvoices } from '@/lib/data';
+import { getBanks, getCashCategories, getCashMovements, getCashOpening, getExpenses, getPurchaseInvoices } from '@/lib/data';
 import { isoDate } from '@/lib/format';
 import { CashBookView } from './CashBookView';
 import { requirePage } from '@/lib/session';
@@ -40,12 +40,24 @@ export default async function CashBookPage({ searchParams }: { searchParams: Pro
     months = months.slice(-24);
     from = `${months[0]}-01`;
   }
-  const [expenses, purchases, categories, movements, opening] = await Promise.all([
+  const [expenses, purchases, categories, movements, opening, banks] = await Promise.all([
     Promise.all(months.map((m) => getExpenses(m))).then((r) => uniqueById(r.flat())),
     Promise.all(months.map((month) => getPurchaseInvoices({ month }))).then((r) => uniqueById(r.flat())),
     getCashCategories(),
     Promise.all(months.map((m) => getCashMovements(m))).then((r) => r.flat()),
     getCashOpening(from),
+    getBanks(),
   ]);
-  return <CashBookView from={from} date={to} opening={opening} expenses={expenses} purchases={purchases} categories={categories} movements={movements} />;
+  return (
+    <CashBookView
+      from={from}
+      date={to}
+      opening={opening}
+      expenses={expenses}
+      purchases={purchases}
+      categories={categories}
+      movements={movements}
+      banks={banks}
+    />
+  );
 }

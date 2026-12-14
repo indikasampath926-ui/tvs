@@ -19,6 +19,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { addExpense, deleteExpense, handOverCash, setExpenseStatus } from '@/actions/expenses';
+import { addBankEntry } from '@/actions/bank';
 import { SupplierPayCell } from '@/components/SupplierPayment';
 import { PayStatusSelect } from '@/components/PayStatusSelect';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
@@ -26,7 +27,7 @@ import type { CashMovement } from '@/lib/data';
 import { formatLKR, isoDate } from '@/lib/format';
 import { downloadCsv } from '@/lib/csv';
 import { downloadTablePdf } from '@/lib/tablePdf';
-import { findCashCategory, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
+import { findCashCategory, type Bank, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
 import { useCan } from '@/components/Permissions';
 
 type Tab = 'cash' | 'due' | 'supplier';
@@ -68,6 +69,7 @@ export function CashBookView({
   purchases,
   categories,
   movements,
+  banks,
 }: {
   /** First day shown (YYYY-MM-DD). */
   from: string;
@@ -81,6 +83,8 @@ export function CashBookView({
   categories: CashCategory[];
   /** Cash customer payments, salary advances and salaries paid (added automatically). */
   movements: CashMovement[];
+  /** Bank Ledger accounts — the "Bank Ledger" category deposits cash into one of them. */
+  banks: Bank[];
 }) {
   const cashCategory = (name: string) => findCashCategory(categories, name);
   // Known names keep their colour; new categories: green = cash in, red = expense, grey = other cash out.
@@ -373,6 +377,7 @@ export function CashBookView({
             <EntryForm
               key={entryKey}
               categories={categories}
+              banks={banks}
               defaultDate={today}
               onClose={() => setEntryKey((k) => k + 1)}
               onAdded={(isDue) => {
@@ -698,7 +703,7 @@ export function CashBookView({
       </div>
 
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Cash Ledger Entry" size="max-w-md">
-        {addOpen && <EntryForm categories={categories} onClose={() => setAddOpen(false)} onAdded={(isDue) => setTab(isDue ? 'due' : 'cash')} />}
+        {addOpen && <EntryForm categories={categories} banks={banks} onClose={() => setAddOpen(false)} onAdded={(isDue) => setTab(isDue ? 'due' : 'cash')} />}
       </Modal>
 
       <Modal open={handOpen} onClose={() => setHandOpen(false)} title="Hand Over Cash to Owner" size="max-w-md">
@@ -739,13 +744,18 @@ function HandOverForm({ date, amount, onClose, onDone }: { date: string; amount:
   );
 }
 
+/** Category option that deposits the cash into a bank (Bank Ledger) instead of a plain Cash Ledger line. */
+const BANK_LEDGER = '__bank_ledger__';
+
 function EntryForm({
   categories,
+  banks,
   onClose,
   onAdded,
   defaultDate,
 }: {
   categories: CashCategory[];
+  banks: Bank[];
   onClose: () => void;
   onAdded: (isDue: boolean) => void;
   /** Pre-filled date; today if not given. */
@@ -759,10 +769,13 @@ function EntryForm({
   const [amount, setAmount] = useState('');
   const [dueDate, setDueDate] = useState('');
   const { pending, run } = useAction();
+  const can = useCan();
+  const [bankId, setBankId] = useState(banks[0]?.id ?? 0);
+  const toBank = category === BANK_LEDGER;
 
   const cat = findCashCategory(categories, category);
   // Only categories set as "can be due" (Settings → Cash Categories) offer Pay later.
-  const canBeDue = cat.flow === 'out' && cat.canBeDue;
+  const canBeDue = !toBank && cat.flow === 'out' && cat.canBeDue;
   const isDue = canBeDue && payType === 'Due';
 
   return (
@@ -771,15 +784,17 @@ function EntryForm({
         e.preventDefault();
         run(
           () =>
-            addExpense({
-              date,
-              category,
-              subcategory,
-              description,
-              amount,
-              payType: isDue ? 'Due' : 'Cash',
-              dueDate: isDue ? dueDate : undefined,
-            }),
+            toBank
+              ? addBankEntry({ bankId, date, type: 'Cash Deposit', amount, note: description })
+              : addExpense({
+                  date,
+                  category,
+                  subcategory,
+                  description,
+                  amount,
+                  payType: isDue ? 'Due' : 'Cash',
+                  dueDate: isDue ? dueDate : undefined,
+                }),
           () => {
             onAdded(isDue);
             onClose();
@@ -805,9 +820,16 @@ function EntryForm({
                 {c.name} {c.flow === 'in' ? '(cash in)' : ''}
               </option>
             ))}
+          {can('bank', 'add') && <option value={BANK_LEDGER}>Bank Ledger (deposit cash to a bank)</option>}
         </select>
         <p className="mt-1 text-[11px] text-slate-500">
-          {cat.flow === 'in' ? 'Cash coming into the cash ledger' : cat.isExpense ? 'Cash out — counted as an expense' : 'Cash out — not an expense'}
+          {toBank
+            ? 'Cash out of the cash ledger into the bank below — the Bank Ledger goes up'
+            : cat.flow === 'in'
+              ? 'Cash coming into the cash ledger'
+              : cat.isExpense
+                ? 'Cash out — counted as an expense'
+                : 'Cash out — not an expense'}
           {' · '}
           <a href="/settings/cash-categories" className="text-blue-600 hover:underline">
             Manage categories
@@ -815,7 +837,31 @@ function EntryForm({
         </p>
       </div>
 
-      {cat.subcategories.length > 0 && (
+      {toBank && (
+        <div>
+          <label className={labelCls}>Bank *</label>
+          {banks.length ? (
+            <select required value={bankId} onChange={(e) => setBankId(Number(e.target.value))} className={inputCls}>
+              {banks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                  {b.accountNo ? ` (${b.accountNo})` : ''} — {formatLKR(b.balance)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p className="text-xs text-slate-500">
+              No banks yet —{' '}
+              <a href="/bank-ledger" className="text-blue-600 hover:underline">
+                add one in the Bank Ledger
+              </a>
+              .
+            </p>
+          )}
+        </div>
+      )}
+
+      {!toBank && cat.subcategories.length > 0 && (
         <div>
           <label className={labelCls}>Sub Category</label>
           <select value={subcategory} onChange={(e) => setSubcategory(e.target.value)} className={inputCls}>
@@ -879,7 +925,7 @@ function EntryForm({
           onChange={(e) => setDescription(e.target.value)}
           maxLength={200}
           placeholder={
-            category === 'Bank Deposit'
+            category === 'Bank Deposit' || toBank
               ? 'e.g. Deposit to BOC current account'
               : category === 'Cash In / Top-up'
                 ? 'e.g. Cash from owner for the cash ledger'
@@ -896,9 +942,9 @@ function EntryForm({
       )}
       <ModalFooter
         onCancel={onClose}
-        submitLabel={isDue ? 'Save Due Payment' : `Save ${category === 'Cash In / Top-up' ? 'Cash In' : category}`}
+        submitLabel={toBank ? 'Deposit to Bank' : isDue ? 'Save Due Payment' : `Save ${category === 'Cash In / Top-up' ? 'Cash In' : category}`}
         pending={pending}
-        disabled={!amount}
+        disabled={!amount || (toBank && !bankId)}
       />
     </form>
   );

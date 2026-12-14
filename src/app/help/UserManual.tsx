@@ -540,7 +540,8 @@ export function UserManual() {
             items={[
               <>
                 <B>Cash Deposit</B>: cash from the shop paid into the bank. The Cash Ledger gets a <B>Bank Deposit</B> line (cash in hand goes down) and the
-                bank&apos;s balance goes up. It can&apos;t be more than the cash in hand on that day.
+                bank&apos;s balance goes up. It can&apos;t be more than the cash in hand on that day. The same deposit can be made from the Cash Ledger: pick
+                the category <B>Bank Ledger (deposit cash to a bank)</B> and the bank.
               </>,
               <>
                 <B>Deposit</B>: other money into the bank (cheque, transfer…). <B>Withdrawal</B>: money taken out (not more than the balance). The Cash Ledger
