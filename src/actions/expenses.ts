@@ -77,6 +77,8 @@ export async function deleteExpense(expenseId: number) {
     const eid = id(expenseId, 'Expense');
     const [e] = await query<{ description: string; amount: number }>('SELECT description, amount FROM expenses WHERE id = ?', [eid]);
     if (!e) throw new UserError('Expense not found.');
+    // A cash deposit's bank line goes with it.
+    await execute('DELETE FROM bank_transactions WHERE expense_id = ?', [eid]);
     await execute('DELETE FROM expenses WHERE id = ?', [eid]);
     await logActivity(undefined, 'Cash Ledger', `Deleted expense "${e.description}" (${formatLKR(e.amount)})`);
     return 'Expense deleted';

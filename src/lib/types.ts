@@ -305,6 +305,30 @@ export interface PartsIncentiveLine {
   cost: number;
 }
 
+/** A bank account in the Bank Ledger; balance = opening balance + money in − money out. */
+export interface Bank {
+  id: number;
+  name: string;
+  accountNo: string | null;
+  branch: string | null;
+  openingBalance: number;
+  balance: number;
+  txnCount: number;
+}
+
+export type BankTxnType = 'Cash Deposit' | 'Deposit' | 'Withdrawal';
+
+export interface BankTransaction {
+  id: number;
+  bankId: number;
+  date: string;
+  type: BankTxnType;
+  amount: number;
+  description: string;
+  /** Cash Ledger line made with a Cash Deposit. */
+  expenseId: number | null;
+}
+
 export interface PayrollRow {
   staffId: number;
   /** Employee number (optional). */

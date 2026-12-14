@@ -19,6 +19,7 @@ import {
   Receipt,
   Settings as SettingsIcon,
   ShoppingCart,
+  Landmark,
   Users,
   Wrench,
   X,
@@ -89,6 +90,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     items: [
       { href: '/inventory/purchases', label: 'Supplier Invoices', icon: FileText, title: 'Supplier Invoices', subtitle: '' },
       { href: '/parts-sales', label: 'Parts Sales', icon: ShoppingCart, title: 'Spare Parts Sales', subtitle: '' },
+      { href: '/bank-ledger', label: 'Bank Ledger', icon: Landmark, title: 'Bank Ledger', subtitle: '' },
       { href: '/cash-book', label: 'Cash Ledger', icon: BookOpen, title: 'Cash Ledger', subtitle: '' },
       {
         href: '/billing',

@@ -228,6 +228,29 @@ const MIGRATIONS = [
 
 /** Tables added after the first release (CREATE TABLE IF NOT EXISTS — safe to repeat). */
 const NEW_TABLES = {
+  // Bank Ledger: bank accounts and their transactions (cash deposits come from the Cash Ledger).
+  banks: `CREATE TABLE IF NOT EXISTS banks (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    name            VARCHAR(80) NOT NULL,
+    account_no      VARCHAR(40) NULL,
+    branch          VARCHAR(80) NULL,
+    opening_balance DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    is_active       TINYINT(1) NOT NULL DEFAULT 1,
+    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
+  bank_transactions: `CREATE TABLE IF NOT EXISTS bank_transactions (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    bank_id     INT NOT NULL,
+    txn_date    DATE NOT NULL,
+    txn_type    ENUM('Cash Deposit','Deposit','Withdrawal') NOT NULL,
+    amount      DECIMAL(12,2) NOT NULL,
+    description VARCHAR(200) NOT NULL,
+    expense_id  INT NULL,
+    created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_bank_txn (bank_id, txn_date),
+    INDEX idx_bank_txn_expense (expense_id),
+    CONSTRAINT fk_bank_txn_bank FOREIGN KEY (bank_id) REFERENCES banks(id)
+  ) ENGINE=InnoDB`,
   // Parts incentive per staff member and month (% of net income on parts they sold, or a fixed amount).
   parts_incentives: `CREATE TABLE IF NOT EXISTS parts_incentives (
     staff_id        INT NOT NULL,

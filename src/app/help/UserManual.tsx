@@ -10,6 +10,7 @@ const SECTIONS = [
   ['billing', 'Billing and credit'],
   ['quotations', 'Quotations and parts sales'],
   ['cashbook', 'Cash Ledger'],
+  ['bank', 'Bank Ledger'],
   ['spare-parts', 'Spare parts and supplier bills'],
   ['payroll', 'Staff, payroll and reports'],
   ['settings', 'Settings'],
@@ -129,6 +130,7 @@ export function UserManual() {
               ['Job Cards & POS', 'Repair jobs, parts, labour and invoicing'],
               ['Quotations & Estimates', 'Price estimates before work starts'],
               ['Parts Sales', 'Selling parts over the counter'],
+              ['Bank Ledger', 'Bank accounts, cash deposits, other deposits and withdrawals'],
               ['Cash Ledger', 'Cash in hand, expenses, supplier payments'],
               ['Credit Ledger', 'Invoices and customers who still owe money'],
               ['Spare Parts', 'Stock and supplier bills'],
@@ -518,6 +520,41 @@ export function UserManual() {
           </P>
         </Section>
 
+        <Section id="bank">
+          <P>
+            <B>Bank Ledger</B> (after Parts Sales in the menu) works like the Cash Ledger, for the shop&apos;s bank accounts. Each bank is a box at the top with
+            its balance; click a box to see only that bank (the <B>All banks</B> box shows them together).
+          </P>
+          <Steps
+            items={[
+              <>
+                Press <B>+ Add Bank</B>: bank name, account no., branch and the <B>Opening Balance</B> already in the account. The pencil on a box edits it; the
+                bin removes a bank that has no entries.
+              </>,
+              <>
+                In <B>Add Bank Ledger Entry</B> (left) pick the bank, the type, the date and the amount, then save:
+              </>,
+            ]}
+          />
+          <Bullets
+            items={[
+              <>
+                <B>Cash Deposit</B>: cash from the shop paid into the bank. The Cash Ledger gets a <B>Bank Deposit</B> line (cash in hand goes down) and the
+                bank&apos;s balance goes up. It can&apos;t be more than the cash in hand on that day.
+              </>,
+              <>
+                <B>Deposit</B>: other money into the bank (cheque, transfer…). <B>Withdrawal</B>: money taken out (not more than the balance). The Cash Ledger
+                is not changed.
+              </>,
+              <>Deleting a cash deposit — here, or its line in the Cash Ledger — removes both, so the cash comes back.</>,
+            ]}
+          />
+          <P>
+            On the right, filter by bank, type and date range (arrows and <B>Quick range</B>), and export with <B>CSV</B>, <B>PDF</B> or <B>Print</B>. The table
+            ends with the opening balance, the period&apos;s totals and the closing balance.
+          </P>
+        </Section>
+
         <Section id="spare-parts">
           <H3>Parts list</H3>
           <P>
@@ -736,6 +773,7 @@ export function UserManual() {
               ['Quotations', 'All', 'All', 'View, Add, Edit', '—'],
               ['Invoices & Credit Ledger', 'All', 'All', 'View, Add, Edit', '—'],
               ['Parts Sales', 'All', 'All', 'View, Add', '—'],
+              ['Bank Ledger', 'All', 'All', '—', '—'],
               ['Cash Ledger', 'All', 'All', 'View, Add', '—'],
               ['Spare Parts & Supplier Bills', 'All', 'All', 'View', 'View'],
               ['Staff & Payroll', 'All', 'All', '—', '—'],

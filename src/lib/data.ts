@@ -2,6 +2,8 @@
 import { query } from './db';
 import { ADVANCES_SQL, LABOR_EARNINGS_SQL } from './payroll';
 import type {
+  Bank,
+  BankTransaction,
   PartsIncentiveLine,
   PartsIncentiveRow,
   ActivityLog,
@@ -706,4 +708,27 @@ export async function getReminderNotesByBike(): Promise<Record<number, { date: s
   const out: Record<number, { date: string; note: string }[]> = {};
   for (const r of rows) (out[r.bikeId] ??= []).push({ date: r.date, note: r.note });
   return out;
+}
+
+// ---------------------------------------------------------------- bank ledger
+
+/** Money in for a bank transaction type (+) or out (−). */
+const BANK_SIGN_SQL = `CASE WHEN t.txn_type = 'Withdrawal' THEN -t.amount ELSE t.amount END`;
+
+export async function getBanks(): Promise<Bank[]> {
+  const rows = await query<Bank>(
+    `SELECT b.id, b.name, b.account_no AS accountNo, b.branch, b.opening_balance AS openingBalance,
+            b.opening_balance + COALESCE((SELECT SUM(${BANK_SIGN_SQL}) FROM bank_transactions t WHERE t.bank_id = b.id), 0) AS balance,
+            (SELECT COUNT(*) FROM bank_transactions t WHERE t.bank_id = b.id) AS txnCount
+     FROM banks b WHERE b.is_active = 1 ORDER BY b.id`,
+  );
+  return rows.map((r) => ({ ...r, openingBalance: Number(r.openingBalance), balance: Number(r.balance), txnCount: Number(r.txnCount) }));
+}
+
+export async function getBankTransactions(): Promise<BankTransaction[]> {
+  const rows = await query<BankTransaction>(
+    `SELECT t.id, t.bank_id AS bankId, t.txn_date AS date, t.txn_type AS type, t.amount, t.description, t.expense_id AS expenseId
+     FROM bank_transactions t ORDER BY t.txn_date DESC, t.id DESC`,
+  );
+  return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
 }

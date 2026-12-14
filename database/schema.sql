@@ -2,6 +2,8 @@
 -- WARNING: running this file DROPS and recreates every table.
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS bank_transactions;
+DROP TABLE IF EXISTS banks;
 DROP TABLE IF EXISTS expenses;
 DROP TABLE IF EXISTS cash_categories;
 DROP TABLE IF EXISTS purchase_invoice_items;
@@ -388,6 +390,32 @@ CREATE TABLE expenses (
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_expenses_date (exp_date),
   INDEX idx_expenses_status (pay_type, status)
+) ENGINE=InnoDB;
+
+-- Bank Ledger: the shop's bank accounts, and money in / out of each.
+CREATE TABLE banks (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  name            VARCHAR(80) NOT NULL,
+  account_no      VARCHAR(40) NULL,
+  branch          VARCHAR(80) NULL,
+  opening_balance DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  is_active       TINYINT(1) NOT NULL DEFAULT 1,
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- A Cash Deposit also writes a "Bank Deposit" line in the Cash Ledger (expense_id), so cash goes down and the bank goes up.
+CREATE TABLE bank_transactions (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  bank_id     INT NOT NULL,
+  txn_date    DATE NOT NULL,
+  txn_type    ENUM('Cash Deposit','Deposit','Withdrawal') NOT NULL,
+  amount      DECIMAL(12,2) NOT NULL,
+  description VARCHAR(200) NOT NULL,
+  expense_id  INT NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_bank_txn (bank_id, txn_date),
+  INDEX idx_bank_txn_expense (expense_id),
+  CONSTRAINT fk_bank_txn_bank FOREIGN KEY (bank_id) REFERENCES banks(id)
 ) ENGINE=InnoDB;
 
 -- Settings → Cash Categories: the kinds of Petty Cash Book entry (direction, expense or not, can be due).

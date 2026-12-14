@@ -1,0 +1,153 @@
+'use server';
+
+import { requirePermission } from '@/lib/session';
+import { execute, logActivity, query, withTransaction } from '@/lib/db';
+import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
+import type { BankTxnType } from '@/lib/types';
+import { getCashOpening } from '@/lib/data';
+import { formatLKR, isoDate } from '@/lib/format';
+
+export interface BankInput {
+  name: string;
+  accountNo?: string;
+  branch?: string;
+  openingBalance?: number | string;
+}
+
+function cleanBank(input: BankInput) {
+  return {
+    name: text(input.name, 'Bank name', { required: true, max: 80 }),
+    accountNo: text(input.accountNo, 'Account no', { max: 40 }) || null,
+    branch: text(input.branch, 'Branch', { max: 80 }) || null,
+    openingBalance: Math.round(num(input.openingBalance || 0, 'Opening balance', { min: 0 }) * 100) / 100,
+  };
+}
+
+async function getBank(bankId: number) {
+  const [b] = await query<{ id: number; name: string; accountNo: string | null }>(
+    'SELECT id, name, account_no AS accountNo FROM banks WHERE id = ? AND is_active = 1',
+    [id(bankId, 'Bank')],
+  );
+  if (!b) throw new UserError('Bank not found.');
+  return b;
+}
+
+const label = (b: { name: string; accountNo: string | null }) => (b.accountNo ? `${b.name} (${b.accountNo})` : b.name);
+
+export async function addBank(input: BankInput) {
+  return runAction(async () => {
+    await requirePermission('bank', 'add');
+    const b = cleanBank(input);
+    const [dup] = await query('SELECT id FROM banks WHERE is_active = 1 AND name = ? AND account_no <=> ?', [b.name, b.accountNo]);
+    if (dup) throw new UserError(`${label(b)} is already in the Bank Ledger.`);
+    await execute('INSERT INTO banks (name, account_no, branch, opening_balance) VALUES (?, ?, ?, ?)', [b.name, b.accountNo, b.branch, b.openingBalance]);
+    await logActivity(undefined, 'Bank Ledger', `Added bank ${label(b)} (opening ${formatLKR(b.openingBalance)})`);
+    return `${label(b)} added`;
+  });
+}
+
+export async function updateBank(bankId: number, input: BankInput) {
+  return runAction(async () => {
+    await requirePermission('bank', 'edit');
+    const cur = await getBank(bankId);
+    const b = cleanBank(input);
+    await execute('UPDATE banks SET name = ?, account_no = ?, branch = ?, opening_balance = ? WHERE id = ?', [
+      b.name,
+      b.accountNo,
+      b.branch,
+      b.openingBalance,
+      cur.id,
+    ]);
+    await logActivity(undefined, 'Bank Ledger', `Updated bank ${label(b)}`);
+    return `${label(b)} updated`;
+  });
+}
+
+/** Only a bank with no transactions can be removed. */
+export async function deleteBank(bankId: number) {
+  return runAction(async () => {
+    await requirePermission('bank', 'delete');
+    const b = await getBank(bankId);
+    const [used] = await query('SELECT id FROM bank_transactions WHERE bank_id = ? LIMIT 1', [b.id]);
+    if (used) throw new UserError(`${label(b)} has transactions — delete them first.`);
+    await execute('DELETE FROM banks WHERE id = ?', [b.id]);
+    await logActivity(undefined, 'Bank Ledger', `Removed bank ${label(b)}`);
+    return `${label(b)} removed`;
+  });
+}
+
+/**
+ * A Bank Ledger entry.
+ *  - Cash Deposit: cash taken from the Cash Ledger and paid into the bank — a "Bank Deposit" line is written in the
+ *    Cash Ledger (cash goes down) and the bank goes up.
+ *  - Deposit: other money into the bank (cheque, transfer…). Withdrawal: money out of the bank.
+ */
+export async function addBankEntry(input: { bankId: number; date: string; type: BankTxnType; amount: number | string; note?: string }) {
+  return runAction(async () => {
+    await requirePermission('bank', 'add');
+    const b = await getBank(input.bankId);
+    const type = oneOf(input.type, ['Cash Deposit', 'Deposit', 'Withdrawal'] as const, 'entry type');
+    const date = dateStr(input.date, 'Date');
+    if (date > isoDate()) throw new UserError('The date cannot be in the future.');
+    const amount = Math.round(num(input.amount, 'Amount', { min: 0.01 }) * 100) / 100;
+    const note = text(input.note, 'Description', { max: 150 });
+
+    if (type === 'Withdrawal') {
+      const [bal] = await query<{ v: number }>(
+        `SELECT b.opening_balance + COALESCE((SELECT SUM(CASE WHEN t.txn_type = 'Withdrawal' THEN -t.amount ELSE t.amount END) FROM bank_transactions t WHERE t.bank_id = b.id), 0) AS v
+         FROM banks b WHERE b.id = ?`,
+        [b.id],
+      );
+      if (amount > Number(bal?.v ?? 0)) throw new UserError(`Only ${formatLKR(Number(bal?.v ?? 0))} in ${label(b)}.`);
+    }
+    if (type === 'Cash Deposit') {
+      // Cash in hand at the end of that day.
+      const next = new Date(`${date}T00:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
+      const cash = Math.round((await getCashOpening(next.toISOString().slice(0, 10))) * 100) / 100;
+      if (amount > cash) throw new UserError(`Only ${formatLKR(Math.max(0, cash))} cash in hand on ${date}.`);
+    }
+
+    const description = note || (type === 'Cash Deposit' ? 'Cash deposit' : type);
+    await withTransaction(async (conn) => {
+      let expenseId: number | null = null;
+      if (type === 'Cash Deposit') {
+        await execute(`INSERT IGNORE INTO cash_categories (name, flow, is_expense, can_be_due) VALUES ('Bank Deposit', 'out', 0, 0)`, [], conn);
+        const exp = await execute(
+          `INSERT INTO expenses (exp_date, category, description, amount, pay_type, status, paid_date) VALUES (?, 'Bank Deposit', ?, ?, 'Cash', 'Done', ?)`,
+          [date, `Cash deposited to ${label(b)}${note ? ` — ${note}` : ''}`, amount, date],
+          conn,
+        );
+        expenseId = exp.insertId;
+      }
+      await execute(
+        'INSERT INTO bank_transactions (bank_id, txn_date, txn_type, amount, description, expense_id) VALUES (?, ?, ?, ?, ?, ?)',
+        [b.id, date, type, amount, description, expenseId],
+        conn,
+      );
+      await logActivity(conn, 'Bank Ledger', `${type} ${formatLKR(amount)} — ${label(b)} (${date})`);
+    });
+    return type === 'Cash Deposit'
+      ? `${formatLKR(amount)} deposited to ${label(b)} — Cash Ledger reduced`
+      : `${type} of ${formatLKR(amount)} recorded for ${label(b)}`;
+  });
+}
+
+/** Deleting a cash deposit also removes its Cash Ledger line (the cash comes back). */
+export async function deleteBankTransaction(txnId: number) {
+  return runAction(async () => {
+    await requirePermission('bank', 'delete');
+    const [t] = await query<{ id: number; amount: number; type: string; expenseId: number | null; bank: string }>(
+      `SELECT t.id, t.amount, t.txn_type AS type, t.expense_id AS expenseId, b.name AS bank
+       FROM bank_transactions t JOIN banks b ON b.id = t.bank_id WHERE t.id = ?`,
+      [id(txnId, 'Transaction')],
+    );
+    if (!t) throw new UserError('Transaction not found.');
+    await withTransaction(async (conn) => {
+      await execute('DELETE FROM bank_transactions WHERE id = ?', [t.id], conn);
+      if (t.expenseId) await execute('DELETE FROM expenses WHERE id = ?', [t.expenseId], conn);
+      await logActivity(conn, 'Bank Ledger', `Deleted ${t.type} of ${formatLKR(t.amount)} from ${t.bank}`);
+    });
+    return `${t.type} deleted${t.expenseId ? ' — the cash is back in the Cash Ledger' : ''}`;
+  });
+}
