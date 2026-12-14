@@ -383,9 +383,10 @@ export function BankLedgerView({
           </div>
 
           <div className={`${cardCls} overflow-hidden`}>
-            <div className="overflow-x-auto">
+            {/* About 7 rows tall; the rows scroll inside while the header and the totals stay in view. */}
+            <div className="max-h-[560px] overflow-auto">
               <table className="w-full border-collapse text-left">
-                <thead>
+                <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
                   <tr className={theadRowCls}>
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Bank</th>
@@ -435,7 +436,7 @@ export function BankLedgerView({
                     </tr>
                   ))}
                 </tbody>
-                <tfoot className="border-t border-slate-200 bg-slate-50 text-sm">
+                <tfoot className="sticky bottom-0 z-10 bg-slate-50 text-sm shadow-[0_-1px_0_0_#e2e8f0]">
                   <tr>
                     <td colSpan={4} className="px-4 py-2 text-right text-slate-600">
                       Opening balance (start of {from === today ? 'today' : from})
