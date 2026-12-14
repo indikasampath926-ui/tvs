@@ -526,11 +526,6 @@ export function UserManual() {
             A due entry does not reduce cash until it is marked paid. Unpaid ones appear in the <B>Due Payments</B> tab. Change an entry&apos;s status there
             when it is paid.
           </P>
-          <H3>Supplier bills to pay</H3>
-          <P>
-            Click the <B>Supplier Bills to Pay</B> card at the top to list supplier bills that are not fully paid, with the balance on each. Press <B>Pay</B> to
-            record a payment (see “Paying a supplier” under Spare parts).
-          </P>
           <H3>Handing over cash</H3>
           <P>
             At the end of the day press <B>Hand Over Cash to Owner</B>. The system records the full cash in hand as a handover, so cash in hand becomes Rs.
@@ -639,7 +634,7 @@ export function UserManual() {
           </P>
           <H3>Paying a supplier</H3>
           <P>
-            Press <B>Pay</B> on the bill, either in Supplier Invoices or from the Cash Ledger&apos;s <B>Supplier Bills to Pay</B> card.
+            Press <B>Pay</B> on the bill in <B>Supplier Invoices</B>.
           </P>
           <Steps
             items={[

@@ -15,12 +15,10 @@ import {
   Printer,
   Receipt,
   Trash2,
-  Truck,
   Wallet,
 } from 'lucide-react';
 import { addExpense, deleteExpense, handOverCash, setExpenseStatus } from '@/actions/expenses';
 import { addBankEntry } from '@/actions/bank';
-import { SupplierPayCell } from '@/components/SupplierPayment';
 import { PayStatusSelect } from '@/components/PayStatusSelect';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import type { CashMovement } from '@/lib/data';
@@ -30,7 +28,7 @@ import { downloadTablePdf } from '@/lib/tablePdf';
 import { findCashCategory, type Bank, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
 import { useCan } from '@/components/Permissions';
 
-type Tab = 'cash' | 'due' | 'supplier';
+type Tab = 'cash' | 'due';
 
 const CATEGORY_CLS: Record<string, string> = {
   Expense: 'border-rose-200 bg-rose-50 text-rose-700',
@@ -162,7 +160,6 @@ export function CashBookView({
   const shownEntries = entries.filter((e) => matches(e.category, e.subcategory));
   const shownDue = due.filter((e) => matches(cashCategory(e.category).name, e.subcategory));
   const filterOn = !!catF;
-  const supplierBills = purchases.filter((p) => p.paymentType !== 'Cash');
   const sum = (list: Entry[], k: 'cashIn' | 'cashOut') => list.reduce((s, e) => s + e[k], 0);
 
   const totals = {
@@ -182,8 +179,6 @@ export function CashBookView({
     ),
     dueOpen: due.filter((e) => e.status !== 'Done').reduce((s, e) => s + e.amount, 0),
     dueOpenCount: due.filter((e) => e.status !== 'Done').length,
-    supplierOpen: supplierBills.filter((p) => p.status !== 'Done').reduce((s, p) => s + (p.total - p.paidAmount), 0),
-    supplierOpenCount: supplierBills.filter((p) => p.status !== 'Done').length,
   };
 
   const closing = opening + totals.cashIn - totals.cashOut;
@@ -324,15 +319,6 @@ export function CashBookView({
           false,
         )}
         {card('Due Payments', formatLKR(totals.dueOpen), `${totals.dueOpenCount} not done yet`, Clock, 'text-amber-600', () => setTab('due'), false)}
-        {card(
-          'Supplier Bills to Pay',
-          formatLKR(totals.supplierOpen),
-          `${totals.supplierOpenCount} credit / cheque bills`,
-          Truck,
-          'text-orange-600',
-          () => setTab('supplier'),
-          false,
-        )}
       </div>
 
       <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 lg:flex-row lg:items-center`}>
@@ -387,118 +373,116 @@ export function CashBookView({
           </div>
         )}
         <div className="min-w-0 space-y-3">
-          {tab !== 'supplier' && (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={catF}
+              onChange={(e) => {
+                setCatF(e.target.value);
+                setSubF('');
+              }}
+              title="Category"
+              className={`${filterSelCls} ${catF ? 'border-blue-400 text-blue-700' : ''}`}
+            >
+              <option value="">All categories</option>
+              {catOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              value={subF}
+              onChange={(e) => setSubF(e.target.value)}
+              disabled={!catF || subOptions.length === 0}
+              title={!catF ? 'Pick a category first' : 'Sub category'}
+              className={`${filterSelCls} disabled:opacity-50 ${subF ? 'border-blue-400 text-blue-700' : ''}`}
+            >
+              <option value="">{!catF ? 'Sub category (pick a category)' : subOptions.length ? 'All sub categories' : 'No sub categories'}</option>
+              {subOptions.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            {/* Date range: From – To (one day when both are the same). Arrows move the whole range. */}
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                title={single ? 'Previous day' : `Previous ${span} days`}
+                onClick={() => goRange(addDays(from, -span), addDays(date, -span))}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <input
+                type="date"
+                value={from}
+                max={date}
+                title="From"
+                onChange={(e) => e.target.value && goRange(e.target.value, date)}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+              />
+              <span className="px-0.5 text-xs text-slate-400">to</span>
+              <input
+                type="date"
+                value={date}
+                min={from}
+                max={today}
+                title="To"
+                onChange={(e) => e.target.value && goRange(from, e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                title={single ? 'Next day' : `Next ${span} days`}
+                disabled={date >= today}
+                onClick={() => {
+                  const t = addDays(date, span) > today ? today : addDays(date, span);
+                  goRange(addDays(t, -(span - 1)), t);
+                }}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
               <select
-                value={catF}
-                onChange={(e) => {
-                  setCatF(e.target.value);
+                value=""
+                onChange={(e) => quick(e.target.value)}
+                title="Quick range"
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+              >
+                <option value="">Quick range…</option>
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="week">Last 7 days</option>
+                <option value="month">This month</option>
+                <option value="lastmonth">Last month</option>
+              </select>
+            </div>
+            {filterOn && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCatF('');
                   setSubF('');
                 }}
-                title="Category"
-                className={`${filterSelCls} ${catF ? 'border-blue-400 text-blue-700' : ''}`}
+                className="text-xs font-medium text-blue-600 hover:underline"
               >
-                <option value="">All categories</option>
-                {catOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={subF}
-                onChange={(e) => setSubF(e.target.value)}
-                disabled={!catF || subOptions.length === 0}
-                title={!catF ? 'Pick a category first' : 'Sub category'}
-                className={`${filterSelCls} disabled:opacity-50 ${subF ? 'border-blue-400 text-blue-700' : ''}`}
-              >
-                <option value="">{!catF ? 'Sub category (pick a category)' : subOptions.length ? 'All sub categories' : 'No sub categories'}</option>
-                {subOptions.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-              {/* Date range: From – To (one day when both are the same). Arrows move the whole range. */}
-              <div className="flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  title={single ? 'Previous day' : `Previous ${span} days`}
-                  onClick={() => goRange(addDays(from, -span), addDays(date, -span))}
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <input
-                  type="date"
-                  value={from}
-                  max={date}
-                  title="From"
-                  onChange={(e) => e.target.value && goRange(e.target.value, date)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
-                />
-                <span className="px-0.5 text-xs text-slate-400">to</span>
-                <input
-                  type="date"
-                  value={date}
-                  min={from}
-                  max={today}
-                  title="To"
-                  onChange={(e) => e.target.value && goRange(from, e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  title={single ? 'Next day' : `Next ${span} days`}
-                  disabled={date >= today}
-                  onClick={() => {
-                    const t = addDays(date, span) > today ? today : addDays(date, span);
-                    goRange(addDays(t, -(span - 1)), t);
-                  }}
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-                <select
-                  value=""
-                  onChange={(e) => quick(e.target.value)}
-                  title="Quick range"
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
-                >
-                  <option value="">Quick range…</option>
-                  <option value="today">Today</option>
-                  <option value="yesterday">Yesterday</option>
-                  <option value="week">Last 7 days</option>
-                  <option value="month">This month</option>
-                  <option value="lastmonth">Last month</option>
-                </select>
-              </div>
-              {filterOn && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCatF('');
-                    setSubF('');
-                  }}
-                  className="text-xs font-medium text-blue-600 hover:underline"
-                >
-                  Clear filter
-                </button>
-              )}
-              {/* Export what is on screen (date range + category filter). */}
-              <div className="flex gap-1.5 sm:ml-auto">
-                <button type="button" onClick={exportCsv} title="Download as CSV (Excel)" className={exportBtnCls}>
-                  <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" /> CSV
-                </button>
-                <button type="button" onClick={() => exportPdf()} title="Download as PDF" className={exportBtnCls}>
-                  <FileText className="h-3.5 w-3.5 text-rose-600" /> PDF
-                </button>
-                <button type="button" onClick={() => exportPdf(true)} title="Print" className={exportBtnCls}>
-                  <Printer className="h-3.5 w-3.5 text-slate-600" /> Print
-                </button>
-              </div>
+                Clear filter
+              </button>
+            )}
+            {/* Export what is on screen (date range + category filter). */}
+            <div className="flex gap-1.5 sm:ml-auto">
+              <button type="button" onClick={exportCsv} title="Download as CSV (Excel)" className={exportBtnCls}>
+                <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" /> CSV
+              </button>
+              <button type="button" onClick={() => exportPdf()} title="Download as PDF" className={exportBtnCls}>
+                <FileText className="h-3.5 w-3.5 text-rose-600" /> PDF
+              </button>
+              <button type="button" onClick={() => exportPdf(true)} title="Print" className={exportBtnCls}>
+                <Printer className="h-3.5 w-3.5 text-slate-600" /> Print
+              </button>
             </div>
-          )}
+          </div>
 
           <div className={`${cardCls} overflow-hidden`}>
             <div className="overflow-x-auto">
@@ -635,61 +619,6 @@ export function CashBookView({
                                 <Trash2 className="h-4 w-4" />
                               </button>
                             )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-
-              {tab === 'supplier' && (
-                <table className="w-full border-collapse text-left">
-                  <thead>
-                    <tr className={theadRowCls}>
-                      <th className="px-4 py-3">Bill Date</th>
-                      <th className="px-4 py-3">Supplier / Invoice</th>
-                      <th className="px-4 py-3">Payment</th>
-                      <th className="px-4 py-3 text-right">Amount</th>
-                      <th className="px-4 py-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {supplierBills.length === 0 && (
-                      <EmptyRow colSpan={5}>No credit or cheque supplier bills. Add them under Spare Parts → Supplier Invoices.</EmptyRow>
-                    )}
-                    {supplierBills.map((p) => {
-                      const overdue = p.status !== 'Done' && p.dueDate && p.dueDate < today;
-                      return (
-                        <tr key={p.id} className="hover:bg-slate-50/70">
-                          <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{p.billDate}</td>
-                          <td className="px-4 py-2.5">
-                            <div className="font-medium text-slate-900">{p.supplierName}</div>
-                            {p.billNo && <div className="text-xs text-slate-500">Invoice #{p.billNo}</div>}
-                          </td>
-                          <td className="px-4 py-2.5 text-xs">
-                            <Badge
-                              cls={p.paymentType === 'Cheque' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-amber-200 bg-amber-50 text-amber-800'}
-                            >
-                              {p.paymentType}
-                            </Badge>
-                            <div className={`mt-1 ${overdue ? 'font-semibold text-rose-600' : 'text-slate-500'}`}>
-                              {p.paymentType === 'Cheque'
-                                ? `#${p.chequeNo}${p.chequeBank ? ` • ${p.chequeBank}` : ''} • dated ${p.dueDate}`
-                                : p.dueDate
-                                  ? `Due ${p.dueDate}`
-                                  : 'No due date'}
-                              {overdue && ' (overdue)'}
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
-                            {formatLKR(p.total)}
-                            {p.paidAmount > 0 && p.paidAmount < p.total && (
-                              <div className="text-[11px] font-normal text-emerald-700">Paid {formatLKR(p.paidAmount)}</div>
-                            )}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <SupplierPayCell bill={p} />
                           </td>
                         </tr>
                       );
