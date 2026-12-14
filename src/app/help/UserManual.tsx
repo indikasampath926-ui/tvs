@@ -341,7 +341,8 @@ export function UserManual() {
               </>,
               <>
                 Confirm. The invoice is numbered (INV-…), stock is deducted, and the job becomes <B>Completed</B>. Print the bill from the screen that follows.
-                Not ready to bill yet? Press <B>Save</B> instead: the items are kept on the job card and no invoice is issued.
+                Out-of-stock parts are greyed out in the part search and can't be billed, and a bill can't have more of a part than is in stock. Not ready to
+                bill yet? Press <B>Save</B> instead: the items are kept on the job card and no invoice is issued.
               </>,
             ]}
           />
