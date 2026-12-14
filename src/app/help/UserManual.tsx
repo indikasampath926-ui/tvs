@@ -559,9 +559,9 @@ export function UserManual() {
             period&apos;s credit and debit totals and the closing balance.
           </P>
           <P>
-            The second row of figures shows <B>Income</B>, <B>Expenses</B> and <B>Net Profit</B> (income less expenses) for the period and bank(s) shown.{' '}
-            <B>Owner Drawings</B> are shown on their own and are never counted as an expense, so they don&apos;t reduce net profit. Cash deposits (the
-            shop&apos;s own cash) and entries without a category are not counted either. The same figures are in the CSV / PDF export.
+            The <B>Owner Drawings</B> figure shows the drawings for the period and bank(s) shown. Drawings are never counted as an expense, so they don&apos;t
+            reduce net profit. The CSV / PDF export also lists <B>Income</B>, <B>Expenses</B> and <B>Net Profit</B> (income less expenses); cash deposits (the
+            shop&apos;s own cash), drawings and entries without a category are left out of those.
           </P>
         </Section>
 

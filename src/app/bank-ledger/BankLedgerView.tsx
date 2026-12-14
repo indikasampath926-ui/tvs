@@ -14,8 +14,6 @@ import {
   Plus,
   Printer,
   Trash2,
-  TrendingDown,
-  TrendingUp,
   Wallet,
 } from 'lucide-react';
 import { addBank, addBankEntry, deleteBank, deleteBankTransaction, updateBank } from '@/actions/bank';
@@ -255,12 +253,6 @@ export function BankLedgerView({
         {chip('Debit', formatLKR(debit), ArrowDownCircle, 'text-rose-600')}
         {chip('Closing Balance', formatLKR(closing), Wallet, closing < 0 ? 'text-rose-600' : 'text-blue-600')}
         {chip('Cash in hand', formatLKR(cashInHand), Wallet, 'text-amber-600')}
-      </div>
-      {/* Profit from categorised entries: income less expenses. Owner drawings are shown but never counted. */}
-      <div className="flex flex-wrap gap-2">
-        {chip('Income', formatLKR(profit.income), TrendingUp, 'text-emerald-600')}
-        {chip('Expenses', formatLKR(profit.expenses), TrendingDown, 'text-rose-600')}
-        {chip('Net Profit', formatLKR(profit.netProfit), Wallet, profit.netProfit < 0 ? 'text-rose-600' : 'text-blue-600')}
         {chip('Owner Drawings (not in profit)', formatLKR(profit.drawings), HandCoins, 'text-amber-600')}
       </div>
 
