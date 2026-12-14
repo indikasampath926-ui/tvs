@@ -141,9 +141,16 @@ export async function createJobCard(input: NewJobInput) {
 
 export async function updateJobStatus(jobId: number, status: JobStatus) {
   return runAction(async () => {
-    await requirePermission('jobs', 'edit');
+    const user = await requirePermission('jobs', 'edit');
     const job = await getJob(id(jobId, 'Job card'));
     const newStatus = oneOf(status, JOB_STATUSES, 'status');
+    // Only an Admin may mark a job Completed, or move a Completed job back to another status.
+    if ((newStatus === 'Completed' || job.status === 'Completed') && newStatus !== job.status && user.role !== 'Admin')
+      throw new UserError(
+        newStatus === 'Completed'
+          ? 'Only an Admin can change a job card to Completed.'
+          : `${job.jobNumber} is Completed — only an Admin can change its status.`,
+      );
     await execute('UPDATE job_cards SET status = ? WHERE id = ?', [newStatus, job.id]);
     await logActivity(undefined, 'Job Cards', `Updated ${job.jobNumber} (${job.plate}) status to "${newStatus}"`);
     return `${job.jobNumber} marked as ${newStatus}`;

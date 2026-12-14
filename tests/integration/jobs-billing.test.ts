@@ -82,6 +82,18 @@ describe('job cards', () => {
     fails(await deleteJobCard(job.id), /"Delete" privilege/);
     fails(await createInvoice({ jobCardId: job.id, customerId: job.customerId, bikeId: job.bikeId, discount: 0, payments: [] }), /privilege/);
   });
+
+  it('only an Admin can set or change the Completed status', async () => {
+    const job = await openJob();
+    fails(await updateJobStatus(job.id, 'Completed'), /Only an Admin/);
+    ok(await updateJobStatus(job.id, 'Ready for Pickup'));
+    signInAs(u.admin);
+    ok(await updateJobStatus(job.id, 'Completed'));
+    signInAs(u.manager);
+    fails(await updateJobStatus(job.id, 'In Progress'), /only an Admin/);
+    signInAs(u.admin);
+    ok(await updateJobStatus(job.id, 'In Progress'));
+  });
 });
 
 describe('saving items from the invoice form', () => {
@@ -201,6 +213,7 @@ describe('invoicing a job card', () => {
     expect(await stockOf(partId)).toBe(0);
 
     // Reopened: adding one more oil (none left) is refused.
+    signInAs(u.admin); // only an Admin can reopen a Completed job
     ok(await updateJobStatus(job.id, 'In Progress'));
     fails(await addPartToJob(job.id, partId, 1), /out of stock/);
   });
@@ -219,6 +232,7 @@ describe('invoicing a job card', () => {
   it('reopening (status back to In Progress) lets items be added and updates the SAME invoice and stock', async () => {
     const job = await billedJob();
     const before = await invoice();
+    signInAs(u.admin); // only an Admin can reopen a Completed job
     ok(await updateJobStatus(job.id, 'In Progress'));
 
     ok(await addPartToJob(job.id, partId, 1)); // +2,500
@@ -237,6 +251,7 @@ describe('invoicing a job card', () => {
 
   it('refuses to bring the bill below what was already paid', async () => {
     const job = await billedJob();
+    signInAs(u.admin); // only an Admin can reopen a Completed job
     ok(await updateJobStatus(job.id, 'In Progress'));
     const items = await jobItems(job.id);
     ok(await removeJobItem(items[1].id)); // labour off: total 4,500 ≥ 3,000 paid
@@ -247,6 +262,7 @@ describe('invoicing a job card', () => {
   it('Update Invoice re-issues with new items, discount and a payment for the balance', async () => {
     const job = await billedJob();
     const before = await invoice();
+    signInAs(u.admin); // only an Admin can reopen a Completed job
     ok(await updateJobStatus(job.id, 'In Progress'));
     const items = (await jobItems(job.id)).map(({ id: _id, ...i }) => i);
     items.push({ type: 'labor', partId: null, staffId, name: 'Saman Kumara', qty: 1, unitPrice: 1000, discount: 0 });
@@ -261,6 +277,7 @@ describe('invoicing a job card', () => {
 
   it('keeps the employee entered (by Employee No.) on a part line, without adding it to their labour pay', async () => {
     const job = await billedJob();
+    signInAs(u.admin); // only an Admin can reopen a Completed job
     ok(await updateJobStatus(job.id, 'In Progress'));
     const items = (await jobItems(job.id)).map(({ id: _id, ...i }) => (i.type === 'part' ? { ...i, staffId } : i));
     ok(await updateJobInvoice({ jobCardId: job.id, items, discount: 500, payments: [] }));

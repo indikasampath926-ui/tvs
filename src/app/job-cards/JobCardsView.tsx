@@ -16,7 +16,7 @@ import { useLaborStaff } from '@/components/useLaborStaff';
 import { Badge, EmptyRow, Modal, ModalFooter, Plate, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatDateTime, formatLKR, lineTotal } from '@/lib/format';
 import { JOB_STATUSES, type Bike, type Customer, type Invoice, type JobCard, type JobStatus, type Part, type ServiceCategory, type Staff } from '@/lib/types';
-import { useCan } from '@/components/Permissions';
+import { useCan, useSessionUser } from '@/components/Permissions';
 
 type Props = {
   jobs: JobCard[];
@@ -55,6 +55,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
   const [empJobId, setEmpJobId] = useState<number | null>(null);
   const { pending, run } = useAction();
   const can = useCan();
+  const isAdmin = useSessionUser()?.role === 'Admin';
   // Found by job id, so the preview opens as soon as a freshly issued invoice arrives.
   const printInvoice = printJobId ? (invoices.find((i) => i.jobCardId === printJobId) ?? null) : null;
 
@@ -168,13 +169,15 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                     <td className="px-4 py-3" onClick={stop}>
                       <select
                         value={job.status}
-                        disabled={pending || !can('jobs', 'edit')}
+                        disabled={pending || !can('jobs', 'edit') || (job.status === 'Completed' && !isAdmin)}
+                        title={job.status === 'Completed' && !isAdmin ? 'Only an Admin can change a Completed job' : undefined}
                         onChange={(e) => run(() => updateJobStatus(job.id, e.target.value as JobStatus))}
                         className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:outline-none disabled:opacity-80 ${STATUS_SELECT_CLS[job.status]}`}
                       >
                         {JOB_STATUSES.map((s) => (
-                          <option key={s} value={s}>
+                          <option key={s} value={s} disabled={s === 'Completed' && !isAdmin && job.status !== 'Completed'}>
                             {s}
+                            {s === 'Completed' && !isAdmin && job.status !== 'Completed' ? ' (Admin only)' : ''}
                           </option>
                         ))}
                       </select>

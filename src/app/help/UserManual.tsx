@@ -302,7 +302,8 @@ export function UserManual() {
                 <B>Ready for Pickup</B> — work finished, customer not yet collected
               </>,
               <>
-                <B>Completed</B> — invoiced and handed over (set automatically when you generate the invoice)
+                <B>Completed</B> — invoiced and handed over (set automatically when you generate the invoice). Only an <B>Admin</B> can choose Completed by
+                hand, or change a Completed job to another status
               </>,
             ]}
           />
@@ -380,7 +381,8 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                In <B>Job Cards &amp; POS</B>, change the job&apos;s status from <B>Completed</B> to <B>In Progress</B>.
+                In <B>Job Cards &amp; POS</B>, an Admin changes the job&apos;s status from <B>Completed</B> to <B>In Progress</B> (only an Admin can change a
+                Completed job).
               </>,
               <>
                 Open the job. Add or remove parts and labour as normal. The <B>same invoice</B> and the stock update straight away; no new invoice is created.
@@ -805,7 +807,7 @@ export function UserManual() {
               ['Sent back to the sign-in page', 'Your session ended (after 7 days, or your account changed). Sign in again'],
               ['A page shows No access, or a button is missing', 'You lack that privilege. Ask the Admin to tick it under Privileges'],
               ['“You don’t have the … privilege”', 'Same as above: the Admin can grant it'],
-              ["Can't add items to a finished job", 'Change its status from Completed to In Progress first'],
+              ["Can't add items to a finished job", 'Ask an Admin to change its status from Completed to In Progress first'],
               ["Can't delete a job card, bike or customer", 'It has an invoice or history attached, which must be kept'],
               ['“Motorcycle … is already registered.”', 'Search for the plate. The bike already exists, possibly under another customer'],
               ['Payment refused as more than the balance', 'Enter the remaining balance or less'],
