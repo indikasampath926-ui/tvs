@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { createInvoice, updateJobInvoice } from '@/actions/billing';
+import { saveJobItems } from '@/actions/jobs';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Bike, Customer, Invoice, JobCard, LineItem, Part, PaymentLine } from '@/lib/types';
 import { CustomerBikeSelect, defaultSelection } from './CustomerBikeSelect';
@@ -9,7 +10,7 @@ import { LineItemsEditor } from './LineItemsEditor';
 import { PaymentGrid, sumPayments } from './PaymentLines';
 import { ServiceTypeSelect } from './ServiceTypeSelect';
 import { BillDiscountInput } from './BillDiscountInput';
-import { Modal, ModalFooter, inputCls, labelCls, useAction } from './ui';
+import { Modal, ModalFooter, btn, inputCls, labelCls, useAction } from './ui';
 
 /** POS invoice (free items) or invoice for a job card (items locked to the job). */
 type InvoiceModalProps = {
@@ -208,6 +209,19 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
           pending={pending}
           disabled={items.length === 0 || !sel.bikeId || !allocated}
           variant="success"
+          extra={
+            job && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => run(() => saveJobItems(job.id, items), onClose)}
+                title={`Save these items to ${job.jobNumber} without issuing the invoice`}
+                className={btn('primary')}
+              >
+                Save
+              </button>
+            )
+          }
         />
       </div>
     </form>

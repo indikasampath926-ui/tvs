@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addLaborToJob, addPartToJob, createJobCard, deleteJobCard, removeJobItem, updateJobCard, updateJobStatus } from '@/actions/jobs';
+import { addLaborToJob, addPartToJob, createJobCard, deleteJobCard, removeJobItem, saveJobItems, updateJobCard, updateJobStatus } from '@/actions/jobs';
 import { createInvoice, getUnpaidInvoices, recordCreditPayment, updateJobInvoice } from '@/actions/billing';
 import { getCashOpening, getPayroll } from '@/lib/data';
 import { isoDate } from '@/lib/format';
@@ -81,6 +81,28 @@ describe('job cards', () => {
     ok(await updateJobStatus(job.id, 'In Progress'));
     fails(await deleteJobCard(job.id), /"Delete" privilege/);
     fails(await createInvoice({ jobCardId: job.id, customerId: job.customerId, bikeId: job.bikeId, discount: 0, payments: [] }), /privilege/);
+  });
+});
+
+describe('saving items from the invoice form', () => {
+  it('Save keeps the items on the job card without issuing an invoice or touching stock', async () => {
+    const job = await openJob();
+    ok(
+      await saveJobItems(job.id, [
+        { type: 'part', partId, staffId: null, name: 'Engine Oil 1L', qty: 2, unitPrice: 2400, discount: 100 },
+        { type: 'labor', partId: null, staffId, name: 'Saman Kumara', qty: 1, unitPrice: 1500, discount: 0 },
+      ]),
+    );
+    const items = await jobItems(job.id);
+    expect(items.map((i) => [i.type, i.qty, Number(i.unitPrice), Number(i.discount)])).toEqual([
+      ['part', 2, 2400, 100],
+      ['labor', 1, 1500, 0],
+    ]);
+    expect(await query('SELECT id FROM invoices')).toHaveLength(0);
+    expect(await stockOf(partId)).toBe(10);
+
+    ok(await saveJobItems(job.id, [{ type: 'part', partId, staffId: null, name: 'Engine Oil 1L', qty: 1, unitPrice: 2500, discount: 0 }]));
+    expect(await jobItems(job.id)).toHaveLength(1);
   });
 });
 

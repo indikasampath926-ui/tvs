@@ -6,6 +6,9 @@ import { UserError, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
 import { completeBikeReminders } from '@/lib/reminders';
 import { syncJobInvoice } from '@/lib/invoice-sync';
+import { insertItems, sanitizeItems } from '@/lib/line-items';
+import { calcItemsSubtotal, formatLKR } from '@/lib/format';
+import type { LineItem } from '@/lib/types';
 import { isoDate } from '@/lib/format';
 import { JOB_STATUSES, type JobStatus } from '@/lib/types';
 
@@ -203,6 +206,29 @@ export async function addLaborToJob(jobId: number, staffId: number, price: numbe
       await syncJobInvoice(conn, job.id);
     });
     return `Added labor charge to ${job.jobNumber}${job.invoiced ? ' and its invoice' : ''}`;
+  });
+}
+
+/**
+ * "Save" on the invoice form: keep the parts / labour typed there on the job card, without issuing an invoice.
+ * (A reopened, already-invoiced job's invoice follows its items, as with any other item change.)
+ */
+export async function saveJobItems(jobId: number, items: LineItem[]) {
+  return runAction(async () => {
+    await requirePermission('jobs', 'edit');
+    const job = await assertEditable(id(jobId, 'Job card'));
+    await withTransaction(async (conn) => {
+      const clean = await sanitizeItems(Array.isArray(items) ? items : [], conn, { allowPriceOverride: true });
+      await execute('DELETE FROM job_card_items WHERE job_card_id = ?', [job.id], conn);
+      if (clean.length) await insertItems(conn, 'job_card_items', 'job_card_id', job.id, clean);
+      await syncJobInvoice(conn, job.id);
+      await logActivity(
+        conn,
+        'Job Cards',
+        `Saved ${clean.length} item${clean.length === 1 ? '' : 's'} on ${job.jobNumber} (${formatLKR(calcItemsSubtotal(clean))})`,
+      );
+    });
+    return `Items saved to ${job.jobNumber}${job.invoiced ? ' and its invoice' : ''} — no invoice issued`;
   });
 }
 

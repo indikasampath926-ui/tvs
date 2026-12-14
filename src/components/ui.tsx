@@ -118,9 +118,12 @@ export function ModalFooter({
   pending,
   disabled,
   variant = 'primary',
+  extra,
 }: {
   onCancel: () => void;
   submitLabel: string;
+  /** Extra button(s) between Cancel and the main button. */
+  extra?: React.ReactNode;
   pending?: boolean;
   disabled?: boolean;
   variant?: keyof typeof BTN;
@@ -130,6 +133,7 @@ export function ModalFooter({
       <button type="button" onClick={onCancel} className={btn('secondary')}>
         Cancel
       </button>
+      {extra}
       <button type="submit" disabled={pending || disabled} className={btn(variant)}>
         {pending ? 'Saving…' : submitLabel}
       </button>

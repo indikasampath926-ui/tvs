@@ -341,6 +341,7 @@ export function UserManual() {
               </>,
               <>
                 Confirm. The invoice is numbered (INV-…), stock is deducted, and the job becomes <B>Completed</B>. Print the bill from the screen that follows.
+                Not ready to bill yet? Press <B>Save</B> instead: the items are kept on the job card and no invoice is issued.
               </>,
             ]}
           />
