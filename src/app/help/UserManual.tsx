@@ -469,8 +469,9 @@ export function UserManual() {
                 the red <B>×</B> to remove a line. A part cannot be sold beyond its stock.
               </>,
               <>
-                Enter any <B>Bill Discount</B> (tick <B>%</B> for a percentage) and the payment, and check the cashier at the top of the cart. Payment and{' '}
-                <B>Complete Sale</B> are on the right, under the products.
+                Give a line its own <B>Discount</B> if needed (rupees, or tick its <B>%</B> box for a percentage of that line). Enter any <B>Bill Discount</B>{' '}
+                (tick <B>%</B> for a percentage) and the payment, and check the cashier at the top of the cart. Payment and <B>Complete Sale</B> are on the
+                right, under the products.
               </>,
               <>
                 Press <B>Complete Sale</B>. The receipt opens for printing and the form clears for the next customer.

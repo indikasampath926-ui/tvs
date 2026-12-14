@@ -24,6 +24,7 @@ import { InvoicePrintModal, invoiceBalance } from '@/components/InvoicePrint';
 import { PartForm } from '@/app/inventory/InventoryView';
 import { downloadSalesPdf, downloadSoldPartsPdf, type PartRow } from './soldPartsPdf';
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
+import { LineDiscountInput } from '@/components/LineDiscountInput';
 import { Badge, EmptyRow, Modal, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Customer, Invoice, LineItem, Part, PaymentLine } from '@/lib/types';
@@ -520,7 +521,15 @@ function NewSaleForm({
         : [...items, { type: 'part', partId: p.id, name: p.name, qty: 1, unitPrice: p.sellingPrice }],
     );
   };
-  const setLine = (idx: number, patch: Partial<LineItem>) => setItems(items.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+  // Keeps each line's discount within its (possibly changed) qty × price.
+  const setLine = (idx: number, patch: Partial<LineItem>) =>
+    setItems((list) =>
+      list.map((it, i) => {
+        if (i !== idx) return it;
+        const next = { ...it, ...patch };
+        return { ...next, discount: Math.min(Number(next.discount) || 0, next.qty * next.unitPrice) };
+      }),
+    );
 
   return (
     <>
@@ -645,10 +654,13 @@ function NewSaleForm({
 
           {/* Cart: scrolls on its own. Columns from tablet width up; on phones each line stacks (name on top, qty / price / subtotal below). */}
           <div className="max-h-[55vh] min-h-[160px] flex-1 overflow-y-auto xl:max-h-none">
-            <div className="sticky top-0 z-10 hidden grid-cols-[minmax(0,1fr)_7rem_6.5rem_6.5rem_2rem] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid">
+            <div className="sticky top-0 z-10 hidden grid-cols-[minmax(0,1fr)_7rem_6.5rem_8rem_6.5rem_2rem] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase sm:grid">
               <span>Item</span>
               <span>Qty</span>
               <span className="text-right">Unit Price</span>
+              <span className="text-right" title="Tick % to enter a line discount as a percentage">
+                Discount (Rs. / %)
+              </span>
               <span className="text-right">Subtotal</span>
               <span />
             </div>
@@ -661,7 +673,7 @@ function NewSaleForm({
                 return (
                   <div
                     key={`${it.partId}-${idx}`}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-3 py-2 text-sm odd:bg-slate-50/50 sm:grid-cols-[minmax(0,1fr)_7rem_6.5rem_6.5rem_2rem] sm:py-1.5"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-3 py-2 text-sm odd:bg-slate-50/50 sm:grid-cols-[minmax(0,1fr)_7rem_6.5rem_8rem_6.5rem_2rem] sm:py-1.5"
                   >
                     <div className="min-w-0">
                       <div className="leading-tight font-medium text-blue-700">{it.name}</div>
@@ -724,7 +736,16 @@ function NewSaleForm({
                           className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-right text-sm focus:border-blue-500 focus:outline-none sm:py-0.5"
                         />
                       </div>
-                      <div className="text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(it.qty * it.unitPrice - (it.discount ?? 0))}</div>
+                      <LineDiscountInput
+                        gross={it.qty * it.unitPrice}
+                        discount={Number(it.discount) || 0}
+                        onChange={(discount) => setLine(idx, { discount })}
+                        inputCls="rounded-lg border border-slate-300 px-2 py-1 text-right text-sm focus:border-blue-500 focus:outline-none sm:py-0.5"
+                      />
+                      <div className="text-right font-semibold whitespace-nowrap text-slate-900">
+                        {formatLKR(it.qty * it.unitPrice - (Number(it.discount) || 0))}
+                        {!!it.discount && <div className="text-[10px] font-normal text-slate-400 line-through">{formatLKR(it.qty * it.unitPrice)}</div>}
+                      </div>
                     </div>
                   </div>
                 );
