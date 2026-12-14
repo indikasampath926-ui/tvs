@@ -4,6 +4,8 @@
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS bank_transactions;
 DROP TABLE IF EXISTS payroll_allowances;
+DROP TABLE IF EXISTS allowance_payments;
+DROP TABLE IF EXISTS staff_allowances;
 DROP TABLE IF EXISTS allowance_types;
 DROP TABLE IF EXISTS bank_withdrawal_categories;
 DROP TABLE IF EXISTS banks;
@@ -258,6 +260,35 @@ CREATE TABLE payroll_allowances (
   amount         DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   PRIMARY KEY (staff_id, payroll_month, allowance_id),
   INDEX idx_payroll_allowance_type (allowance_id)
+) ENGINE=InnoDB;
+
+-- Staff & Payroll → Allowances: which employees get which allowance (optionally at their own rate).
+CREATE TABLE staff_allowances (
+  staff_id     INT NOT NULL,
+  allowance_id INT NOT NULL,
+  rate         DECIMAL(12,2) NULL,                 -- this employee's own rate (same unit as the type); NULL = the default rate
+  PRIMARY KEY (staff_id, allowance_id),
+  INDEX idx_staff_allowance_type (allowance_id)
+) ENGINE=InnoDB;
+
+-- Allowances paid out on their own (Cash → Cash Ledger, Bank → Bank Ledger; both under "Allowances").
+-- They are deducted from that month's salary, so an allowance is never paid twice.
+CREATE TABLE allowance_payments (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  staff_id     INT NOT NULL,
+  allowance_id INT NOT NULL,
+  pay_month    CHAR(7) NOT NULL,                   -- the payroll month it belongs to (YYYY-MM); deducted from that month's salary
+  pay_date     DATE NOT NULL,
+  amount       DECIMAL(12,2) NOT NULL,
+  method       ENUM('Cash','Bank') NOT NULL,
+  bank_id      INT NULL,
+  expense_id   INT NULL,                           -- Cash: its Cash Ledger line (category Allowances)
+  bank_txn_id  INT NULL,                           -- Bank: its Bank Ledger withdrawal (category Allowances)
+  note         VARCHAR(150) NULL,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_allowance_pay_month (staff_id, pay_month),
+  UNIQUE KEY uq_allowance_pay_expense (expense_id),
+  UNIQUE KEY uq_allowance_pay_bank (bank_txn_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE activity_logs (

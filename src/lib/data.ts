@@ -1,6 +1,6 @@
 // Server-side read queries. Only import from Server Components / Server Actions.
 import { query } from './db';
-import { allowanceTotal, resolveAllowances } from './allowances';
+import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from './allowances';
 import { ADVANCES_SQL, LABOR_EARNINGS_SQL } from './payroll';
 import type {
   Bank,
@@ -20,7 +20,10 @@ import type {
   AttendanceRow,
   AttendanceSummary,
   AllowanceCalc,
+  AllowanceAssignment,
+  AllowancePayment,
   AllowanceType,
+  AllowancesPageData,
   BankCategory,
   CashCategory,
   FuelType,
@@ -373,7 +376,7 @@ export async function getPartsIncentiveLines(month: string): Promise<PartsIncent
 }
 
 export async function getPayroll(month: string): Promise<PayrollRow[]> {
-  const rows = await query<Omit<PayrollRow, 'isPaid' | 'allowances' | 'allowanceTotal'> & { isPaid: number }>(
+  const rows = await query<Omit<PayrollRow, 'isPaid' | 'allowances' | 'allowanceTotal' | 'allowancesPaid'> & { isPaid: number }>(
     `SELECT s.id AS staffId, s.employee_no AS employeeNo, s.full_name AS name, s.role, s.phone,
             s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate, s.labor_share_pct AS laborPct,
             -- Typed on the payslip, else days worked from Staff Attendance (Present + ½ Half Day), else 26.
@@ -404,7 +407,7 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
      ORDER BY s.id`,
     [month, month, month, month, month, month, month, month],
   );
-  // Allowances from Payroll Settings (as paid, for paid payslips).
+  // Allowances assigned in Staff & Payroll → Allowances (as paid, for paid payslips).
   const allow = await resolveAllowances(
     month,
     rows.map((r) => ({ staffId: r.staffId, baseSalary: Number(r.baseSalary), isPaid: Boolean(r.isPaid) })),
@@ -413,6 +416,7 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
     ...r,
     allowances: allow.get(r.staffId) ?? [],
     allowanceTotal: allowanceTotal(allow.get(r.staffId) ?? []),
+    allowancesPaid: allowancesPaidTotal(allow.get(r.staffId) ?? []),
     laborPct: r.laborPct === null ? null : Number(r.laborPct),
     advances: Number(r.advances),
     typedAdvance: Number(r.typedAdvance),
@@ -739,14 +743,55 @@ export async function getBanks(): Promise<Bank[]> {
   return rows.map((r) => ({ ...r, openingBalance: Number(r.openingBalance), balance: Number(r.balance), txnCount: Number(r.txnCount) }));
 }
 
-/** Staff & Payroll → Payroll Settings: allowance types, with how many payslips have an amount stored for each. */
+/** Staff & Payroll → Allowances: allowance types, how many payslips / payments use each, and how many employees have it. */
 export async function getAllowanceTypes(): Promise<AllowanceType[]> {
-  const rows = await query<{ id: number; name: string; calc: AllowanceCalc; defaultRate: number; isActive: number; used: number }>(
+  const rows = await query<{ id: number; name: string; calc: AllowanceCalc; defaultRate: number; isActive: number; used: number; assigned: number }>(
     `SELECT t.id, t.name, t.calc, t.default_rate AS defaultRate, t.is_active AS isActive,
-            (SELECT COUNT(*) FROM payroll_allowances pa WHERE pa.allowance_id = t.id) AS used
+            (SELECT COUNT(*) FROM payroll_allowances pa WHERE pa.allowance_id = t.id)
+              + (SELECT COUNT(*) FROM allowance_payments ap WHERE ap.allowance_id = t.id) AS used,
+            (SELECT COUNT(*) FROM staff_allowances sa JOIN staff s ON s.id = sa.staff_id WHERE sa.allowance_id = t.id AND s.is_active = 1) AS assigned
      FROM allowance_types t ORDER BY t.is_active DESC, t.name`,
   );
-  return rows.map((r) => ({ ...r, defaultRate: Number(r.defaultRate), isActive: Boolean(r.isActive), used: Number(r.used) }));
+  return rows.map((r) => ({ ...r, defaultRate: Number(r.defaultRate), isActive: Boolean(r.isActive), used: Number(r.used), assigned: Number(r.assigned) }));
+}
+
+/** Staff & Payroll → Allowances: types, who has which, each employee's allowances for the month, and the payments made. */
+export async function getAllowancesPage(month: string): Promise<AllowancesPageData> {
+  const [types, staffRows, assignments, payments] = await Promise.all([
+    getAllowanceTypes(),
+    query<{ id: number; name: string; employeeNo: string | null; role: string; baseSalary: number; isPaid: number }>(
+      `SELECT s.id, s.full_name AS name, s.employee_no AS employeeNo, s.role, s.base_salary AS baseSalary, COALESCE(p.is_paid, 0) AS isPaid
+       FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
+       WHERE s.is_active = 1 ORDER BY s.full_name`,
+      [month],
+    ),
+    query<AllowanceAssignment>(
+      `SELECT sa.staff_id AS staffId, sa.allowance_id AS allowanceId, sa.rate FROM staff_allowances sa JOIN staff s ON s.id = sa.staff_id WHERE s.is_active = 1`,
+    ),
+    query<AllowancePayment>(
+      `SELECT ap.id, ap.staff_id AS staffId, s.full_name AS staffName, ap.allowance_id AS allowanceId, t.name AS allowanceName, ap.pay_month AS month,
+              DATE_FORMAT(ap.pay_date, '%Y-%m-%d') AS date, ap.amount, ap.method, b.name AS bankName, ap.note
+       FROM allowance_payments ap
+       JOIN staff s ON s.id = ap.staff_id
+       JOIN allowance_types t ON t.id = ap.allowance_id
+       LEFT JOIN banks b ON b.id = ap.bank_id
+       WHERE ap.pay_month = ? ORDER BY ap.pay_date DESC, ap.id DESC`,
+      [month],
+    ),
+  ]);
+  const staff = staffRows.map((s) => ({ ...s, baseSalary: Number(s.baseSalary) }));
+  const allow = await resolveAllowances(
+    month,
+    staff.map((s) => ({ staffId: s.id, baseSalary: s.baseSalary, isPaid: Boolean(s.isPaid) })),
+  );
+  return {
+    month,
+    types,
+    staff: staff.map(({ isPaid: _paid, ...s }) => s),
+    assignments: assignments.map((a) => ({ ...a, rate: a.rate === null ? null : Number(a.rate) })),
+    rows: staff.map((s) => ({ staffId: s.id, salaryPaid: Boolean(s.isPaid), allowances: allow.get(s.id) ?? [] })),
+    payments: payments.map((p) => ({ ...p, amount: Number(p.amount) })),
+  };
 }
 
 export async function getBankCategories(): Promise<BankCategory[]> {
@@ -759,8 +804,10 @@ export async function getBankCategories(): Promise<BankCategory[]> {
 export async function getBankTransactions(): Promise<BankTransaction[]> {
   const rows = await query<BankTransaction>(
     `SELECT t.id, t.bank_id AS bankId, t.txn_date AS date, t.txn_type AS type, t.amount, t.description, t.expense_id AS expenseId, t.category,
-            c.kind AS categoryKind, t.invoice_payment_id AS invoicePaymentId, i.invoice_number AS invoiceNumber, t.payroll_record_id AS payrollRecordId
+            c.kind AS categoryKind, t.invoice_payment_id AS invoicePaymentId, i.invoice_number AS invoiceNumber, t.payroll_record_id AS payrollRecordId,
+            ap.id AS allowancePaymentId
      FROM bank_transactions t
+     LEFT JOIN allowance_payments ap ON ap.bank_txn_id = t.id
      LEFT JOIN bank_withdrawal_categories c ON c.name = t.category
      LEFT JOIN invoice_payments ip ON ip.id = t.invoice_payment_id
      LEFT JOIN invoices i ON i.id = ip.invoice_id

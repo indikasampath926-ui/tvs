@@ -36,6 +36,8 @@ export default async function setup() {
       ['bank_transactions', 'payroll_record_id'],
       ['allowance_types', 'default_rate'],
       ['payroll_allowances', 'amount'],
+      ['staff_allowances', 'rate'],
+      ['allowance_payments', 'bank_txn_id'],
       ['bank_withdrawal_categories', 'kind'],
       ['job_cards', 'service_types'],
       ['service_reminders', 'details'],

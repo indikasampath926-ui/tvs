@@ -297,6 +297,32 @@ const NEW_TABLES = {
   is_active    TINYINT(1) NOT NULL DEFAULT 1,
   created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB`,
+  // Staff & Payroll → Allowances: which employees get which allowance (NULL rate = the default).
+  staff_allowances: `CREATE TABLE IF NOT EXISTS staff_allowances (
+  staff_id     INT NOT NULL,
+  allowance_id INT NOT NULL,
+  rate         DECIMAL(12,2) NULL,                 -- this employee's own rate (same unit as the type); NULL = the default rate
+  PRIMARY KEY (staff_id, allowance_id),
+  INDEX idx_staff_allowance_type (allowance_id)
+) ENGINE=InnoDB`,
+  // Allowances paid out on their own, posted to the Cash / Bank Ledger under "Allowances".
+  allowance_payments: `CREATE TABLE IF NOT EXISTS allowance_payments (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  staff_id     INT NOT NULL,
+  allowance_id INT NOT NULL,
+  pay_month    CHAR(7) NOT NULL,                   -- the payroll month it belongs to (YYYY-MM); deducted from that month's salary
+  pay_date     DATE NOT NULL,
+  amount       DECIMAL(12,2) NOT NULL,
+  method       ENUM('Cash','Bank') NOT NULL,
+  bank_id      INT NULL,
+  expense_id   INT NULL,                           -- Cash: its Cash Ledger line (category Allowances)
+  bank_txn_id  INT NULL,                           -- Bank: its Bank Ledger withdrawal (category Allowances)
+  note         VARCHAR(150) NULL,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_allowance_pay_month (staff_id, pay_month),
+  UNIQUE KEY uq_allowance_pay_expense (expense_id),
+  UNIQUE KEY uq_allowance_pay_bank (bank_txn_id)
+) ENGINE=InnoDB`,
   // A staff member's allowance amounts for a month (changed from the default, or as paid).
   payroll_allowances: `CREATE TABLE IF NOT EXISTS payroll_allowances (
   staff_id       INT NOT NULL,
@@ -499,6 +525,9 @@ const NEW_TABLES = {
 
 /** Starter rows inserted once, right after the table is first created. */
 const NEW_TABLE_SEEDS = {
+  // Until now every allowance went to every active staff member: keep that by assigning them all.
+  staff_allowances: `INSERT IGNORE INTO staff_allowances (staff_id, allowance_id)
+    SELECT s.id, t.id FROM staff s CROSS JOIN allowance_types t WHERE s.is_active = 1`,
   bank_withdrawal_categories: `INSERT INTO bank_withdrawal_categories (name, kind) VALUES ('Bank Charges', 'expense'), ('Supplier Payment', 'expense'), ('Other', 'expense'), ('Customer Payment', 'income'), ('Interest', 'income'), ('Owner Drawings', 'drawings')`,
   employee_numbers: `INSERT IGNORE INTO employee_numbers (employee_no, staff_id) SELECT employee_no, id FROM staff WHERE employee_no IS NOT NULL`,
   // Bills already paid: cash bills on their date; settled credit bills as cash (as the Cashbook counted them); cheque bills by cheque.

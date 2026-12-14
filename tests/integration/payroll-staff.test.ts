@@ -1,11 +1,28 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createPartsSale } from '@/actions/billing';
 import { addStaff, markSalaryPaid, markStaffResigned, savePayroll, setStaffEmployeeNo } from '@/actions/payroll';
-import { addAllowanceType, deleteAllowanceType, setAllowanceActive, updateAllowanceType } from '@/actions/allowances';
+import {
+  addAllowanceType,
+  deleteAllowancePayment,
+  deleteAllowanceType,
+  recordAllowancePayment,
+  setAllowanceActive,
+  setAllowanceAssignments,
+  updateAllowanceType,
+} from '@/actions/allowances';
 import { addBank, deleteBankTransaction, updateBank } from '@/actions/bank';
-import { addExpense } from '@/actions/expenses';
+import { addExpense, deleteExpense } from '@/actions/expenses';
 import { getIncentiveInvoice, savePartsIncentive, setPartLineEmployee } from '@/actions/parts-incentive';
-import { getAllowanceTypes, getBankTransactions, getBanks, getCashOpening, getPartsIncentiveLines, getPartsIncentives, getPayroll } from '@/lib/data';
+import {
+  getAllowanceTypes,
+  getAllowancesPage,
+  getBankTransactions,
+  getBanks,
+  getCashOpening,
+  getPartsIncentiveLines,
+  getPartsIncentives,
+  getPayroll,
+} from '@/lib/data';
 import { isoDate } from '@/lib/format';
 import { bankProfit } from '@/lib/types';
 import { execute, query } from '@/lib/db';
@@ -174,11 +191,12 @@ describe('allowances and paying salaries by cash or bank', () => {
     ok(await addAllowanceType({ name: 'Transport', calc: 'amount', defaultRate: 3000 }));
     ok(await addAllowanceType({ name: 'Attendance', calc: 'pct', defaultRate: 10 })); // 10% of 50,000 = 5,000
     fails(await addAllowanceType({ name: 'transport', calc: 'amount', defaultRate: 1 }), /already in the list/);
+    for (const t of await getAllowanceTypes()) ok(await setAllowanceAssignments(t.id, [{ staffId: id }]));
     return id;
   }
   const row = async (staffId: number) => (await getPayroll(month)).find((r) => r.staffId === staffId)!;
 
-  it('adds every active allowance at its default rate; a payslip can change its own amount', async () => {
+  it('adds the assigned active allowances at their default rate; a payslip can change its own amount', async () => {
     const id = await staffWithAllowances();
     let r = await row(id);
     expect(r.allowances.map((a) => [a.name, a.amount])).toEqual([
@@ -243,5 +261,103 @@ describe('allowances and paying salaries by cash or bank', () => {
     ok(await deleteBankTransaction(txn.id));
     expect(await row(id)).toMatchObject({ isPaid: false, payMethod: null });
     expect((await getBanks())[0].balance).toBe(100000);
+  });
+});
+
+describe('Allowances tab: assigning employees and paying allowances on their own', () => {
+  const month = isoDate().slice(0, 7);
+  const row = async (staffId: number) => (await getPayroll(month)).find((r) => r.staffId === staffId)!;
+  async function setup() {
+    ok(await addStaff({ name: 'Saman Kumara', role: 'Mechanic', baseSalary: 50000, overtimeRate: 300 }));
+    ok(await addStaff({ name: 'Ruwan Pradeep', role: 'Mechanic', baseSalary: 40000, overtimeRate: 300 }));
+    const saman = (await one<{ id: number }>("SELECT id FROM staff WHERE full_name = 'Saman Kumara'")).id;
+    const ruwan = (await one<{ id: number }>("SELECT id FROM staff WHERE full_name = 'Ruwan Pradeep'")).id;
+    ok(await addAllowanceType({ name: 'Food', calc: 'amount', defaultRate: 4000 }));
+    ok(await addAllowanceType({ name: 'Fuel', calc: 'pct', defaultRate: 5 }));
+    const types = await getAllowanceTypes();
+    const food = types.find((t) => t.name === 'Food')!;
+    const fuel = types.find((t) => t.name === 'Fuel')!;
+    return { saman, ruwan, food, fuel };
+  }
+
+  it('only assigned employees get an allowance, at the default rate or their own rate', async () => {
+    const { saman, ruwan, food, fuel } = await setup();
+    expect((await row(saman)).allowances).toEqual([]);
+    ok(await setAllowanceAssignments(food.id, [{ staffId: saman }, { staffId: ruwan, rate: 2500 }]));
+    ok(await setAllowanceAssignments(fuel.id, [{ staffId: ruwan, rate: '' }])); // 5% of 40,000
+    fails(await setAllowanceAssignments(fuel.id, [{ staffId: ruwan, rate: 150 }]), /rate/);
+    expect((await row(saman)).allowances.map((a) => [a.name, a.amount])).toEqual([['Food', 4000]]);
+    expect((await row(ruwan)).allowances.map((a) => [a.name, a.amount])).toEqual([
+      ['Food', 2500],
+      ['Fuel', 2000],
+    ]);
+    expect((await getAllowanceTypes()).find((t) => t.id === food.id)!.assigned).toBe(2);
+    // Taking someone off the list removes it from their unpaid payslip.
+    ok(await setAllowanceAssignments(food.id, [{ staffId: ruwan, rate: 2500 }]));
+    expect((await row(saman)).allowanceTotal).toBe(0);
+    const page = await getAllowancesPage(month);
+    expect(page.assignments).toHaveLength(2);
+    expect(page.rows.find((r) => r.staffId === ruwan)!.allowances).toHaveLength(2);
+  });
+
+  it('a cash payment goes to the Cash Ledger under Allowances and is deducted from the salary', async () => {
+    const { saman, food } = await setup();
+    ok(await setAllowanceAssignments(food.id, [{ staffId: saman }]));
+    ok(await addExpense({ date: isoDate(), category: 'Cash In / Top-up', description: 'Float', amount: 100000, payType: 'Cash' }));
+    const pay = { staffId: saman, allowanceId: food.id, month, date: isoDate(), method: 'Cash' as const };
+    fails(await recordAllowancePayment({ ...pay, amount: 5000 }), /Only Rs\. 4,000\.00/);
+    ok(await recordAllowancePayment({ ...pay, amount: 1500 }));
+    const [exp] = await query<{ id: number; category: string; amount: number }>("SELECT id, category, amount FROM expenses WHERE category = 'Allowances'");
+    expect(Number(exp.amount)).toBe(1500);
+    expect(await getCashOpening(isoDate(1))).toBe(98500);
+
+    let r = await row(saman);
+    expect(r).toMatchObject({ allowanceTotal: 4000, allowancesPaid: 1500 });
+    expect(calcNetSalary(r)).toMatchObject({ gross: 54000, net: 52500 });
+    // The payslip can't lower the allowance below what was already paid.
+    fails(
+      await savePayroll(saman, month, { workingDays: 26, overtimeHours: 0, commissionBonus: 0, allowances: [{ allowanceId: food.id, amount: 1000 }] }),
+      /already paid/,
+    );
+
+    // Deleting the Cash Ledger line removes the allowance payment too.
+    ok(await deleteExpense(exp.id));
+    expect(await query('SELECT id FROM allowance_payments')).toHaveLength(0);
+    expect((await row(saman)).allowancesPaid).toBe(0);
+
+    // Paid again, then the salary: cash out = 54,000 in total (allowance 1,500 + salary 52,500), and the payment is locked.
+    ok(await recordAllowancePayment({ ...pay, amount: 1500 }));
+    ok(await markSalaryPaid(saman, month, { method: 'Cash' }));
+    r = await row(saman);
+    expect(r).toMatchObject({ isPaid: true, allowanceTotal: 4000, allowancesPaid: 1500 });
+    expect(await getCashOpening(isoDate(1))).toBe(100000 - 54000);
+    const [p] = await query<{ id: number }>('SELECT id FROM allowance_payments');
+    fails(await deleteAllowancePayment(p.id), /already paid/);
+    fails(await recordAllowancePayment({ ...pay, amount: 100 }), /already paid/);
+  });
+
+  it('a bank payment is a Bank Ledger withdrawal under Allowances; deleting it removes the payment', async () => {
+    const { saman, fuel } = await setup();
+    ok(await setAllowanceAssignments(fuel.id, [{ staffId: saman }])); // 5% of 50,000 = 2,500
+    ok(await addBank({ name: 'BOC', openingBalance: 1000 }));
+    const bank = (await getBanks())[0];
+    const pay = { staffId: saman, allowanceId: fuel.id, month, date: isoDate(), amount: 2500, method: 'Bank' as const };
+    fails(await recordAllowancePayment(pay), /bank/i);
+    fails(await recordAllowancePayment({ ...pay, bankId: bank.id }), /Only Rs\. 1,000\.00 in BOC/);
+    ok(await updateBank(bank.id, { name: 'BOC', openingBalance: 10000 }));
+    ok(await recordAllowancePayment({ ...pay, bankId: bank.id }));
+    const [txn] = await getBankTransactions();
+    expect(txn).toMatchObject({ type: 'Withdrawal', amount: 2500, category: 'Allowances', categoryKind: 'expense' });
+    expect(txn.allowancePaymentId).toBeTruthy();
+    expect((await getBanks())[0].balance).toBe(7500);
+    expect(await getCashOpening(isoDate(1))).toBe(0);
+    expect((await getAllowancesPage(month)).payments[0]).toMatchObject({ method: 'Bank', bankName: 'BOC', amount: 2500 });
+    fails(await recordAllowancePayment({ ...pay, bankId: bank.id, amount: 1 }), /paid in full/);
+    // A type with payments can't be deleted.
+    fails(await deleteAllowanceType(fuel.id), /payment/);
+
+    ok(await deleteBankTransaction(txn.id));
+    expect(await query('SELECT id FROM allowance_payments')).toHaveLength(0);
+    expect((await getBanks())[0].balance).toBe(10000);
   });
 });

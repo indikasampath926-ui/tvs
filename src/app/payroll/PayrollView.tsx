@@ -63,7 +63,7 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
                 <th className="px-4 py-3">Staff Member</th>
                 <th className="px-4 py-3">Base Salary</th>
                 <th className="px-4 py-3">OT Pay</th>
-                <th className="px-4 py-3" title="Payroll Settings allowances">
+                <th className="px-4 py-3" title="Allowances assigned in the Allowances tab">
                   Allowances
                 </th>
                 <th className="px-4 py-3">Labour Earned</th>
@@ -106,9 +106,13 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
                     </td>
                     <td
                       className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700"
-                      title={s.allowances.map((a) => `${a.name}: ${formatLKR(a.amount)}`).join('\n') || 'No allowances'}
+                      title={
+                        s.allowances.map((a) => `${a.name}: ${formatLKR(a.amount)}${a.paid ? ` (${formatLKR(a.paid)} paid separately)` : ''}`).join('\n') ||
+                        'No allowances'
+                      }
                     >
                       + {formatLKR(s.allowanceTotal)}
+                      {s.allowancesPaid > 0 && <div className="text-[11px] font-normal text-rose-600">- {formatLKR(s.allowancesPaid)} paid already</div>}
                     </td>
                     <td className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700" title="Labour charges credited on invoices issued this month">
                       + {formatLKR(s.laborEarnings)}
@@ -211,13 +215,14 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
                     <label className={labelCls}>{a.name} (LKR)</label>
                     <input
                       type="number"
-                      min={0}
+                      min={a.paid}
                       step="0.01"
                       value={allow[a.allowanceId] ?? ''}
                       onChange={(e) => setAllow({ ...allow, [a.allowanceId]: e.target.value })}
                       className={inputCls}
                     />
                     <p className="mt-0.5 text-[11px] text-slate-500">
+                      {a.paid > 0 && <span className="mr-1.5 text-rose-600">{formatLKR(a.paid)} paid already ·</span>}
                       Default {formatLKR(a.defaultAmount)}
                       {Number(allow[a.allowanceId] ?? a.amount) !== a.defaultAmount && (
                         <button
@@ -295,6 +300,18 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
                 <TotalRow key={a.id} label={`• ${a.date}${a.note ? ` — ${a.note}` : ''}`} value={formatLKR(a.amount)} />
               ))}
             </div>
+          )}
+          {row.allowancesPaid > 0 && (
+            <>
+              <TotalRow label="Less: Allowances paid separately:" value={`- ${formatLKR(row.allowancesPaid)}`} className="text-rose-600" />
+              <div className="space-y-0.5 pl-3 text-[11px] text-slate-500">
+                {row.allowances
+                  .filter((a) => a.paid > 0)
+                  .map((a) => (
+                    <TotalRow key={a.allowanceId} label={`• ${a.name}`} value={formatLKR(a.paid)} />
+                  ))}
+              </div>
+            </>
           )}
           <TotalRow label="Net Take-Home Salary:" value={formatLKR(net)} className="border-t border-slate-200 pt-2 text-sm font-bold text-slate-900" />
         </div>

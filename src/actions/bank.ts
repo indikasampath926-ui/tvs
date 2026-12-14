@@ -7,6 +7,7 @@ import { kindFitsType, type BankCategoryKind, type BankTxnType } from '@/lib/typ
 import { getCashOpening } from '@/lib/data';
 import { formatLKR, isoDate } from '@/lib/format';
 import { reverseInvoicePayment } from '@/lib/invoice-payments';
+import { removeAllowancePayment } from '@/lib/allowances';
 import { hasPerm } from '@/lib/permissions';
 
 export interface BankInput {
@@ -172,9 +173,11 @@ export async function deleteBankTransaction(txnId: number) {
       expenseId: number | null;
       paymentId: number | null;
       payrollId: number | null;
+      allowancePaymentId: number | null;
       bank: string;
     }>(
-      `SELECT t.id, t.amount, t.txn_type AS type, t.expense_id AS expenseId, t.invoice_payment_id AS paymentId, t.payroll_record_id AS payrollId, b.name AS bank
+      `SELECT t.id, t.amount, t.txn_type AS type, t.expense_id AS expenseId, t.invoice_payment_id AS paymentId, t.payroll_record_id AS payrollId,
+              (SELECT ap.id FROM allowance_payments ap WHERE ap.bank_txn_id = t.id) AS allowancePaymentId, b.name AS bank
        FROM bank_transactions t JOIN banks b ON b.id = t.bank_id WHERE t.id = ?`,
       [id(txnId, 'Transaction')],
     );
@@ -184,6 +187,13 @@ export async function deleteBankTransaction(txnId: number) {
         throw new UserError('This is a customer payment on an invoice — deleting it reverses the payment, which needs the Invoices Edit privilege.');
       const r = await withTransaction((conn) => reverseInvoicePayment(conn, t.paymentId!));
       return `Payment of ${formatLKR(r.amount)} on ${r.invoiceNumber} reversed — ${r.invoiceNumber} is now ${r.status}`;
+    }
+    if (t.allowancePaymentId) {
+      // An allowance paid from this bank: the payment goes too (no longer deducted from the salary).
+      if (!hasPerm(user.permissions, 'payroll', 'delete'))
+        throw new UserError('This is an allowance payment — deleting it also removes it from Staff & Payroll, which needs the Payroll Delete privilege.');
+      const r = await withTransaction((conn) => removeAllowancePayment(conn, t.allowancePaymentId!));
+      return `${r.allowance} allowance payment to ${r.name} deleted — it is no longer deducted from the salary`;
     }
     if (t.payrollId) {
       // A salary paid from this bank: deleting it marks that salary unpaid again (payslip unlocked).

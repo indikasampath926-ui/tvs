@@ -5,8 +5,10 @@ export interface SalaryInput {
   commissionBonus: number;
   /** Labour charges credited to this staff member on invoices issued in the month. */
   laborEarnings?: number;
-  /** Allowances for the month (Payroll Settings). */
+  /** Allowances for the month (Staff & Payroll → Allowances). */
   allowanceTotal?: number;
+  /** Allowances already paid out separately this month — deducted, so they are not paid twice. */
+  allowancesPaid?: number;
   advances: number;
 }
 
@@ -20,7 +22,7 @@ export function calcNetSalary(s: SalaryInput) {
   const otPay = (Number(s.overtimeHours) || 0) * (Number(s.overtimeRate) || 0);
   const allowances = Number(s.allowanceTotal) || 0;
   const gross = (Number(s.baseSalary) || 0) + otPay + allowances + (Number(s.commissionBonus) || 0) + (Number(s.laborEarnings) || 0);
-  const net = Math.max(0, gross - (Number(s.advances) || 0));
+  const net = Math.max(0, gross - (Number(s.advances) || 0) - (Number(s.allowancesPaid) || 0));
   return { otPay, allowances, gross, net };
 }
 

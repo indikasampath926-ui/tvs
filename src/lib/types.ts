@@ -344,6 +344,8 @@ export interface BankTransaction {
   invoiceNumber: string | null;
   /** A salary paid from this bank (deleting it marks the salary unpaid again). */
   payrollRecordId: number | null;
+  /** An allowance paid from this bank (Staff & Payroll → Allowances). */
+  allowancePaymentId: number | null;
 }
 
 /** income = deposits that are earnings; expense = withdrawals that are costs; drawings = the owner taking money out (not a cost). */
@@ -409,9 +411,11 @@ export interface PayrollRow {
   typedAdvance: number;
   isPaid: boolean;
   paidAt: string | null;
-  /** Allowances for the month (Payroll Settings types; once paid, the amounts paid). */
+  /** Allowances for the month (the types assigned to this person; once paid, the amounts paid). */
   allowances: PayrollAllowance[];
   allowanceTotal: number;
+  /** Allowances already paid out separately this month (Allowances → Pay) — deducted from the salary. */
+  allowancesPaid: number;
   /** How the salary was paid: Cash (Cash Ledger) or Bank (Bank Ledger withdrawal from bankName). */
   payMethod: SalaryPayMethod | null;
   bankName: string | null;
@@ -421,7 +425,7 @@ export interface PayrollRow {
 export type AllowanceCalc = 'amount' | 'pct';
 export type SalaryPayMethod = 'Cash' | 'Bank';
 
-/** Staff & Payroll → Payroll Settings: an allowance type with its default rate. */
+/** Staff & Payroll → Allowances: an allowance type with its default rate. */
 export interface AllowanceType {
   id: number;
   name: string;
@@ -429,8 +433,44 @@ export interface AllowanceType {
   /** Rs. per month (amount) or % of basic salary (pct). */
   defaultRate: number;
   isActive: boolean;
-  /** Payslips that have an amount stored for it (paid, or changed from the default). */
+  /** Payslips that have an amount stored for it (paid, or changed from the default) + payments made. */
   used: number;
+  /** Active employees it is assigned to. */
+  assigned: number;
+}
+
+/** An allowance type assigned to an employee; rate null = the type's default rate. */
+export interface AllowanceAssignment {
+  staffId: number;
+  allowanceId: number;
+  rate: number | null;
+}
+
+/** An allowance paid out on its own (Cash → Cash Ledger, Bank → Bank Ledger; category "Allowances"). */
+export interface AllowancePayment {
+  id: number;
+  staffId: number;
+  staffName: string;
+  allowanceId: number;
+  allowanceName: string;
+  /** Payroll month it belongs to (YYYY-MM). */
+  month: string;
+  date: string;
+  amount: number;
+  method: SalaryPayMethod;
+  bankName: string | null;
+  note: string | null;
+}
+
+/** Staff & Payroll → Allowances page data. */
+export interface AllowancesPageData {
+  month: string;
+  types: AllowanceType[];
+  staff: { id: number; name: string; employeeNo: string | null; role: string; baseSalary: number }[];
+  assignments: AllowanceAssignment[];
+  /** Each employee's allowances for the month (amount, paid separately) and whether that month's salary is paid. */
+  rows: { staffId: number; salaryPaid: boolean; allowances: PayrollAllowance[] }[];
+  payments: AllowancePayment[];
 }
 
 /** One allowance on one staff member's pay for a month. */
@@ -438,8 +478,10 @@ export interface PayrollAllowance {
   allowanceId: number;
   name: string;
   amount: number;
-  /** What the default rate gives this staff member (the amount differs when changed on the payslip). */
+  /** What the default rate (or their own rate) gives this staff member (the amount differs when changed on the payslip). */
   defaultAmount: number;
+  /** Already paid out separately this month (Allowances → Pay). */
+  paid: number;
 }
 
 export interface ActivityLog {

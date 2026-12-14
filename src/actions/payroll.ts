@@ -5,7 +5,7 @@ import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, monthStr, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
 import { ADVANCES_SQL, LABOR_EARNINGS_SQL, calcNetSalary } from '@/lib/payroll';
-import { allowanceTotal, resolveAllowances } from '@/lib/allowances';
+import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from '@/lib/allowances';
 import type { SalaryPayMethod } from '@/lib/types';
 
 export interface StaffInput {
@@ -25,7 +25,7 @@ export interface PayrollInput {
   commissionBonus: number | string;
   /** Not edited here any more — advances are recorded date-wise (addSalaryAdvance). */
   advances?: number | string;
-  /** This month's allowance amounts (Payroll Settings types); an amount equal to the default is not stored. */
+  /** This month's allowance amounts (Allowances tab); an amount equal to the default is not stored. */
   allowances?: { allowanceId: number; amount: number | string }[];
 }
 
@@ -166,6 +166,8 @@ export async function savePayroll(staffId: number, month: string, input: Payroll
         const type = current.find((c) => c.allowanceId === Number(a.allowanceId));
         if (!type) throw new UserError('An allowance on this payslip no longer exists — reload the page.');
         const amount = Math.round(num(a.amount || 0, `${type.name} amount`, { min: 0 }) * 100) / 100;
+        if (amount < type.paid)
+          throw new UserError(`${formatLKR(type.paid)} of ${type.name} was already paid to ${s.name} this month — the allowance can't be less than that.`);
         if (amount === type.defaultAmount) {
           await execute('DELETE FROM payroll_allowances WHERE staff_id = ? AND payroll_month = ? AND allowance_id = ?', [s.id, m, type.allowanceId]);
         } else {
@@ -183,7 +185,7 @@ export async function savePayroll(staffId: number, month: string, input: Payroll
 }
 
 /**
- * Pay a month's salary (basic + OT + allowances + labour + bonus − advances) and lock the payslip.
+ * Pay a month's salary (basic + OT + allowances + labour + bonus − advances − allowances already paid separately) and lock the payslip.
  * Cash → shown in the Cash Ledger as a Salary Payment. Bank → a Bank Ledger withdrawal (category "Salaries") from that bank,
  * not counted as cash. The allowances paid are stored with the payslip.
  */
@@ -220,6 +222,7 @@ export async function markSalaryPaid(staffId: number, month: string, payment: Sa
       const allowances = (await resolveAllowances(m, [{ staffId: row.id, baseSalary: Number(row.baseSalary), isPaid: false }], conn)).get(row.id) ?? [];
       const { net } = calcNetSalary({
         allowanceTotal: allowanceTotal(allowances),
+        allowancesPaid: allowancesPaidTotal(allowances),
         baseSalary: row.baseSalary,
         overtimeRate: row.overtimeRate,
         overtimeHours: row.overtimeHours ?? 0,

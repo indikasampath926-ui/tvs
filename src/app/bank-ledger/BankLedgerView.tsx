@@ -77,7 +77,9 @@ export function BankLedgerView({
       ? `Payment on ${t.invoiceNumber} — reversing it needs the Invoices Edit privilege`
       : t.payrollRecordId && !can('payroll', 'edit')
         ? 'Salary payment — reversing it needs the Payroll Edit privilege'
-        : null;
+        : t.allowancePaymentId && !can('payroll', 'delete')
+          ? 'Allowance payment — deleting it needs the Payroll Delete privilege'
+          : null;
   const bankById = useMemo(() => new Map(banks.map((b) => [b.id, b])), [banks]);
   const ofBank = (t: BankTransaction) => !bankF || t.bankId === bankF;
   const shownBanks = bankF ? banks.filter((b) => b.id === bankF) : banks;
@@ -411,6 +413,7 @@ export function BankLedgerView({
                         {t.expenseId && <div className="mt-0.5 text-[11px] text-slate-500">from Cash Ledger</div>}
                         {t.invoiceNumber && <div className="mt-0.5 text-[11px] text-slate-500">payment on {t.invoiceNumber}</div>}
                         {t.payrollRecordId && <div className="mt-0.5 text-[11px] text-slate-500">salary from Payroll</div>}
+                        {t.allowancePaymentId && <div className="mt-0.5 text-[11px] text-slate-500">allowance from Payroll</div>}
                         {t.category && (
                           <div className="mt-0.5 text-[11px] font-medium text-slate-600">
                             {t.category}
@@ -432,7 +435,9 @@ export function BankLedgerView({
                                   ? `Reverse this payment of ${formatLKR(t.amount)} on ${t.invoiceNumber}?\n\nIt is removed from this bank and from the invoice — ${formatLKR(t.amount)} goes back on the customer's credit.`
                                   : t.payrollRecordId
                                     ? `Reverse this salary payment of ${formatLKR(t.amount)}?\n\nIt is removed from this bank and the salary is marked unpaid again in Staff & Payroll.`
-                                    : `Delete this ${t.type} of ${formatLKR(t.amount)}?${t.expenseId ? '\n\nIts Cash Ledger line is deleted too (the cash comes back).' : ''}`,
+                                    : t.allowancePaymentId
+                                      ? `Delete this allowance payment of ${formatLKR(t.amount)}?\n\nIt is removed from this bank and from Staff & Payroll → Allowances (no longer deducted from the salary).`
+                                      : `Delete this ${t.type} of ${formatLKR(t.amount)}?${t.expenseId ? '\n\nIts Cash Ledger line is deleted too (the cash comes back).' : ''}`,
                               ) && run(() => deleteBankTransaction(t.id))
                             }
                             className="text-rose-400 hover:text-rose-700 disabled:opacity-30"

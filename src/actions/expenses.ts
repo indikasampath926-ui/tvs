@@ -1,7 +1,9 @@
 'use server';
 
 import { requirePermission } from '@/lib/session';
-import { execute, logActivity, query } from '@/lib/db';
+import { execute, logActivity, query, withTransaction } from '@/lib/db';
+import { removeAllowancePayment } from '@/lib/allowances';
+import { hasPerm } from '@/lib/permissions';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { getCashOpening } from '@/lib/data';
 import { formatLKR } from '@/lib/format';
@@ -73,10 +75,18 @@ export async function setExpenseStatus(expenseId: number, status: PayStatus) {
 
 export async function deleteExpense(expenseId: number) {
   return runAction(async () => {
-    await requirePermission('cashbook', 'delete');
+    const user = await requirePermission('cashbook', 'delete');
     const eid = id(expenseId, 'Expense');
     const [e] = await query<{ description: string; amount: number }>('SELECT description, amount FROM expenses WHERE id = ?', [eid]);
     if (!e) throw new UserError('Expense not found.');
+    // An allowance paid in cash (Staff & Payroll → Allowances): the payment goes with it.
+    const [ap] = await query<{ id: number }>('SELECT id FROM allowance_payments WHERE expense_id = ?', [eid]);
+    if (ap) {
+      if (!hasPerm(user.permissions, 'payroll', 'delete'))
+        throw new UserError('This is an allowance payment — deleting it also removes it from Staff & Payroll, which needs the Payroll Delete privilege.');
+      const r = await withTransaction((conn) => removeAllowancePayment(conn, ap.id));
+      return `${r.allowance} allowance payment to ${r.name} deleted — it is no longer deducted from the salary`;
+    }
     // A cash deposit's bank line goes with it.
     await execute('DELETE FROM bank_transactions WHERE expense_id = ?', [eid]);
     await execute('DELETE FROM expenses WHERE id = ?', [eid]);

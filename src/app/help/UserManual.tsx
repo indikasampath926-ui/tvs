@@ -685,8 +685,8 @@ export function UserManual() {
               </>,
               <>
                 Press <B>Adjust / Payslip</B> on a staff member. Enter overtime hours, any job commission / bonus, and salary advances given during the month.
-                Each allowance from <B>Payroll Settings</B> is filled in at its default; change the amount for this person and month if needed (
-                <B>use default</B> puts it back), then press <B>Update Calculations</B>.
+                Each allowance assigned to this person in the <B>Allowances</B> tab is filled in at its rate; change the amount for this person and month if
+                needed (<B>use default</B> puts it back; it can&apos;t go below what was already paid separately), then press <B>Update Calculations</B>.
               </>,
               <>
                 Check the <B>Net Payable</B> and press <B>Print Payslip</B>. Under <B>Paid by</B> choose <B>Cash</B> or <B>Bank</B> (and the bank), then press{' '}
@@ -697,14 +697,22 @@ export function UserManual() {
             ]}
           />
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-center font-mono text-sm text-slate-700">
-            Net Payable = Base salary + (OT hours × OT rate) + Allowances + Bonus + Labour earned − Advances
+            Net Payable = Base salary + (OT hours × OT rate) + Allowances + Bonus + Labour earned − Advances − Allowances paid separately
           </p>
-          <H3>Payroll Settings — allowances</H3>
+          <H3>Allowances tab</H3>
           <P>
-            In <B>Staff &amp; Payroll → Payroll Settings</B> (Payroll Edit privilege) add allowance types such as Transport or Meal, each with a default rate: a{' '}
-            <B>fixed amount</B> per month, or a <B>% of basic salary</B>. Every allowance in use is added to each active staff member&apos;s pay and shows in
-            the <B>Allowances</B> column and on the payslip. Changing a default changes unpaid payslips only — a paid payslip keeps the amounts paid.{' '}
-            <B>Stop</B> an allowance to take it off unpaid payslips; one that is on a paid payslip can&apos;t be deleted.
+            In <B>Staff &amp; Payroll → Allowances</B> (Payroll Edit privilege) add allowance types such as Food or Fuel, each with a default rate: a{' '}
+            <B>fixed amount</B> per month, or a <B>% of basic salary</B>. Then press the <B>Employees</B> link on the type and tick the employees who get it —
+            leave the rate empty for the default, or type that person&apos;s own rate. Only assigned employees get an allowance; it shows in the{' '}
+            <B>Allowances</B> column of the Payroll tab and on their payslip. Changing a rate changes unpaid payslips only — a paid payslip keeps the amounts
+            paid. <B>Stop</B> an allowance to take it off unpaid payslips; one that was paid can&apos;t be deleted.
+          </P>
+          <P>
+            <B>Paying an allowance on its own:</B> pick the month, press <B>Pay</B> on the employee&apos;s allowance, enter the date and amount (up to what is
+            still due) and choose <B>Cash</B> or <B>Bank</B>. Cash is recorded in the <B>Cash Ledger</B> and Bank as a <B>Bank Ledger</B> withdrawal from that
+            bank — both under the <B>Allowances</B> category. The amount is deducted from that month&apos;s salary (<B>Less: Allowances paid separately</B> on
+            the payslip), so it is never paid twice. Deleting the payment — on the Allowances tab, or its Cash Ledger / Bank Ledger entry (Payroll Delete
+            privilege) — removes both. Once the month&apos;s salary is paid, its allowance payments are locked.
           </P>
           <P>
             <B>Labour Earned</B> is the labour charged to that mechanic on invoices issued in the month. It is added automatically. A paid salary shows{' '}
