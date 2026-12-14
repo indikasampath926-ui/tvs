@@ -763,7 +763,11 @@ export function UserManual() {
         </Section>
 
         <Section id="privileges">
-          <P>These apply until an Admin sets a person&apos;s own privileges. A dash means the section is hidden.</P>
+          <P>
+            These apply until an Admin sets a person&apos;s own privileges (Settings → System Users → Privileges). A dash means the section is hidden. People
+            whose privileges were set before Supplier Invoices, Staff Attendance and Parts Incentive became their own sections keep the access they had through
+            Spare Parts / Staff &amp; Payroll until an Admin saves their privileges again; Bank Ledger has to be ticked for them.
+          </P>
           <Table
             head={['Section', 'Admin', 'Manager', 'Cashier', 'Mechanic']}
             rows={[
@@ -776,8 +780,11 @@ export function UserManual() {
               ['Parts Sales', 'All', 'All', 'View, Add', '—'],
               ['Bank Ledger', 'All', 'All', '—', '—'],
               ['Cash Ledger', 'All', 'All', 'View, Add', '—'],
-              ['Spare Parts & Supplier Bills', 'All', 'All', 'View', 'View'],
+              ['Spare Parts', 'All', 'All', 'View', 'View'],
+              ['Supplier Invoices, Payments & Cheques', 'All', 'All', 'View', 'View'],
               ['Staff & Payroll', 'All', 'All', '—', '—'],
+              ['Staff Attendance', 'All', 'All', '—', '—'],
+              ['Parts Incentive', 'All', 'All', '—', '—'],
               ['Reports', 'View', 'View', '—', '—'],
               ['Settings (lists)', 'All', 'All', '—', '—'],
               ['System Users', 'All', '—', '—', '—'],

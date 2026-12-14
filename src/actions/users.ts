@@ -4,7 +4,7 @@ import { execute, logActivity, query } from '@/lib/db';
 import { UserError, id, oneOf, runAction, text } from '@/lib/action-utils';
 import { hashPassword } from '@/lib/password';
 import { USER_ROLES, type UserRole } from '@/lib/types';
-import { cleanPermissions, type Permissions } from '@/lib/permissions';
+import { explicitPermissions, type Permissions } from '@/lib/permissions';
 import { requirePermission } from '@/lib/session';
 
 export interface NewUserInput {
@@ -125,7 +125,7 @@ export async function saveUserPrivileges(userId: number, permissions: Permission
     if (me.role !== 'Admin') throw new UserError('Only an Admin can change privileges.');
     const u = await getUser(userId);
     if (u.role === 'Admin') throw new UserError('Admins always have every privilege.');
-    const clean = permissions === null ? null : JSON.stringify(cleanPermissions(permissions));
+    const clean = permissions === null ? null : JSON.stringify(explicitPermissions(permissions));
     await execute('UPDATE users SET permissions = ? WHERE id = ?', [clean, u.id]);
     await logActivity(undefined, 'Settings', `${clean === null ? 'Reset to role defaults' : 'Updated'} privileges for @${u.username}`);
     return `Privileges saved for @${u.username}`;

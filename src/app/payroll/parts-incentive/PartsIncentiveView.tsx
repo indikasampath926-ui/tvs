@@ -7,6 +7,7 @@ import { getIncentiveInvoice, savePartsIncentive, setPartLineEmployee } from '@/
 import { InvoicePrintModal } from '@/components/InvoicePrint';
 import { EmptyRow, Modal, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { useToast } from '@/components/Toast';
+import { useCan } from '@/components/Permissions';
 import { formatLKR, monthLabel } from '@/lib/format';
 import { calcPartsIncentive } from '@/lib/payroll';
 import type { IncentiveMode, Invoice, PartsIncentiveLine, PartsIncentiveRow } from '@/lib/types';
@@ -121,7 +122,9 @@ export function PartsIncentiveView({ month, rows, lines }: { month: string; rows
 
 /** Two tick boxes — % (of net income) or Rs. (fixed amount) — each with its value box. Saves when ticked or when the box is left. */
 function IncentiveCell({ row, month }: { row: PartsIncentiveRow; month: string }) {
-  const { pending, run } = useAction();
+  const { pending: busy, run } = useAction();
+  const canEdit = useCan()('parts_incentive', 'edit');
+  const pending = busy || !canEdit;
   const [mode, setMode] = useState<IncentiveMode | null>(row.mode);
   const [pct, setPct] = useState(row.mode === 'pct' ? String(row.value) : '');
   const [amt, setAmt] = useState(row.mode === 'amount' ? String(row.value) : '');
@@ -196,6 +199,7 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
   };
   const sum = (f: (l: PartsIncentiveLine) => number) => lines.reduce((s, l) => s + f(l), 0);
   const { pending, run } = useAction();
+  const canEdit = useCan()('parts_incentive', 'edit');
   const [editId, setEditId] = useState<number | null>(null);
   const [empNo, setEmpNo] = useState('');
   const saveEmp = (lineId: number) =>
@@ -257,7 +261,7 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
                     {formatLKR(l.amount - l.cost)}
                   </td>
                   <td className="px-2.5 py-2 text-right whitespace-nowrap">
-                    {editId === l.lineId ? (
+                    {!canEdit ? null : editId === l.lineId ? (
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();

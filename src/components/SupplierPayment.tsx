@@ -25,7 +25,7 @@ export function SupplierPayCell({ bill }: { bill: PurchaseInvoice }) {
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge cls={STATUS_CLS[bill.status]}>{STATUS_TEXT[bill.status]}</Badge>
-        {balance > 0 && can('inventory', 'edit') && (
+        {balance > 0 && can('purchases', 'edit') && (
           <button type="button" onClick={() => setOpen(true)} className={btn('success', 'sm')}>
             <Banknote className="h-3.5 w-3.5" /> Pay
           </button>
@@ -92,7 +92,7 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
                 </span>
                 <span className="flex items-center gap-2">
                   <strong className="text-slate-900">{formatLKR(p.amount)}</strong>
-                  {bill.paymentType !== 'Cash' && can('inventory', 'edit') && (
+                  {bill.paymentType !== 'Cash' && can('purchases', 'edit') && (
                     <button
                       type="button"
                       title="Remove this payment"

@@ -3,19 +3,21 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { BadgeDollarSign, CalendarCheck, PackageCheck } from 'lucide-react';
+import { useCan } from '@/components/Permissions';
 
 const TABS = [
-  { href: '/payroll', label: 'Payroll', icon: BadgeDollarSign, exact: true },
-  { href: '/payroll/attendance', label: 'Attendance', icon: CalendarCheck, exact: false },
-  { href: '/payroll/parts-incentive', label: 'Parts Incentive', icon: PackageCheck, exact: false },
+  { href: '/payroll', label: 'Payroll', icon: BadgeDollarSign, exact: true, module: 'payroll' as const },
+  { href: '/payroll/attendance', label: 'Attendance', icon: CalendarCheck, exact: false, module: 'attendance' as const },
+  { href: '/payroll/parts-incentive', label: 'Parts Incentive', icon: PackageCheck, exact: false, module: 'parts_incentive' as const },
 ];
 
 /** Staff & Payroll section: Payroll | Attendance | Parts Incentive. */
 export function PayrollTabs() {
   const pathname = usePathname();
+  const can = useCan();
   return (
     <div className="flex gap-1 border-b border-slate-200">
-      {TABS.map(({ href, label, icon: Icon, exact }) => {
+      {TABS.filter((tab) => can(tab.module, 'view')).map(({ href, label, icon: Icon, exact }) => {
         const active = exact ? pathname === href : pathname.startsWith(href);
         return (
           <Link

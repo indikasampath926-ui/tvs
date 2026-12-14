@@ -17,8 +17,11 @@ export const MODULES = [
   { key: 'parts_sales', label: 'Parts Sales', path: '/parts-sales', actions: ['view', 'add'] },
   { key: 'bank', label: 'Bank Ledger', path: '/bank-ledger', actions: PERM_ACTIONS },
   { key: 'cashbook', label: 'Cash Ledger', path: '/cash-book', actions: PERM_ACTIONS },
-  { key: 'inventory', label: 'Spare Parts & Supplier Bills', path: '/inventory', actions: ['view', 'add', 'edit'] },
+  { key: 'inventory', label: 'Spare Parts', path: '/inventory', actions: ['view', 'add', 'edit'] },
+  { key: 'purchases', label: 'Supplier Invoices, Supplier Payments & Cheques', path: '/inventory/purchases', actions: PERM_ACTIONS },
   { key: 'payroll', label: 'Staff & Payroll', path: '/payroll', actions: PERM_ACTIONS },
+  { key: 'attendance', label: 'Staff Attendance', path: '/payroll/attendance', actions: ['view', 'edit'] },
+  { key: 'parts_incentive', label: 'Parts Incentive', path: '/payroll/parts-incentive', actions: ['view', 'edit'] },
   { key: 'reports', label: 'Reports', path: '/reports', actions: ['view'] },
   { key: 'settings', label: 'Settings (Service Types, Bike Models, Suppliers, Cash Categories, Activity)', path: '/settings', actions: PERM_ACTIONS },
   { key: 'users', label: 'System Users', path: '/settings/users', actions: ['view', 'add', 'edit'] },
@@ -48,6 +51,7 @@ export const ROLE_DEFAULTS: Record<UserRole, Permissions> = {
     parts_sales: ['view', 'add'],
     cashbook: ['view', 'add'],
     inventory: ['view'],
+    purchases: ['view'],
   },
   Mechanic: {
     dashboard: ['view'],
@@ -55,6 +59,7 @@ export const ROLE_DEFAULTS: Record<UserRole, Permissions> = {
     customers: ['view'],
     jobs: ['view', 'edit'],
     inventory: ['view'],
+    purchases: ['view'],
   },
 };
 
@@ -77,12 +82,39 @@ export function resolvePermissions(role: UserRole, stored: string | null): Permi
   if (role === 'Admin') return full();
   if (stored) {
     try {
-      return cleanPermissions(JSON.parse(stored));
+      const raw = JSON.parse(stored);
+      return withInherited(cleanPermissions(raw), raw);
     } catch {
       // fall through to role defaults
     }
   }
   return ROLE_DEFAULTS[role] ?? {};
+}
+
+/**
+ * Sections split out later. Privileges saved before a section existed don't mention it, so it follows the section it came
+ * from (Supplier Invoices ← Spare Parts; Attendance and Parts Incentive ← Staff & Payroll) until an Admin saves the user again.
+ */
+const INHERIT: { key: ModuleKey; from: ModuleKey; map: Partial<Record<PermAction, PermAction[]>> }[] = [
+  { key: 'purchases', from: 'inventory', map: { view: ['view'], add: ['add'], edit: ['edit', 'delete'] } },
+  { key: 'attendance', from: 'payroll', map: { view: ['view'], edit: ['edit'] } },
+  { key: 'parts_incentive', from: 'payroll', map: { view: ['view'], edit: ['edit'] } },
+];
+
+function withInherited(p: Permissions, raw: unknown): Permissions {
+  const stored = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  for (const { key, from, map } of INHERIT) {
+    if (key in stored || !p[from]) continue;
+    const list = [...new Set(p[from]!.flatMap((a) => map[a] ?? []))];
+    if (list.length) p[key] = list;
+  }
+  return p;
+}
+
+/** For saving: every section written out (unticked = []), so a section added later never gets privileges by itself. */
+export function explicitPermissions(p: Permissions): Record<ModuleKey, PermAction[]> {
+  const clean = cleanPermissions(p);
+  return Object.fromEntries(MODULES.map((m) => [m.key, clean[m.key] ?? []])) as Record<ModuleKey, PermAction[]>;
 }
 
 export function hasPerm(perms: Permissions | null | undefined, module: ModuleKey, action: PermAction = 'view'): boolean {

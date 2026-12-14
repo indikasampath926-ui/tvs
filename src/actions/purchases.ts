@@ -160,7 +160,7 @@ async function stockOut(conn: Conn, purchaseId: number) {
 /** Save a supplier invoice: adds the parts to stock and sets each part's cost price to its net unit cost. */
 export async function createPurchaseInvoice(input: PurchaseInput) {
   return runAction(async () => {
-    await requirePermission('inventory', 'add');
+    await requirePermission('purchases', 'add');
     const h = readHeader(input);
     // Cash is paid on the spot; credit / cheque bills start unpaid and are paid with "Pay" (Cash Ledger or Supplier Invoices).
     const status: PayStatus = h.paymentType === 'Cash' ? 'Done' : 'Pending';
@@ -222,7 +222,7 @@ const shortMsg = (short: { name: string; qty: number; stock: number }[], what: s
  */
 export async function updatePurchaseInvoice(purchaseId: number, input: PurchaseInput) {
   return runAction(async () => {
-    await requirePermission('inventory', 'edit');
+    await requirePermission('purchases', 'edit');
     const pid = id(purchaseId, 'Supplier invoice');
     const h = readHeader(input);
 
@@ -286,7 +286,7 @@ export async function updatePurchaseInvoice(purchaseId: number, input: PurchaseI
 /** Delete a supplier invoice entered by mistake: its parts come out of stock and its payments are removed (Cash Ledger too). */
 export async function deletePurchaseInvoice(purchaseId: number) {
   return runAction(async () => {
-    await requirePermission('inventory', 'edit');
+    await requirePermission('purchases', 'delete');
     const pid = id(purchaseId, 'Supplier invoice');
     return withTransaction(async (conn) => {
       const [p] = await query<{ billNo: string | null; supplier: string; total: number }>(
@@ -330,7 +330,7 @@ export interface SupplierPaymentInput {
 /** Pay a supplier bill (all or part). Cash payments are taken out of the Cash Ledger on that date; bank / cheque are not. */
 export async function recordSupplierPayment(purchaseId: number, input: SupplierPaymentInput) {
   return runAction(async () => {
-    await requirePermission('inventory', 'edit');
+    await requirePermission('purchases', 'edit');
     const pid = id(purchaseId, 'Supplier invoice');
     const method = oneOf(input.method, PAY_METHODS, 'payment method');
     const date = dateStr(input.date, 'Payment date');
@@ -370,7 +370,7 @@ export async function recordSupplierPayment(purchaseId: number, input: SupplierP
 /** Undo a supplier payment entered by mistake (the Cash Ledger is corrected too). */
 export async function deleteSupplierPayment(paymentId: number) {
   return runAction(async () => {
-    await requirePermission('inventory', 'edit');
+    await requirePermission('purchases', 'edit');
     return withTransaction(async (conn) => {
       const [pp] = await query<{ purchaseId: number; amount: number; method: string; supplier: string; type: string }>(
         `SELECT pp.purchase_id AS purchaseId, pp.amount, pp.method, s.name AS supplier, pi.payment_type AS type
@@ -391,7 +391,7 @@ export async function deleteSupplierPayment(paymentId: number) {
 /** Upcoming Cheques: mark a cheque Pending or Done (cleared). kind = 'bill' for a cheque bill, 'payment' for a cheque paid on a credit bill. */
 export async function setChequeStatus(kind: 'bill' | 'payment', chequeId: number, status: ChequeStatus) {
   return runAction(async () => {
-    await requirePermission('inventory', 'edit');
+    await requirePermission('purchases', 'edit');
     const cid = id(chequeId, 'Cheque');
     const st = oneOf(status, ['Pending', 'Done'] as const, 'status');
     return withTransaction(async (conn) => {

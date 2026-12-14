@@ -37,7 +37,9 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
   const can = useCan();
-  const canEdit = can('inventory', 'edit');
+  const canEdit = can('purchases', 'edit');
+  const canDelete = can('purchases', 'delete');
+  const canActions = canEdit || canDelete;
   const { pending, run } = useAction();
 
   const shown = useMemo(() => {
@@ -164,9 +166,11 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
             </>
           )}
         </div>
-        <button onClick={() => setAddOpen(true)} className={`${btn('primary')} self-start sm:self-auto`}>
-          <FilePlus className="h-4 w-4" /> Add Supplier Invoice
-        </button>
+        {can('purchases', 'add') && (
+          <button onClick={() => setAddOpen(true)} className={`${btn('primary')} self-start sm:self-auto`}>
+            <FilePlus className="h-4 w-4" /> Add Supplier Invoice
+          </button>
+        )}
       </div>
 
       {tab === 'cheques' && (
@@ -261,12 +265,12 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                   <th className="px-4 py-3 text-right">Total</th>
                   <th className="px-4 py-3">Payment</th>
                   <th className="px-4 py-3">Status</th>
-                  {canEdit && <th className="px-4 py-3 text-right">Actions</th>}
+                  {canActions && <th className="px-4 py-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {shown.length === 0 && (
-                  <EmptyRow colSpan={canEdit ? 7 : 6}>
+                  <EmptyRow colSpan={canActions ? 7 : 6}>
                     {q ? 'No supplier invoices match your search.' : 'No supplier invoices yet — click “Add Supplier Invoice”.'}
                   </EmptyRow>
                 )}
@@ -305,24 +309,28 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
                     <td className="px-4 py-3">
                       {p.paymentType === 'Cash' ? <Badge cls="border-emerald-200 bg-emerald-50 text-emerald-700">Paid</Badge> : <SupplierPayCell bill={p} />}
                     </td>
-                    {canEdit && (
+                    {canActions && (
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <button type="button" title="Edit" onClick={() => setEditing(p)} className="mr-2 text-blue-500 hover:text-blue-700">
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete"
-                          disabled={pending}
-                          onClick={() =>
-                            confirm(
-                              `Delete supplier invoice${p.billNo ? ` #${p.billNo}` : ''} from ${p.supplierName} (${formatLKR(p.total)})?\n\nIts parts will be taken out of stock and its payments removed.`,
-                            ) && run(() => deletePurchaseInvoice(p.id))
-                          }
-                          className="text-rose-400 hover:text-rose-700"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {canEdit && (
+                          <button type="button" title="Edit" onClick={() => setEditing(p)} className="mr-2 text-blue-500 hover:text-blue-700">
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            title="Delete"
+                            disabled={pending}
+                            onClick={() =>
+                              confirm(
+                                `Delete supplier invoice${p.billNo ? ` #${p.billNo}` : ''} from ${p.supplierName} (${formatLKR(p.total)})?\n\nIts parts will be taken out of stock and its payments removed.`,
+                              ) && run(() => deletePurchaseInvoice(p.id))
+                            }
+                            className="text-rose-400 hover:text-rose-700"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </td>
                     )}
                   </tr>

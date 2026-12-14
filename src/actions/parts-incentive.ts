@@ -10,7 +10,7 @@ import type { IncentiveMode, Invoice } from '@/lib/types';
 /** Set a staff member's parts incentive for a month: a % of the net income on their parts sales, or a fixed amount (Rs.). Empty value clears it. */
 export async function savePartsIncentive(staffId: number, month: string, mode: IncentiveMode, value: number | string | null) {
   return runAction(async () => {
-    await requirePermission('payroll', 'edit');
+    await requirePermission('parts_incentive', 'edit');
     const [s] = await query<{ id: number; name: string }>('SELECT id, full_name AS name FROM staff WHERE id = ?', [id(staffId, 'Staff member')]);
     if (!s) throw new UserError('Staff member not found.');
     const m = monthStr(month);
@@ -37,7 +37,7 @@ export async function savePartsIncentive(staffId: number, month: string, mode: I
  */
 export async function setPartLineEmployee(lineId: number, employeeNo: string) {
   return runAction(async () => {
-    await requirePermission('payroll', 'edit');
+    await requirePermission('parts_incentive', 'edit');
     const msg = await assignPartLine(lineId, employeeNo);
     return msg ?? 'No change';
   });
@@ -118,7 +118,7 @@ async function assignPartLine(lineId: number, employeeNo: string, invoiceId?: nu
 
 /** One invoice for the Parts Details popup (view / print). */
 export async function getIncentiveInvoice(invoiceId: number): Promise<Invoice | null> {
-  await requirePermission('payroll', 'view');
+  await requirePermission('parts_incentive', 'view');
   const [inv] = await getInvoices({ id: id(invoiceId, 'Invoice') });
   return inv ?? null;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { cleanPermissions, hasPerm, moduleForPath, resolvePermissions, ROLE_DEFAULTS } from '@/lib/permissions';
+import { cleanPermissions, explicitPermissions, hasPerm, moduleForPath, resolvePermissions, ROLE_DEFAULTS } from '@/lib/permissions';
 import { createSessionToken, readSessionToken } from '@/lib/session-token';
 import { hashPassword, verifyPassword } from '@/lib/password';
 
@@ -25,6 +25,27 @@ describe('privileges', () => {
     const p = resolvePermissions('Cashier', JSON.stringify({ jobs: ['view', 'delete'] }));
     expect(hasPerm(p, 'jobs', 'delete')).toBe(true);
     expect(hasPerm(p, 'customers')).toBe(false);
+  });
+  it('new sections follow the one they came from for privileges saved before they existed', () => {
+    const p = resolvePermissions('Cashier', JSON.stringify({ inventory: ['view', 'edit'], payroll: ['view'] }));
+    expect(p.purchases).toEqual(['view', 'edit', 'delete']);
+    expect(p.attendance).toEqual(['view']);
+    expect(p.parts_incentive).toEqual(['view']);
+    expect(hasPerm(p, 'bank')).toBe(false);
+  });
+  it('privileges saved now list every section, so unticked new sections stay off', () => {
+    const saved = explicitPermissions({ inventory: ['view', 'edit'] });
+    expect(saved.purchases).toEqual([]);
+    const p = resolvePermissions('Cashier', JSON.stringify(saved));
+    expect(hasPerm(p, 'inventory', 'edit')).toBe(true);
+    expect(hasPerm(p, 'purchases')).toBe(false);
+  });
+  it('the new pages map to their own sections', () => {
+    expect(moduleForPath('/inventory/purchases')).toBe('purchases');
+    expect(moduleForPath('/payroll/attendance')).toBe('attendance');
+    expect(moduleForPath('/payroll/parts-incentive')).toBe('parts_incentive');
+    expect(moduleForPath('/bank-ledger')).toBe('bank');
+    expect(moduleForPath('/payroll')).toBe('payroll');
   });
   it('broken JSON falls back to the role defaults', () => {
     expect(resolvePermissions('Mechanic', '{oops')).toEqual(ROLE_DEFAULTS.Mechanic);
