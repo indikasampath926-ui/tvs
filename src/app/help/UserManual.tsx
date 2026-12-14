@@ -685,15 +685,27 @@ export function UserManual() {
               </>,
               <>
                 Press <B>Adjust / Payslip</B> on a staff member. Enter overtime hours, any job commission / bonus, and salary advances given during the month.
+                Each allowance from <B>Payroll Settings</B> is filled in at its default; change the amount for this person and month if needed (
+                <B>use default</B> puts it back), then press <B>Update Calculations</B>.
               </>,
               <>
-                Check the <B>Net Payable</B>, press <B>Print Payslip</B>, then <B>Mark Salary as Paid</B> and confirm.
+                Check the <B>Net Payable</B> and press <B>Print Payslip</B>. Under <B>Paid by</B> choose <B>Cash</B> or <B>Bank</B> (and the bank), then press{' '}
+                <B>Mark Salary as Paid</B> and confirm. Cash shows in the <B>Cash Ledger</B> as a Salary Payment (cash in hand goes down). Bank is recorded in
+                the <B>Bank Ledger</B> as a withdrawal from that bank, category <B>Salaries</B> (an expense) — cash in hand is not changed; it can&apos;t be
+                more than the bank&apos;s balance. Deleting that Bank Ledger entry (Payroll Edit privilege) marks the salary unpaid again.
               </>,
             ]}
           />
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-center font-mono text-sm text-slate-700">
-            Net Payable = Base salary + (OT hours × OT rate) + Bonus + Labour earned − Advances
+            Net Payable = Base salary + (OT hours × OT rate) + Allowances + Bonus + Labour earned − Advances
           </p>
+          <H3>Payroll Settings — allowances</H3>
+          <P>
+            In <B>Staff &amp; Payroll → Payroll Settings</B> (Payroll Edit privilege) add allowance types such as Transport or Meal, each with a default rate: a{' '}
+            <B>fixed amount</B> per month, or a <B>% of basic salary</B>. Every allowance in use is added to each active staff member&apos;s pay and shows in
+            the <B>Allowances</B> column and on the payslip. Changing a default changes unpaid payslips only — a paid payslip keeps the amounts paid.{' '}
+            <B>Stop</B> an allowance to take it off unpaid payslips; one that is on a paid payslip can&apos;t be deleted.
+          </P>
           <P>
             <B>Labour Earned</B> is the labour charged to that mechanic on invoices issued in the month. It is added automatically. A paid salary shows{' '}
             <B>Salary Paid</B> with the date.

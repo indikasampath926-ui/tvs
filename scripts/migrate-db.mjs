@@ -28,6 +28,32 @@ const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD =
  */
 const MIGRATIONS = [
   {
+    // Salary paid in cash (Cash Ledger) or from a bank (Bank Ledger withdrawal).
+    name: 'payroll_records.pay_method',
+    table: 'payroll_records',
+    column: 'pay_method',
+    needed: (col) => !col,
+    sql: `ALTER TABLE payroll_records ADD COLUMN pay_method ENUM('Cash','Bank') NULL AFTER paid_at`,
+    // Salaries paid before this were all cash.
+    then: `UPDATE payroll_records SET pay_method = 'Cash' WHERE is_paid = 1`,
+  },
+  {
+    name: 'payroll_records.bank_id',
+    table: 'payroll_records',
+    column: 'bank_id',
+    needed: (col) => !col,
+    sql: `ALTER TABLE payroll_records ADD COLUMN bank_id INT NULL`,
+  },
+  {
+    // The Bank Ledger withdrawal made by a salary paid from a bank — unique, one entry per payslip.
+    name: 'bank_transactions.payroll_record_id',
+    table: 'bank_transactions',
+    column: 'payroll_record_id',
+    needed: (col) => !col,
+    sql: `ALTER TABLE bank_transactions ADD COLUMN payroll_record_id INT NULL`,
+    then: `ALTER TABLE bank_transactions ADD UNIQUE INDEX uq_bank_txn_payroll (payroll_record_id)`,
+  },
+  {
     // Invoice payments by Card / Bank Transfer into one of the shop's banks.
     name: 'invoice_payments.bank_id',
     table: 'invoice_payments',
@@ -262,6 +288,24 @@ const MIGRATIONS = [
 
 /** Tables added after the first release (CREATE TABLE IF NOT EXISTS — safe to repeat). */
 const NEW_TABLES = {
+  // Staff & Payroll → Payroll Settings: allowance types (Rs. per month or % of basic) with a default rate.
+  allowance_types: `CREATE TABLE IF NOT EXISTS allowance_types (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  name         VARCHAR(60) NOT NULL UNIQUE,
+  calc         ENUM('amount','pct') NOT NULL DEFAULT 'amount',   -- amount: Rs. per month; pct: % of basic salary
+  default_rate DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  is_active    TINYINT(1) NOT NULL DEFAULT 1,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB`,
+  // A staff member's allowance amounts for a month (changed from the default, or as paid).
+  payroll_allowances: `CREATE TABLE IF NOT EXISTS payroll_allowances (
+  staff_id       INT NOT NULL,
+  payroll_month  CHAR(7) NOT NULL,
+  allowance_id   INT NOT NULL,
+  amount         DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  PRIMARY KEY (staff_id, payroll_month, allowance_id),
+  INDEX idx_payroll_allowance_type (allowance_id)
+) ENGINE=InnoDB`,
   // Bank Ledger: bank accounts and their transactions (cash deposits come from the Cash Ledger).
   banks: `CREATE TABLE IF NOT EXISTS banks (
     id              INT AUTO_INCREMENT PRIMARY KEY,

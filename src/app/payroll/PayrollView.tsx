@@ -18,7 +18,8 @@ import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputC
 import { GARAGE } from '@/lib/config';
 import { formatDateTime, formatLKR, isoDate, monthLabel } from '@/lib/format';
 import { calcNetSalary } from '@/lib/payroll';
-import { STAFF_DESIGNATIONS, type PayrollRow, type SalaryAdvance } from '@/lib/types';
+import { STAFF_DESIGNATIONS, type PayrollRow, type SalaryAdvance, type SalaryPayMethod } from '@/lib/types';
+import { usePaymentBanks } from '@/components/usePaymentBanks';
 
 export function PayrollView({ month, rows, advances }: { month: string; rows: PayrollRow[]; advances: SalaryAdvance[] }) {
   const router = useRouter();
@@ -62,6 +63,9 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
                 <th className="px-4 py-3">Staff Member</th>
                 <th className="px-4 py-3">Base Salary</th>
                 <th className="px-4 py-3">OT Pay</th>
+                <th className="px-4 py-3" title="Payroll Settings allowances">
+                  Allowances
+                </th>
                 <th className="px-4 py-3">Labour Earned</th>
                 <th className="px-4 py-3">Job Bonus</th>
                 <th className="px-4 py-3">Advances</th>
@@ -71,7 +75,7 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {rows.length === 0 && <EmptyRow colSpan={10}>No staff members yet.</EmptyRow>}
+              {rows.length === 0 && <EmptyRow colSpan={11}>No staff members yet.</EmptyRow>}
               {rows.map((s) => {
                 const { otPay, net } = calcNetSalary(s);
                 return (
@@ -100,6 +104,12 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
                     <td className="px-4 py-3.5 text-xs whitespace-nowrap text-slate-600">
                       {formatLKR(otPay)} <span className="text-slate-400">({s.overtimeHours}h)</span>
                     </td>
+                    <td
+                      className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700"
+                      title={s.allowances.map((a) => `${a.name}: ${formatLKR(a.amount)}`).join('\n') || 'No allowances'}
+                    >
+                      + {formatLKR(s.allowanceTotal)}
+                    </td>
                     <td className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700" title="Labour charges credited on invoices issued this month">
                       + {formatLKR(s.laborEarnings)}
                     </td>
@@ -110,6 +120,9 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
                       <Badge cls={s.isPaid ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}>
                         {s.isPaid ? 'Salary Paid' : 'Pending'}
                       </Badge>
+                      {s.isPaid && s.payMethod && (
+                        <div className="mt-0.5 text-[11px] text-slate-500">{s.payMethod === 'Bank' ? `from ${s.bankName ?? 'bank'}` : 'in cash'}</div>
+                      )}
                     </td>
                     <td className="space-x-1.5 px-4 py-3.5 text-right whitespace-nowrap">
                       <button onClick={() => setSlipId(s.staffId)} className={btn('secondary', 'sm')}>
@@ -137,7 +150,15 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
           </button>
         }
       >
-        {slip && <Payslip row={slip} month={month} advances={advances.filter((a) => a.staffId === slip.staffId)} onClose={() => setSlipId(null)} />}
+        {slip && (
+          <Payslip
+            key={`${slip.staffId}-${month}`}
+            row={slip}
+            month={month}
+            advances={advances.filter((a) => a.staffId === slip.staffId)}
+            onClose={() => setSlipId(null)}
+          />
+        )}
       </Modal>
     </>
   );
@@ -146,6 +167,8 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
 function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: string; advances: SalaryAdvance[]; onClose: () => void }) {
   const { pending, run } = useAction();
   const { otPay, gross, net } = calcNetSalary(row);
+  // Allowance amounts typed on the payslip (start at this month's amounts).
+  const [allow, setAllow] = useState<Record<number, string>>(() => Object.fromEntries(row.allowances.map((a) => [a.allowanceId, String(a.amount)])));
   return (
     <div className="space-y-4 p-6">
       {!row.isPaid && (
@@ -154,7 +177,14 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
           onSubmit={(e) => {
             e.preventDefault();
             const f = formToObject(e.currentTarget);
-            run(() => savePayroll(row.staffId, month, { workingDays: f.workingDays, overtimeHours: f.overtimeHours, commissionBonus: f.commissionBonus }));
+            run(() =>
+              savePayroll(row.staffId, month, {
+                workingDays: f.workingDays,
+                overtimeHours: f.overtimeHours,
+                commissionBonus: f.commissionBonus,
+                allowances: row.allowances.map((a) => ({ allowanceId: a.allowanceId, amount: allow[a.allowanceId] ?? a.amount })),
+              }),
+            );
           }}
           className="no-print space-y-3 rounded-lg border border-slate-200 p-4"
         >
@@ -172,28 +202,43 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
               <input type="number" min={0} name="commissionBonus" defaultValue={row.commissionBonus} className={inputCls} />
             </div>
           </div>
+          {row.allowances.length > 0 && (
+            <div className="space-y-2 border-t border-slate-100 pt-3">
+              <p className="text-xs font-semibold text-slate-700">Allowances this month</p>
+              <div className="grid grid-cols-2 gap-3">
+                {row.allowances.map((a) => (
+                  <div key={a.allowanceId}>
+                    <label className={labelCls}>{a.name} (LKR)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={allow[a.allowanceId] ?? ''}
+                      onChange={(e) => setAllow({ ...allow, [a.allowanceId]: e.target.value })}
+                      className={inputCls}
+                    />
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Default {formatLKR(a.defaultAmount)}
+                      {Number(allow[a.allowanceId] ?? a.amount) !== a.defaultAmount && (
+                        <button
+                          type="button"
+                          onClick={() => setAllow({ ...allow, [a.allowanceId]: String(a.defaultAmount) })}
+                          className="ml-1.5 font-medium text-blue-600 hover:underline"
+                        >
+                          use default
+                        </button>
+                      )}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <ModalFooter onCancel={onClose} submitLabel="Update Calculations" pending={pending} />
         </form>
       )}
 
-      {!row.isPaid && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-          <p className="text-xs text-emerald-900">
-            Net pay for {monthLabel(month)}: <strong>{formatLKR(net)}</strong> — mark it paid once the salary is handed over.
-          </p>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() =>
-              confirm(`Mark ${row.name}'s ${monthLabel(month)} salary of ${formatLKR(net)} as paid? It will be locked.`) &&
-              run(() => markSalaryPaid(row.staffId, month))
-            }
-            className={btn('success', 'sm')}
-          >
-            Mark Salary as Paid
-          </button>
-        </div>
-      )}
+      {!row.isPaid && <PaySalaryPanel row={row} month={month} net={net} />}
       <EmployeeNoPanel key={`emp-${row.staffId}`} row={row} />
       <LaborPctPanel key={`pct-${row.staffId}`} row={row} />
       <AdvancesPanel row={row} month={month} advances={advances} />
@@ -224,13 +269,21 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
               {row.employeeNo ? `${row.employeeNo} • ` : ''}
               {row.name} • {row.role} • Period: {monthLabel(month)}
             </p>
-            {row.isPaid && <p className="text-xs text-emerald-700">Paid on {formatDateTime(row.paidAt)}</p>}
+            {row.isPaid && (
+              <p className="text-xs text-emerald-700">
+                Paid on {formatDateTime(row.paidAt)}
+                {row.payMethod === 'Bank' ? ` from ${row.bankName ?? 'bank'}` : row.payMethod === 'Cash' ? ' in cash' : ''}
+              </p>
+            )}
           </div>
           <span className="text-sm font-bold text-emerald-700">Net Pay: {formatLKR(net)}</span>
         </div>
         <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs">
           <TotalRow label={`Basic Monthly Salary (${row.workingDays} working days):`} value={formatLKR(row.baseSalary)} className="" />
           <TotalRow label={`Overtime (${row.overtimeHours} hrs @ ${formatLKR(row.overtimeRate)}/hr):`} value={formatLKR(otPay)} className="" />
+          {row.allowances.map((a) => (
+            <TotalRow key={a.allowanceId} label={`${a.name} Allowance:`} value={`+ ${formatLKR(a.amount)}`} className="text-emerald-700" />
+          ))}
           <TotalRow label="Labour Earned (invoiced jobs this month):" value={`+ ${formatLKR(row.laborEarnings)}`} className="text-emerald-700" />
           <TotalRow label="Job Commissions & Bonus:" value={`+ ${formatLKR(row.commissionBonus)}`} className="text-emerald-700" />
           <TotalRow label="Gross Earnings:" value={formatLKR(gross)} className="border-t border-slate-200 pt-1.5 font-medium" />
@@ -255,6 +308,69 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Pay the salary: in Cash (it shows in the Cash Ledger as a Salary Payment) or from a Bank (a Bank Ledger withdrawal,
+ * category "Salaries", not counted as cash). The payslip is then locked.
+ */
+function PaySalaryPanel({ row, month, net }: { row: PayrollRow; month: string; net: number }) {
+  const { pending, run } = useAction();
+  const banks = usePaymentBanks();
+  const [method, setMethod] = useState<SalaryPayMethod>('Cash');
+  const [bankId, setBankId] = useState(0);
+  const bank = bankId || (banks.length === 1 ? banks[0].id : 0);
+  const bankName = banks.find((b) => b.id === bank)?.label;
+  return (
+    <div className="no-print space-y-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+      <p className="text-xs text-emerald-900">
+        Net pay for {monthLabel(month)}: <strong>{formatLKR(net)}</strong> — record it once the salary is handed over.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold text-emerald-900">Paid by</span>
+        {(['Cash', 'Bank'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => setMethod(m)}
+            className={`rounded-lg border px-3 py-1 text-xs font-semibold ${method === m ? 'border-emerald-500 bg-white text-emerald-800 ring-2 ring-emerald-500/20' : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-white'}`}
+          >
+            {m === 'Cash' ? 'Cash' : 'Bank'}
+          </button>
+        ))}
+        {method === 'Bank' &&
+          (banks.length ? (
+            <select value={bank} onChange={(e) => setBankId(Number(e.target.value))} className={`${inputCls} w-auto py-1 text-xs`}>
+              <option value={0}>— Pick the bank —</option>
+              {banks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="text-[11px] text-rose-600">No banks yet — add one in the Bank Ledger.</span>
+          ))}
+        <button
+          type="button"
+          disabled={pending || (method === 'Bank' && !bank)}
+          onClick={() =>
+            confirm(
+              `Pay ${row.name}'s ${monthLabel(month)} salary of ${formatLKR(net)} ${method === 'Bank' ? `from ${bankName}` : 'in cash'}? The payslip will be locked.`,
+            ) && run(() => markSalaryPaid(row.staffId, month, { method, bankId: method === 'Bank' ? bank : null }))
+          }
+          className={`${btn('success', 'sm')} sm:ml-auto`}
+        >
+          Mark Salary as Paid
+        </button>
+      </div>
+      <p className="text-[11px] text-emerald-800">
+        {method === 'Cash'
+          ? 'Cash: shown in the Cash Ledger as a Salary Payment (cash in hand goes down).'
+          : 'Bank: recorded in the Bank Ledger as a withdrawal (category Salaries) from that bank — cash in hand is not changed.'}
+      </p>
     </div>
   );
 }

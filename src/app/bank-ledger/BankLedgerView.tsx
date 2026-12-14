@@ -71,6 +71,13 @@ export function BankLedgerView({
   const [bankForm, setBankForm] = useState<Bank | 'new' | null>(null);
   const [entryKey, setEntryKey] = useState(0);
 
+  // Entries made elsewhere need that module's Edit privilege to reverse.
+  const lockedReason = (t: BankTransaction) =>
+    t.invoiceNumber && !can('billing', 'edit')
+      ? `Payment on ${t.invoiceNumber} — reversing it needs the Invoices Edit privilege`
+      : t.payrollRecordId && !can('payroll', 'edit')
+        ? 'Salary payment — reversing it needs the Payroll Edit privilege'
+        : null;
   const bankById = useMemo(() => new Map(banks.map((b) => [b.id, b])), [banks]);
   const ofBank = (t: BankTransaction) => !bankF || t.bankId === bankF;
   const shownBanks = bankF ? banks.filter((b) => b.id === bankF) : banks;
@@ -403,6 +410,7 @@ export function BankLedgerView({
                         <Badge cls={TYPE_CLS[t.type]}>{t.type}</Badge>
                         {t.expenseId && <div className="mt-0.5 text-[11px] text-slate-500">from Cash Ledger</div>}
                         {t.invoiceNumber && <div className="mt-0.5 text-[11px] text-slate-500">payment on {t.invoiceNumber}</div>}
+                        {t.payrollRecordId && <div className="mt-0.5 text-[11px] text-slate-500">salary from Payroll</div>}
                         {t.category && (
                           <div className="mt-0.5 text-[11px] font-medium text-slate-600">
                             {t.category}
@@ -415,18 +423,16 @@ export function BankLedgerView({
                       <td className="px-4 py-2.5 text-right">
                         {can('bank', 'delete') && (
                           <button
-                            // An invoice payment is reversed on its invoice too, which needs the Invoices Edit privilege.
-                            title={
-                              t.invoiceNumber && !can('billing', 'edit')
-                                ? `Payment on ${t.invoiceNumber} — reversing it needs the Invoices Edit privilege`
-                                : 'Delete'
-                            }
-                            disabled={pending || (!!t.invoiceNumber && !can('billing', 'edit'))}
+                            // An invoice payment is reversed on its invoice, a salary is marked unpaid — each needs its own Edit privilege too.
+                            title={lockedReason(t) ?? 'Delete'}
+                            disabled={pending || !!lockedReason(t)}
                             onClick={() =>
                               confirm(
                                 t.invoiceNumber
                                   ? `Reverse this payment of ${formatLKR(t.amount)} on ${t.invoiceNumber}?\n\nIt is removed from this bank and from the invoice — ${formatLKR(t.amount)} goes back on the customer's credit.`
-                                  : `Delete this ${t.type} of ${formatLKR(t.amount)}?${t.expenseId ? '\n\nIts Cash Ledger line is deleted too (the cash comes back).' : ''}`,
+                                  : t.payrollRecordId
+                                    ? `Reverse this salary payment of ${formatLKR(t.amount)}?\n\nIt is removed from this bank and the salary is marked unpaid again in Staff & Payroll.`
+                                    : `Delete this ${t.type} of ${formatLKR(t.amount)}?${t.expenseId ? '\n\nIts Cash Ledger line is deleted too (the cash comes back).' : ''}`,
                               ) && run(() => deleteBankTransaction(t.id))
                             }
                             className="text-rose-400 hover:text-rose-700 disabled:opacity-30"

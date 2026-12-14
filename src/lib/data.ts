@@ -1,5 +1,6 @@
 // Server-side read queries. Only import from Server Components / Server Actions.
 import { query } from './db';
+import { allowanceTotal, resolveAllowances } from './allowances';
 import { ADVANCES_SQL, LABOR_EARNINGS_SQL } from './payroll';
 import type {
   Bank,
@@ -18,6 +19,8 @@ import type {
   PayrollRow,
   AttendanceRow,
   AttendanceSummary,
+  AllowanceCalc,
+  AllowanceType,
   BankCategory,
   CashCategory,
   FuelType,
@@ -370,7 +373,7 @@ export async function getPartsIncentiveLines(month: string): Promise<PartsIncent
 }
 
 export async function getPayroll(month: string): Promise<PayrollRow[]> {
-  const rows = await query<Omit<PayrollRow, 'isPaid'> & { isPaid: number }>(
+  const rows = await query<Omit<PayrollRow, 'isPaid' | 'allowances' | 'allowanceTotal'> & { isPaid: number }>(
     `SELECT s.id AS staffId, s.employee_no AS employeeNo, s.full_name AS name, s.role, s.phone,
             s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate, s.labor_share_pct AS laborPct,
             -- Typed on the payslip, else days worked from Staff Attendance (Present + ½ Half Day), else 26.
@@ -393,15 +396,23 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
               WHERE i.is_parts_sale = 1 AND (i.cashier_name = s.full_name OR i.cashier_name LIKE CONCAT(s.full_name, ' %')) AND DATE_FORMAT(i.invoice_date, '%Y-%m') = ?) AS partsSales,
             (SELECT COALESCE(SUM(i.total_amount), 0) FROM invoices i
               WHERE i.is_parts_sale = 1 AND (i.cashier_name = s.full_name OR i.cashier_name LIKE CONCAT(s.full_name, ' %')) AND DATE_FORMAT(i.invoice_date, '%Y-%m') = ?) AS partsSalesValue,
-            COALESCE(p.is_paid, 0) AS isPaid, p.paid_at AS paidAt
+            COALESCE(p.is_paid, 0) AS isPaid, p.paid_at AS paidAt, p.pay_method AS payMethod, bk.name AS bankName
      FROM staff s
      LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
+     LEFT JOIN banks bk ON bk.id = p.bank_id
      WHERE s.is_active = 1
      ORDER BY s.id`,
     [month, month, month, month, month, month, month, month],
   );
+  // Allowances from Payroll Settings (as paid, for paid payslips).
+  const allow = await resolveAllowances(
+    month,
+    rows.map((r) => ({ staffId: r.staffId, baseSalary: Number(r.baseSalary), isPaid: Boolean(r.isPaid) })),
+  );
   return rows.map((r) => ({
     ...r,
+    allowances: allow.get(r.staffId) ?? [],
+    allowanceTotal: allowanceTotal(allow.get(r.staffId) ?? []),
     laborPct: r.laborPct === null ? null : Number(r.laborPct),
     advances: Number(r.advances),
     typedAdvance: Number(r.typedAdvance),
@@ -629,7 +640,8 @@ export async function getCashMovements(month: string): Promise<CashMovement[]> {
     query<{ id: number; date: string; amount: number; name: string; payMonth: string }>(
       `SELECT p.id, DATE(p.paid_at) AS date, p.net_payable AS amount, s.full_name AS name, p.payroll_month AS payMonth
        FROM payroll_records p JOIN staff s ON s.id = p.staff_id
-       WHERE p.is_paid = 1 AND p.paid_at IS NOT NULL AND COALESCE(p.net_payable, 0) > 0 AND DATE_FORMAT(p.paid_at, '%Y-%m') = ?`,
+       WHERE p.is_paid = 1 AND p.paid_at IS NOT NULL AND COALESCE(p.net_payable, 0) > 0 AND COALESCE(p.pay_method, 'Cash') = 'Cash'
+         AND DATE_FORMAT(p.paid_at, '%Y-%m') = ?`,
       [month],
     ),
     query<{ id: number; date: string; amount: number; supplier: string; billNo: string | null; type: string; total: number }>(
@@ -685,7 +697,7 @@ export async function getCashOpening(date: string): Promise<number> {
      - (SELECT COALESCE(SUM(amount), 0) FROM purchase_payments WHERE method = 'Cash' AND pay_date < ?)
      + (SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE payment_method = 'Cash' AND payment_date < ?)
      - (SELECT COALESCE(SUM(amount), 0) FROM salary_advances WHERE adv_date < ?)
-     - (SELECT COALESCE(SUM(net_payable), 0) FROM payroll_records WHERE is_paid = 1 AND paid_at IS NOT NULL AND DATE(paid_at) < ?)
+     - (SELECT COALESCE(SUM(net_payable), 0) FROM payroll_records WHERE is_paid = 1 AND paid_at IS NOT NULL AND COALESCE(pay_method, 'Cash') = 'Cash' AND DATE(paid_at) < ?)
      AS total`,
     [date, date, date, date, date, date],
   );
@@ -727,6 +739,16 @@ export async function getBanks(): Promise<Bank[]> {
   return rows.map((r) => ({ ...r, openingBalance: Number(r.openingBalance), balance: Number(r.balance), txnCount: Number(r.txnCount) }));
 }
 
+/** Staff & Payroll → Payroll Settings: allowance types, with how many payslips have an amount stored for each. */
+export async function getAllowanceTypes(): Promise<AllowanceType[]> {
+  const rows = await query<{ id: number; name: string; calc: AllowanceCalc; defaultRate: number; isActive: number; used: number }>(
+    `SELECT t.id, t.name, t.calc, t.default_rate AS defaultRate, t.is_active AS isActive,
+            (SELECT COUNT(*) FROM payroll_allowances pa WHERE pa.allowance_id = t.id) AS used
+     FROM allowance_types t ORDER BY t.is_active DESC, t.name`,
+  );
+  return rows.map((r) => ({ ...r, defaultRate: Number(r.defaultRate), isActive: Boolean(r.isActive), used: Number(r.used) }));
+}
+
 export async function getBankCategories(): Promise<BankCategory[]> {
   const rows = await query<BankCategory>(
     `SELECT c.id, c.name, c.kind, (SELECT COUNT(*) FROM bank_transactions t WHERE t.category = c.name) AS used FROM bank_withdrawal_categories c ORDER BY FIELD(c.kind, 'income', 'expense', 'drawings'), c.name`,
@@ -737,7 +759,7 @@ export async function getBankCategories(): Promise<BankCategory[]> {
 export async function getBankTransactions(): Promise<BankTransaction[]> {
   const rows = await query<BankTransaction>(
     `SELECT t.id, t.bank_id AS bankId, t.txn_date AS date, t.txn_type AS type, t.amount, t.description, t.expense_id AS expenseId, t.category,
-            c.kind AS categoryKind, t.invoice_payment_id AS invoicePaymentId, i.invoice_number AS invoiceNumber
+            c.kind AS categoryKind, t.invoice_payment_id AS invoicePaymentId, i.invoice_number AS invoiceNumber, t.payroll_record_id AS payrollRecordId
      FROM bank_transactions t
      LEFT JOIN bank_withdrawal_categories c ON c.name = t.category
      LEFT JOIN invoice_payments ip ON ip.id = t.invoice_payment_id

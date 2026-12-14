@@ -2,9 +2,11 @@
 
 import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
-import { UserError, dateStr, id, monthStr, num, runAction, text } from '@/lib/action-utils';
+import { UserError, dateStr, id, monthStr, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
 import { ADVANCES_SQL, LABOR_EARNINGS_SQL, calcNetSalary } from '@/lib/payroll';
+import { allowanceTotal, resolveAllowances } from '@/lib/allowances';
+import type { SalaryPayMethod } from '@/lib/types';
 
 export interface StaffInput {
   employeeNo?: string;
@@ -23,6 +25,14 @@ export interface PayrollInput {
   commissionBonus: number | string;
   /** Not edited here any more — advances are recorded date-wise (addSalaryAdvance). */
   advances?: number | string;
+  /** This month's allowance amounts (Payroll Settings types); an amount equal to the default is not stored. */
+  allowances?: { allowanceId: number; amount: number | string }[];
+}
+
+export interface SalaryPayment {
+  /** Cash → Cash Ledger (cash out); Bank → a Bank Ledger withdrawal from bankId. */
+  method: SalaryPayMethod;
+  bankId?: number | null;
 }
 
 export async function addStaff(input: StaffInput) {
@@ -148,17 +158,43 @@ export async function savePayroll(staffId: number, month: string, input: Payroll
         0, // new record: no earlier typed advance; dated advances are added separately
       ],
     );
+    // Allowances: store only amounts changed from the default (so a default change still follows on this payslip).
+    if (input.allowances?.length) {
+      const [st] = await query<{ base: number }>('SELECT base_salary AS base FROM staff WHERE id = ?', [s.id]);
+      const current = (await resolveAllowances(m, [{ staffId: s.id, baseSalary: Number(st.base), isPaid: false }])).get(s.id) ?? [];
+      for (const a of input.allowances) {
+        const type = current.find((c) => c.allowanceId === Number(a.allowanceId));
+        if (!type) throw new UserError('An allowance on this payslip no longer exists — reload the page.');
+        const amount = Math.round(num(a.amount || 0, `${type.name} amount`, { min: 0 }) * 100) / 100;
+        if (amount === type.defaultAmount) {
+          await execute('DELETE FROM payroll_allowances WHERE staff_id = ? AND payroll_month = ? AND allowance_id = ?', [s.id, m, type.allowanceId]);
+        } else {
+          await execute(
+            `INSERT INTO payroll_allowances (staff_id, payroll_month, allowance_id, amount) VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE amount = VALUES(amount)`,
+            [s.id, m, type.allowanceId, amount],
+          );
+        }
+      }
+    }
     await logActivity(undefined, 'Payroll', `Updated ${monthLabel(m)} payroll figures for ${s.name}`);
     return `Payroll updated for ${s.name}`;
   });
 }
 
-export async function markSalaryPaid(staffId: number, month: string) {
+/**
+ * Pay a month's salary (basic + OT + allowances + labour + bonus − advances) and lock the payslip.
+ * Cash → shown in the Cash Ledger as a Salary Payment. Bank → a Bank Ledger withdrawal (category "Salaries") from that bank,
+ * not counted as cash. The allowances paid are stored with the payslip.
+ */
+export async function markSalaryPaid(staffId: number, month: string, payment: SalaryPayment = { method: 'Cash' }) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
     const m = monthStr(month);
+    const method = oneOf(payment?.method, ['Cash', 'Bank'] as const, 'payment method');
     return withTransaction(async (conn) => {
       const [row] = await query<{
+        id: number;
         name: string;
         baseSalary: number;
         overtimeRate: number;
@@ -168,7 +204,7 @@ export async function markSalaryPaid(staffId: number, month: string) {
         laborEarnings: number;
         isPaid: number | null;
       }>(
-        `SELECT s.full_name AS name, s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate,
+        `SELECT s.id, s.full_name AS name, s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate,
                 p.overtime_hours AS overtimeHours, p.commission_bonus AS commissionBonus,
                 ${ADVANCES_SQL} AS advances, p.is_paid AS isPaid,
                 ${LABOR_EARNINGS_SQL} AS laborEarnings
@@ -180,7 +216,10 @@ export async function markSalaryPaid(staffId: number, month: string) {
       if (!row) throw new UserError('Staff member not found.');
       if (row.isPaid) throw new UserError(`${row.name} has already been paid for ${monthLabel(m)}.`);
 
+      // This month's allowances, stored with the payslip as paid.
+      const allowances = (await resolveAllowances(m, [{ staffId: row.id, baseSalary: Number(row.baseSalary), isPaid: false }], conn)).get(row.id) ?? [];
       const { net } = calcNetSalary({
+        allowanceTotal: allowanceTotal(allowances),
         baseSalary: row.baseSalary,
         overtimeRate: row.overtimeRate,
         overtimeHours: row.overtimeHours ?? 0,
@@ -188,15 +227,52 @@ export async function markSalaryPaid(staffId: number, month: string) {
         laborEarnings: Number(row.laborEarnings) || 0,
         advances: Number(row.advances) || 0,
       });
+      // From a bank: it must be one of the shop's banks, with enough in it.
+      let bank: { id: number; name: string } | null = null;
+      if (method === 'Bank') {
+        const [b] = await query<{ id: number; name: string; balance: number }>(
+          `SELECT b.id, b.name, b.opening_balance + COALESCE((SELECT SUM(CASE WHEN t.txn_type = 'Withdrawal' THEN -t.amount ELSE t.amount END)
+                   FROM bank_transactions t WHERE t.bank_id = b.id), 0) AS balance
+           FROM banks b WHERE b.id = ? AND b.is_active = 1`,
+          [id(payment.bankId, 'Bank')],
+          conn,
+        );
+        if (!b) throw new UserError('Pick the bank the salary is paid from.');
+        if (net > Number(b.balance)) throw new UserError(`Only ${formatLKR(Number(b.balance))} in ${b.name} — the salary is ${formatLKR(net)}.`);
+        bank = b;
+      }
+
       await execute(
-        `INSERT INTO payroll_records (staff_id, payroll_month, net_payable, is_paid, paid_at)
-         VALUES (?, ?, ?, 1, NOW())
-         ON DUPLICATE KEY UPDATE net_payable = VALUES(net_payable), is_paid = 1, paid_at = NOW()`,
-        [staffId, m, net],
+        `INSERT INTO payroll_records (staff_id, payroll_month, net_payable, is_paid, paid_at, pay_method, bank_id)
+         VALUES (?, ?, ?, 1, NOW(), ?, ?)
+         ON DUPLICATE KEY UPDATE net_payable = VALUES(net_payable), is_paid = 1, paid_at = NOW(), pay_method = VALUES(pay_method), bank_id = VALUES(bank_id)`,
+        [row.id, m, net, method, bank?.id ?? null],
         conn,
       );
-      await logActivity(conn, 'Payroll', `Processed ${monthLabel(m)} salary payout of ${formatLKR(net)} to ${row.name}`);
-      return `Salary marked as paid for ${row.name}`;
+      for (const a of allowances) {
+        await execute(
+          `INSERT INTO payroll_allowances (staff_id, payroll_month, allowance_id, amount) VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE amount = VALUES(amount)`,
+          [row.id, m, a.allowanceId, a.amount],
+          conn,
+        );
+      }
+      if (bank && net > 0) {
+        const [rec] = await query<{ id: number }>('SELECT id FROM payroll_records WHERE staff_id = ? AND payroll_month = ?', [row.id, m], conn);
+        await execute(`INSERT IGNORE INTO bank_withdrawal_categories (name, kind) VALUES ('Salaries', 'expense')`, [], conn);
+        await execute(
+          `INSERT INTO bank_transactions (bank_id, txn_date, txn_type, amount, description, category, payroll_record_id)
+           VALUES (?, CURDATE(), 'Withdrawal', ?, ?, 'Salaries', ?)`,
+          [bank.id, net, `${row.name} — salary for ${monthLabel(m)}`, rec.id],
+          conn,
+        );
+      }
+      await logActivity(
+        conn,
+        'Payroll',
+        `Processed ${monthLabel(m)} salary payout of ${formatLKR(net)} to ${row.name} — ${bank ? `from ${bank.name} (Bank Ledger)` : 'in cash (Cash Ledger)'}`,
+      );
+      return `Salary paid to ${row.name} — ${bank ? `withdrawn from ${bank.name} in the Bank Ledger` : 'cash out in the Cash Ledger'}`;
     });
   });
 }

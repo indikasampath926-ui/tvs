@@ -3,6 +3,8 @@
 
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS bank_transactions;
+DROP TABLE IF EXISTS payroll_allowances;
+DROP TABLE IF EXISTS allowance_types;
 DROP TABLE IF EXISTS bank_withdrawal_categories;
 DROP TABLE IF EXISTS banks;
 DROP TABLE IF EXISTS expenses;
@@ -232,8 +234,30 @@ CREATE TABLE payroll_records (
   net_payable       DECIMAL(12,2) NULL,                -- snapshot when paid
   is_paid           TINYINT(1) NOT NULL DEFAULT 0,
   paid_at           DATETIME NULL,
+  pay_method        ENUM('Cash','Bank') NULL,          -- paid in cash (Cash Ledger) or from a bank (Bank Ledger withdrawal)
+  bank_id           INT NULL,
   UNIQUE KEY uq_payroll_staff_month (staff_id, payroll_month),
   CONSTRAINT fk_payroll_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Staff & Payroll → Payroll Settings: allowance types with a default rate, added to every active staff member's pay.
+CREATE TABLE allowance_types (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  name         VARCHAR(60) NOT NULL UNIQUE,
+  calc         ENUM('amount','pct') NOT NULL DEFAULT 'amount',   -- amount: Rs. per month; pct: % of basic salary
+  default_rate DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  is_active    TINYINT(1) NOT NULL DEFAULT 1,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- A staff member's allowance for a month: amounts changed from the default, and (once paid) the amounts actually paid.
+CREATE TABLE payroll_allowances (
+  staff_id       INT NOT NULL,
+  payroll_month  CHAR(7) NOT NULL,
+  allowance_id   INT NOT NULL,
+  amount         DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  PRIMARY KEY (staff_id, payroll_month, allowance_id),
+  INDEX idx_payroll_allowance_type (allowance_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE activity_logs (
@@ -416,8 +440,10 @@ CREATE TABLE bank_transactions (
   expense_id  INT NULL,
   category    VARCHAR(60) NULL,                         -- Deposits / withdrawals: Settings → Bank Categories
   invoice_payment_id INT NULL,                          -- a customer's invoice payment into this bank (one entry per payment)
+  payroll_record_id  INT NULL,                          -- a salary paid from this bank (one entry per payslip)
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_bank_txn_payment (invoice_payment_id),
+  UNIQUE KEY uq_bank_txn_payroll (payroll_record_id),
   INDEX idx_bank_txn (bank_id, txn_date),
   INDEX idx_bank_txn_expense (expense_id),
   CONSTRAINT fk_bank_txn_bank FOREIGN KEY (bank_id) REFERENCES banks(id)

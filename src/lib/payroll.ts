@@ -5,14 +5,23 @@ export interface SalaryInput {
   commissionBonus: number;
   /** Labour charges credited to this staff member on invoices issued in the month. */
   laborEarnings?: number;
+  /** Allowances for the month (Payroll Settings). */
+  allowanceTotal?: number;
   advances: number;
+}
+
+/** What an allowance type gives a staff member: its Rs. amount, or its % of their basic salary. */
+export function allowanceDefault(calc: 'amount' | 'pct', rate: number, baseSalary: number): number {
+  const r = Number(rate) || 0;
+  return calc === 'pct' ? Math.round((Number(baseSalary) || 0) * r) / 100 : r;
 }
 
 export function calcNetSalary(s: SalaryInput) {
   const otPay = (Number(s.overtimeHours) || 0) * (Number(s.overtimeRate) || 0);
-  const gross = (Number(s.baseSalary) || 0) + otPay + (Number(s.commissionBonus) || 0) + (Number(s.laborEarnings) || 0);
+  const allowances = Number(s.allowanceTotal) || 0;
+  const gross = (Number(s.baseSalary) || 0) + otPay + allowances + (Number(s.commissionBonus) || 0) + (Number(s.laborEarnings) || 0);
   const net = Math.max(0, gross - (Number(s.advances) || 0));
-  return { otPay, gross, net };
+  return { otPay, allowances, gross, net };
 }
 
 /**

@@ -33,12 +33,23 @@ export function AttendanceView({ date, day, month }: { date: string; day: Attend
     router.push(`/payroll/attendance?date=${d}`);
   };
   const markAll = (status: AttendanceStatus) => {
-    setRows((rs) => rs.map((r) => ({ ...r, status, checkIn: status === 'Present' || status === 'Half Day' ? r.checkIn : null, checkOut: status === 'Present' || status === 'Half Day' ? r.checkOut : null })));
+    setRows((rs) =>
+      rs.map((r) => ({
+        ...r,
+        status,
+        checkIn: status === 'Present' || status === 'Half Day' ? r.checkIn : null,
+        checkOut: status === 'Present' || status === 'Half Day' ? r.checkOut : null,
+      })),
+    );
     setDirty(true);
   };
   const save = () =>
     run(
-      () => saveAttendance(date, rows.map(({ staffId, status, checkIn, checkOut, note }) => ({ staffId, status, checkIn, checkOut, note }))),
+      () =>
+        saveAttendance(
+          date,
+          rows.map(({ staffId, status, checkIn, checkOut, note }) => ({ staffId, status, checkIn, checkOut, note })),
+        ),
       () => setDirty(false),
     );
 
@@ -52,7 +63,13 @@ export function AttendanceView({ date, day, month }: { date: string; day: Attend
           <button onClick={() => go(shiftDate(date, -1))} className={btn('secondary', 'sm')} title="Previous day">
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <input type="date" value={date} max={today} onChange={(e) => e.target.value && go(e.target.value)} className={`${inputCls} w-auto py-1.5 text-sm font-semibold`} />
+          <input
+            type="date"
+            value={date}
+            max={today}
+            onChange={(e) => e.target.value && go(e.target.value)}
+            className={`${inputCls} w-auto py-1.5 text-sm font-semibold`}
+          />
           <button onClick={() => go(shiftDate(date, 1))} disabled={date >= today} className={btn('secondary', 'sm')} title="Next day">
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -64,7 +81,12 @@ export function AttendanceView({ date, day, month }: { date: string; day: Attend
           <span className="ml-2 text-xs text-slate-500">
             <strong className="text-emerald-700">{counts.Present}</strong> present • <strong className="text-amber-600">{counts['Half Day']}</strong> half day •{' '}
             <strong className="text-rose-600">{counts.Absent}</strong> absent • <strong className="text-blue-600">{counts.Leave}</strong> leave
-            {notMarked > 0 && <> • <strong className="text-slate-700">{notMarked}</strong> not marked</>}
+            {notMarked > 0 && (
+              <>
+                {' '}
+                • <strong className="text-slate-700">{notMarked}</strong> not marked
+              </>
+            )}
           </span>
         </div>
         <div className="flex items-center gap-2">

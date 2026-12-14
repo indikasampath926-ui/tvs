@@ -165,8 +165,16 @@ export async function addBankEntry(input: {
 export async function deleteBankTransaction(txnId: number) {
   return runAction(async () => {
     const user = await requirePermission('bank', 'delete');
-    const [t] = await query<{ id: number; amount: number; type: string; expenseId: number | null; paymentId: number | null; bank: string }>(
-      `SELECT t.id, t.amount, t.txn_type AS type, t.expense_id AS expenseId, t.invoice_payment_id AS paymentId, b.name AS bank
+    const [t] = await query<{
+      id: number;
+      amount: number;
+      type: string;
+      expenseId: number | null;
+      paymentId: number | null;
+      payrollId: number | null;
+      bank: string;
+    }>(
+      `SELECT t.id, t.amount, t.txn_type AS type, t.expense_id AS expenseId, t.invoice_payment_id AS paymentId, t.payroll_record_id AS payrollId, b.name AS bank
        FROM bank_transactions t JOIN banks b ON b.id = t.bank_id WHERE t.id = ?`,
       [id(txnId, 'Transaction')],
     );
@@ -176,6 +184,27 @@ export async function deleteBankTransaction(txnId: number) {
         throw new UserError('This is a customer payment on an invoice — deleting it reverses the payment, which needs the Invoices Edit privilege.');
       const r = await withTransaction((conn) => reverseInvoicePayment(conn, t.paymentId!));
       return `Payment of ${formatLKR(r.amount)} on ${r.invoiceNumber} reversed — ${r.invoiceNumber} is now ${r.status}`;
+    }
+    if (t.payrollId) {
+      // A salary paid from this bank: deleting it marks that salary unpaid again (payslip unlocked).
+      if (!hasPerm(user.permissions, 'payroll', 'edit'))
+        throw new UserError('This is a salary payment — deleting it marks the salary unpaid again, which needs the Payroll Edit privilege.');
+      const who = await withTransaction(async (conn) => {
+        const [p] = await query<{ name: string; month: string }>(
+          'SELECT s.full_name AS name, p.payroll_month AS month FROM payroll_records p JOIN staff s ON s.id = p.staff_id WHERE p.id = ? FOR UPDATE',
+          [t.payrollId],
+          conn,
+        );
+        await execute('DELETE FROM bank_transactions WHERE id = ?', [t.id], conn);
+        await execute(
+          'UPDATE payroll_records SET is_paid = 0, paid_at = NULL, net_payable = NULL, pay_method = NULL, bank_id = NULL WHERE id = ?',
+          [t.payrollId],
+          conn,
+        );
+        await logActivity(conn, 'Payroll', `Salary payment of ${formatLKR(t.amount)} to ${p?.name} (${p?.month}) reversed from ${t.bank} — marked unpaid`);
+        return p;
+      });
+      return `Salary payment reversed — ${who?.name}'s ${who?.month} salary is unpaid again`;
     }
     await withTransaction(async (conn) => {
       await execute('DELETE FROM bank_transactions WHERE id = ?', [t.id], conn);

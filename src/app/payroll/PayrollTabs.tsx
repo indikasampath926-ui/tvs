@@ -2,16 +2,17 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { BadgeDollarSign, CalendarCheck, PackageCheck } from 'lucide-react';
+import { BadgeDollarSign, CalendarCheck, PackageCheck, Settings2 } from 'lucide-react';
 import { useCan } from '@/components/Permissions';
 
 const TABS = [
   { href: '/payroll', label: 'Payroll', icon: BadgeDollarSign, exact: true, module: 'payroll' as const },
   { href: '/payroll/attendance', label: 'Attendance', icon: CalendarCheck, exact: false, module: 'attendance' as const },
   { href: '/payroll/parts-incentive', label: 'Parts Incentive', icon: PackageCheck, exact: false, module: 'parts_incentive' as const },
+  { href: '/payroll/settings', label: 'Payroll Settings', icon: Settings2, exact: false, module: 'payroll' as const },
 ];
 
-/** Staff & Payroll section: Payroll | Attendance | Parts Incentive. */
+/** Staff & Payroll section: Payroll | Attendance | Parts Incentive | Payroll Settings. */
 export function PayrollTabs() {
   const pathname = usePathname();
   const can = useCan();

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { UserError, dateStr, id, monthStr, num, oneOf, runAction, text } from '@/lib/action-utils';
-import { calcNetSalary } from '@/lib/payroll';
+import { allowanceDefault, calcNetSalary } from '@/lib/payroll';
 import { parseCsv, toCsv } from '@/lib/csv';
 
 describe('text', () => {
@@ -75,8 +75,19 @@ describe('calcNetSalary', () => {
   it('base + overtime + commission + labour − advances', () => {
     expect(calcNetSalary({ baseSalary: 50000, overtimeHours: 10, overtimeRate: 300, commissionBonus: 2000, laborEarnings: 8000, advances: 5000 })).toEqual({
       otPay: 3000,
+      allowances: 0,
       gross: 63000,
       net: 58000,
+    });
+  });
+  it('adds the allowances; a % allowance is a share of the basic salary', () => {
+    expect(allowanceDefault('pct', 10, 50000)).toBe(5000);
+    expect(allowanceDefault('amount', 3000, 50000)).toBe(3000);
+    expect(calcNetSalary({ baseSalary: 50000, overtimeHours: 0, overtimeRate: 0, commissionBonus: 0, allowanceTotal: 8000, advances: 5000 })).toEqual({
+      otPay: 0,
+      allowances: 8000,
+      gross: 58000,
+      net: 53000,
     });
   });
   it('never pays a negative salary', () => {
