@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addBank, addBankEntry, deleteBank, deleteBankTransaction } from '@/actions/bank';
+import { addBankCategory, deleteBankCategory, updateBankCategory } from '@/actions/bank-categories';
 import { addExpense, deleteExpense } from '@/actions/expenses';
-import { getBanks, getCashOpening } from '@/lib/data';
+import { getBankCategories, getBanks, getCashOpening } from '@/lib/data';
 import { query } from '@/lib/db';
-import { fails, ok, one, resetDb, signInAs, today, tomorrow } from './helpers';
+import { fails, ok, one, resetDb, signInAs, today, tomorrow, type TestUsers } from './helpers';
+
+let u: TestUsers;
 
 beforeEach(async () => {
-  const u = await resetDb();
+  u = await resetDb();
   signInAs(u.admin);
   // Rs. 10,000 cash in hand today.
   ok(await addExpense({ date: today(), category: 'Cash In / Top-up', description: 'Float', amount: 10000, payType: 'Cash' }));
@@ -58,5 +61,28 @@ describe('bank ledger', () => {
     expect(await balance('Sampath')).toBe(3000);
     expect(await getCashOpening(tomorrow())).toBe(10000);
     fails(await addBankEntry({ bankId: s, date: tomorrow(), type: 'Deposit', amount: 1 }), /future/);
+  });
+
+  it('withdrawal categories from Settings: required once set up, renamed on old entries, in-use ones not deleted', async () => {
+    ok(await addBank({ name: 'Sampath', openingBalance: 5000 }));
+    const s = await bankId('Sampath');
+    ok(await addBankCategory('Loan Payment'));
+    fails(await addBankCategory('loan payment'), /already in the list/);
+    fails(await addBankEntry({ bankId: s, date: today(), type: 'Withdrawal', amount: 100 }), /Pick a withdrawal category/);
+    fails(await addBankEntry({ bankId: s, date: today(), type: 'Withdrawal', amount: 100, category: 'Rent' }), /not found/);
+    ok(await addBankEntry({ bankId: s, date: today(), type: 'Withdrawal', amount: 1200, category: 'Loan Payment' }));
+    // Deposits never carry a category.
+    ok(await addBankEntry({ bankId: s, date: today(), type: 'Deposit', amount: 300, category: 'Loan Payment' }));
+    expect(await query('SELECT txn_type AS type, category, description FROM bank_transactions ORDER BY id')).toEqual([
+      { type: 'Withdrawal', category: 'Loan Payment', description: 'Loan Payment' },
+      { type: 'Deposit', category: null, description: 'Deposit' },
+    ]);
+    const [cat] = await getBankCategories();
+    expect(cat).toMatchObject({ name: 'Loan Payment', used: 1 });
+    fails(await deleteBankCategory(cat.id), /used by 1 withdrawal/);
+    ok(await updateBankCategory(cat.id, 'Lease Payment'));
+    expect((await one<{ c: string }>('SELECT category AS c FROM bank_transactions WHERE txn_type = ?', ['Withdrawal'])).c).toBe('Lease Payment');
+    signInAs(u.mechanic);
+    fails(await addBankCategory('Fuel'), /privilege/);
   });
 });

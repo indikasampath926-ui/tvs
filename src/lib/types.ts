@@ -327,6 +327,15 @@ export interface BankTransaction {
   description: string;
   /** Cash Ledger line made with a Cash Deposit. */
   expenseId: number | null;
+  /** Withdrawals: category from Settings → Bank Categories. */
+  category: string | null;
+}
+
+export interface BankCategory {
+  id: number;
+  name: string;
+  /** Withdrawals filed under it. */
+  used: number;
 }
 
 export interface PayrollRow {

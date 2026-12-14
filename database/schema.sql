@@ -3,6 +3,7 @@
 
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS bank_transactions;
+DROP TABLE IF EXISTS bank_withdrawal_categories;
 DROP TABLE IF EXISTS banks;
 DROP TABLE IF EXISTS expenses;
 DROP TABLE IF EXISTS cash_categories;
@@ -412,11 +413,21 @@ CREATE TABLE bank_transactions (
   amount      DECIMAL(12,2) NOT NULL,
   description VARCHAR(200) NOT NULL,
   expense_id  INT NULL,
+  category    VARCHAR(60) NULL,                         -- Withdrawals: Settings → Bank Categories
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_bank_txn (bank_id, txn_date),
   INDEX idx_bank_txn_expense (expense_id),
   CONSTRAINT fk_bank_txn_bank FOREIGN KEY (bank_id) REFERENCES banks(id)
 ) ENGINE=InnoDB;
+
+-- Settings → Bank Categories: what a Bank Ledger withdrawal was for (user-defined).
+CREATE TABLE bank_withdrawal_categories (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  name       VARCHAR(60) NOT NULL UNIQUE,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+INSERT INTO bank_withdrawal_categories (name) VALUES ('Bank Charges'), ('Supplier Payment'), ('Other');
 
 -- Settings → Cash Categories: the kinds of Petty Cash Book entry (direction, expense or not, can be due).
 CREATE TABLE cash_categories (

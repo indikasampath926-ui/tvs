@@ -82,7 +82,15 @@ export async function deleteBank(bankId: number) {
  *    Cash Ledger (cash goes down) and the bank goes up.
  *  - Deposit: other money into the bank (cheque, transfer…). Withdrawal: money out of the bank.
  */
-export async function addBankEntry(input: { bankId: number; date: string; type: BankTxnType; amount: number | string; note?: string }) {
+export async function addBankEntry(input: {
+  bankId: number;
+  date: string;
+  type: BankTxnType;
+  amount: number | string;
+  note?: string;
+  /** Withdrawals: a category from Settings → Bank Categories. */
+  category?: string;
+}) {
   return runAction(async () => {
     await requirePermission('bank', 'add');
     const b = await getBank(input.bankId);
@@ -91,6 +99,17 @@ export async function addBankEntry(input: { bankId: number; date: string; type: 
     if (date > isoDate()) throw new UserError('The date cannot be in the future.');
     const amount = Math.round(num(input.amount, 'Amount', { min: 0.01 }) * 100) / 100;
     const note = text(input.note, 'Description', { max: 150 });
+
+    // Withdrawals are filed under a category once any are set up in Settings → Bank Categories.
+    let category: string | null = null;
+    if (type === 'Withdrawal') {
+      const cats = await query<{ name: string }>('SELECT name FROM bank_withdrawal_categories');
+      const want = text(input.category, 'Category', { max: 60 });
+      if (want) {
+        category = cats.find((c) => c.name.toLowerCase() === want.toLowerCase())?.name ?? null;
+        if (!category) throw new UserError(`Withdrawal category "${want}" not found — add it in Settings → Bank Categories.`);
+      } else if (cats.length) throw new UserError('Pick a withdrawal category.');
+    }
 
     if (type === 'Withdrawal') {
       const [bal] = await query<{ v: number }>(
@@ -108,7 +127,7 @@ export async function addBankEntry(input: { bankId: number; date: string; type: 
       if (amount > cash) throw new UserError(`Only ${formatLKR(Math.max(0, cash))} cash in hand on ${date}.`);
     }
 
-    const description = note || (type === 'Cash Deposit' ? 'Cash deposit' : type);
+    const description = note || (type === 'Cash Deposit' ? 'Cash deposit' : (category ?? type));
     await withTransaction(async (conn) => {
       let expenseId: number | null = null;
       if (type === 'Cash Deposit') {
@@ -121,11 +140,11 @@ export async function addBankEntry(input: { bankId: number; date: string; type: 
         expenseId = exp.insertId;
       }
       await execute(
-        'INSERT INTO bank_transactions (bank_id, txn_date, txn_type, amount, description, expense_id) VALUES (?, ?, ?, ?, ?, ?)',
-        [b.id, date, type, amount, description, expenseId],
+        'INSERT INTO bank_transactions (bank_id, txn_date, txn_type, amount, description, expense_id, category) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [b.id, date, type, amount, description, expenseId, category],
         conn,
       );
-      await logActivity(conn, 'Bank Ledger', `${type} ${formatLKR(amount)} — ${label(b)} (${date})`);
+      await logActivity(conn, 'Bank Ledger', `${type}${category ? ` (${category})` : ''} ${formatLKR(amount)} — ${label(b)} (${date})`);
     });
     return type === 'Cash Deposit'
       ? `${formatLKR(amount)} deposited to ${label(b)} — Cash Ledger reduced`

@@ -44,12 +44,23 @@ const monthStart = (d: string) => `${d.slice(0, 7)}-01`;
 const bankLabel = (b: Bank) => (b.accountNo ? `${b.name} (${b.accountNo})` : b.name);
 
 /** Bank Ledger — laid out like the Cash Ledger: bank boxes and figures on top, entry form on the left, filters and the ledger on the right. */
-export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txns: BankTransaction[]; cashInHand: number }) {
+export function BankLedgerView({
+  banks,
+  txns,
+  cashInHand,
+  categories,
+}: {
+  banks: Bank[];
+  txns: BankTransaction[];
+  cashInHand: number;
+  /** Withdrawal categories (Settings → Bank Categories). */
+  categories: string[];
+}) {
   const can = useCan();
   const { pending, run } = useAction();
   const today = isoDate();
   const [bankF, setBankF] = useState(0); // 0 = all banks
-  const [typeF, setTypeF] = useState<'' | BankTxnType>('');
+  const [typeF, setTypeF] = useState(''); // '' | a type | 'cat:<withdrawal category>'
   const [from, setFrom] = useState(monthStart(today));
   const [to, setTo] = useState(today);
   const [bankForm, setBankForm] = useState<Bank | 'new' | null>(null);
@@ -68,10 +79,10 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
     [banks, txns, bankF, from],
   );
   const inRange = txns.filter((t) => ofBank(t) && t.date >= from && t.date <= to);
-  const shown = inRange.filter((t) => !typeF || t.type === typeF);
-  const moneyIn = inRange.filter(isIn).reduce((s, t) => s + t.amount, 0);
-  const moneyOut = inRange.filter((t) => !isIn(t)).reduce((s, t) => s + t.amount, 0);
-  const closing = opening + moneyIn - moneyOut;
+  const shown = inRange.filter((t) => !typeF || (typeF.startsWith('cat:') ? t.type === 'Withdrawal' && t.category === typeF.slice(4) : t.type === typeF));
+  const credit = inRange.filter(isIn).reduce((s, t) => s + t.amount, 0);
+  const debit = inRange.filter((t) => !isIn(t)).reduce((s, t) => s + t.amount, 0);
+  const closing = opening + credit - debit;
   const totalBalance = banks.reduce((s, b) => s + b.balance, 0);
   const single = from === to;
   const period = single ? (to === today ? 'today' : to) : `${from} to ${to}`;
@@ -96,27 +107,35 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
       { label: 'Bank', w: 22 },
       { label: 'Description', w: 30 },
       { label: 'Type', w: 14 },
-      { label: 'Money In', w: 12, right: true },
-      { label: 'Money Out', w: 12, right: true },
+      { label: 'Category', w: 16 },
+      { label: 'Credit', w: 12, right: true },
+      { label: 'Debit', w: 12, right: true },
     ];
     const rows = shown.map((t) => [
       t.date,
       bankById.get(t.bankId)?.name ?? '',
       t.description,
       t.type,
+      t.category ?? '',
       isIn(t) ? t.amount.toFixed(2) : '',
       isIn(t) ? '' : t.amount.toFixed(2),
     ]);
     const summary: [string, string][] = [
       ['Opening balance', formatLKR(opening)],
-      ['Total money in', formatLKR(moneyIn)],
-      ['Total money out', formatLKR(moneyOut)],
+      ['Total credit', formatLKR(credit)],
+      ['Total debit', formatLKR(debit)],
       ['Closing balance', formatLKR(closing)],
     ];
     return {
       name: `bank-ledger_${from}_${to}`,
       title: 'Bank Ledger',
-      subtitle: [`Period: ${single ? to : `${from} to ${to}`}`, bankName, typeF ? `Type: ${typeF}` : ''].filter(Boolean).join('   |   '),
+      subtitle: [
+        `Period: ${single ? to : `${from} to ${to}`}`,
+        bankName,
+        typeF ? (typeF.startsWith('cat:') ? `Withdrawal category: ${typeF.slice(4)}` : `Type: ${typeF}`) : '',
+      ]
+        .filter(Boolean)
+        .join('   |   '),
       columns,
       rows,
       summary,
@@ -221,8 +240,8 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
       {/* Figures for the period and bank(s) shown — like the Cash Ledger. */}
       <div className="flex flex-wrap gap-2">
         {chip('Opening Balance', formatLKR(opening), Wallet, 'text-slate-600')}
-        {chip('Money In', formatLKR(moneyIn), ArrowUpCircle, 'text-emerald-600')}
-        {chip('Money Out', formatLKR(moneyOut), ArrowDownCircle, 'text-rose-600')}
+        {chip('Credit', formatLKR(credit), ArrowUpCircle, 'text-emerald-600')}
+        {chip('Debit', formatLKR(debit), ArrowDownCircle, 'text-rose-600')}
         {chip('Closing Balance', formatLKR(closing), Wallet, closing < 0 ? 'text-rose-600' : 'text-blue-600')}
         {chip('Cash in hand', formatLKR(cashInHand), Wallet, 'text-amber-600')}
       </div>
@@ -233,7 +252,14 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
             <div className="border-b border-slate-200 px-5 py-3">
               <h3 className="text-base font-semibold text-slate-900">Add Bank Ledger Entry</h3>
             </div>
-            <EntryForm key={entryKey} banks={banks} defaultBank={bankF} cashInHand={cashInHand} onDone={() => setEntryKey((k) => k + 1)} />
+            <EntryForm
+              key={entryKey}
+              banks={banks}
+              categories={categories}
+              defaultBank={bankF}
+              cashInHand={cashInHand}
+              onDone={() => setEntryKey((k) => k + 1)}
+            />
           </div>
         )}
 
@@ -254,7 +280,7 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
             </select>
             <select
               value={typeF}
-              onChange={(e) => setTypeF(e.target.value as '' | BankTxnType)}
+              onChange={(e) => setTypeF(e.target.value)}
               title="Type"
               className={`${filterSelCls} ${typeF ? 'border-blue-400 text-blue-700' : ''}`}
             >
@@ -264,6 +290,15 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
                   {t}
                 </option>
               ))}
+              {categories.length > 0 && (
+                <optgroup label="Withdrawal category">
+                  {categories.map((c) => (
+                    <option key={c} value={`cat:${c}`}>
+                      {c}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
             {/* Date range: From – To. Arrows move the whole range. */}
             <div className="flex flex-wrap items-center gap-1">
@@ -341,8 +376,8 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
                     <th className="px-4 py-3">Bank</th>
                     <th className="px-4 py-3">Description</th>
                     <th className="px-4 py-3">Type</th>
-                    <th className="px-4 py-3 text-right">Money In</th>
-                    <th className="px-4 py-3 text-right">Money Out</th>
+                    <th className="px-4 py-3 text-right">Credit</th>
+                    <th className="px-4 py-3 text-right">Debit</th>
                     <th className="w-10 px-4 py-3" />
                   </tr>
                 </thead>
@@ -357,6 +392,7 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
                       <td className="px-4 py-2.5">
                         <Badge cls={TYPE_CLS[t.type]}>{t.type}</Badge>
                         {t.expenseId && <div className="mt-0.5 text-[11px] text-slate-500">from Cash Ledger</div>}
+                        {t.category && <div className="mt-0.5 text-[11px] font-medium text-slate-600">{t.category}</div>}
                       </td>
                       <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-emerald-700">{isIn(t) ? formatLKR(t.amount) : ''}</td>
                       <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{isIn(t) ? '' : formatLKR(t.amount)}</td>
@@ -393,8 +429,8 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
                     <td colSpan={4} className="px-4 py-2 text-right font-semibold text-slate-600">
                       Totals for {period}
                     </td>
-                    <td className="px-4 py-2 text-right font-bold text-emerald-700">{formatLKR(moneyIn)}</td>
-                    <td className="px-4 py-2 text-right font-bold text-slate-900">{formatLKR(moneyOut)}</td>
+                    <td className="px-4 py-2 text-right font-bold text-emerald-700">{formatLKR(credit)}</td>
+                    <td className="px-4 py-2 text-right font-bold text-slate-900">{formatLKR(debit)}</td>
                     <td />
                   </tr>
                   <tr className="border-t border-slate-200">
@@ -426,13 +462,26 @@ export function BankLedgerView({ banks, txns, cashInHand }: { banks: Bank[]; txn
 }
 
 /** Inline entry form (left), like the Cash Ledger's "Add Cash Ledger Entry". */
-function EntryForm({ banks, defaultBank, cashInHand, onDone }: { banks: Bank[]; defaultBank: number; cashInHand: number; onDone: () => void }) {
+function EntryForm({
+  banks,
+  categories,
+  defaultBank,
+  cashInHand,
+  onDone,
+}: {
+  banks: Bank[];
+  categories: string[];
+  defaultBank: number;
+  cashInHand: number;
+  onDone: () => void;
+}) {
   const { pending, run } = useAction();
   const [bankId, setBankId] = useState(defaultBank || banks[0]?.id || 0);
   const [type, setType] = useState<BankTxnType>('Cash Deposit');
   const [date, setDate] = useState(isoDate());
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+  const [category, setCategory] = useState('');
   if (!banks.length) return <p className="p-5 text-sm text-slate-500">Add a bank first (the + Add Bank box above).</p>;
   const amt = Number(amount) || 0;
   const tooMuch = type === 'Cash Deposit' && date === isoDate() && amt > cashInHand;
@@ -440,7 +489,7 @@ function EntryForm({ banks, defaultBank, cashInHand, onDone }: { banks: Bank[]; 
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => addBankEntry({ bankId, date, type, amount, note }), onDone);
+        run(() => addBankEntry({ bankId, date, type, amount, note, category: type === 'Withdrawal' ? category : '' }), onDone);
       }}
       className="space-y-3 p-5"
     >
@@ -476,6 +525,23 @@ function EntryForm({ banks, defaultBank, cashInHand, onDone }: { banks: Bank[]; 
               : 'Money taken out of the bank. The Cash Ledger is not changed.'}
         </p>
       </div>
+      {type === 'Withdrawal' && (
+        <div>
+          <label className={labelCls}>Withdrawal Category {categories.length > 0 && '*'}</label>
+          {categories.length ? (
+            <select required value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
+              <option value="">— Select category —</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p className="text-[11px] text-slate-500">No categories yet — add them in Settings → Bank Categories.</p>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelCls}>Date *</label>

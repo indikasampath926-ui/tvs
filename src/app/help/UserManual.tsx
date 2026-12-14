@@ -546,15 +546,17 @@ export function UserManual() {
                 the category <B>Bank Ledger (deposit cash to a bank)</B> and the bank.
               </>,
               <>
-                <B>Deposit</B>: other money into the bank (cheque, transfer…). <B>Withdrawal</B>: money taken out (not more than the balance). The Cash Ledger
-                is not changed.
+                <B>Deposit</B>: other money into the bank (cheque, transfer…). <B>Withdrawal</B>: money taken out (not more than the balance). Pick its{' '}
+                <B>Withdrawal Category</B> (e.g. Bank Charges, Loan Payment) — the list is set up in <B>Settings → Bank Categories</B>. The Cash Ledger is not
+                changed.
               </>,
               <>Deleting a cash deposit — here, or its line in the Cash Ledger — removes both, so the cash comes back.</>,
             ]}
           />
           <P>
-            On the right, filter by bank, type and date range (arrows and <B>Quick range</B>), and export with <B>CSV</B>, <B>PDF</B> or <B>Print</B>. The table
-            ends with the opening balance, the period&apos;s totals and the closing balance.
+            On the right, filter by bank, type or withdrawal category and date range (arrows and <B>Quick range</B>), and export with <B>CSV</B>, <B>PDF</B> or{' '}
+            <B>Print</B>. The table shows money into the bank under <B>Credit</B> and money out under <B>Debit</B>, and ends with the opening balance, the
+            period&apos;s credit and debit totals and the closing balance.
           </P>
         </Section>
 
@@ -759,6 +761,7 @@ export function UserManual() {
               ['Bike Models', 'Models offered when registering a bike, with their fuel type'],
               ['Suppliers', 'Supplier names and contacts used on supplier bills'],
               ['Cash Categories', 'Cash Ledger categories and sub categories, and whether they can be due'],
+              ['Bank Categories', "Withdrawal categories for the Bank Ledger. Renaming one renames it on past withdrawals; one in use can't be deleted"],
               ['Activity History', 'Who did what and when, across the whole system'],
             ]}
           />

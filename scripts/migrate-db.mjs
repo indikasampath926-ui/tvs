@@ -28,6 +28,14 @@ const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD =
  */
 const MIGRATIONS = [
   {
+    // Bank Ledger withdrawals: category from Settings → Bank Categories.
+    name: 'bank_transactions.category',
+    table: 'bank_transactions',
+    column: 'category',
+    needed: (col) => !col,
+    sql: `ALTER TABLE bank_transactions ADD COLUMN category VARCHAR(60) NULL AFTER expense_id`,
+  },
+  {
     // Supplier bills: how much has been paid so far (filled from purchase_payments).
     name: 'purchase_invoices.paid_amount',
     table: 'purchase_invoices',
@@ -251,6 +259,12 @@ const NEW_TABLES = {
     INDEX idx_bank_txn_expense (expense_id),
     CONSTRAINT fk_bank_txn_bank FOREIGN KEY (bank_id) REFERENCES banks(id)
   ) ENGINE=InnoDB`,
+  // Settings → Bank Categories: what a Bank Ledger withdrawal was for.
+  bank_withdrawal_categories: `CREATE TABLE IF NOT EXISTS bank_withdrawal_categories (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    name       VARCHAR(60) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
   // Parts incentive per staff member and month (% of net income on parts they sold, or a fixed amount).
   parts_incentives: `CREATE TABLE IF NOT EXISTS parts_incentives (
     staff_id        INT NOT NULL,
@@ -414,6 +428,7 @@ const NEW_TABLES = {
 
 /** Starter rows inserted once, right after the table is first created. */
 const NEW_TABLE_SEEDS = {
+  bank_withdrawal_categories: `INSERT INTO bank_withdrawal_categories (name) VALUES ('Bank Charges'), ('Supplier Payment'), ('Other')`,
   employee_numbers: `INSERT IGNORE INTO employee_numbers (employee_no, staff_id) SELECT employee_no, id FROM staff WHERE employee_no IS NOT NULL`,
   // Bills already paid: cash bills on their date; settled credit bills as cash (as the Cashbook counted them); cheque bills by cheque.
   purchase_payments: `INSERT INTO purchase_payments (purchase_id, pay_date, amount, method, cheque_no, note)

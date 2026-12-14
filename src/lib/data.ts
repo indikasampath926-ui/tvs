@@ -18,6 +18,7 @@ import type {
   PayrollRow,
   AttendanceRow,
   AttendanceSummary,
+  BankCategory,
   CashCategory,
   FuelType,
   Expense,
@@ -725,9 +726,16 @@ export async function getBanks(): Promise<Bank[]> {
   return rows.map((r) => ({ ...r, openingBalance: Number(r.openingBalance), balance: Number(r.balance), txnCount: Number(r.txnCount) }));
 }
 
+export async function getBankCategories(): Promise<BankCategory[]> {
+  const rows = await query<BankCategory>(
+    `SELECT c.id, c.name, (SELECT COUNT(*) FROM bank_transactions t WHERE t.category = c.name) AS used FROM bank_withdrawal_categories c ORDER BY c.name`,
+  );
+  return rows.map((r) => ({ ...r, used: Number(r.used) }));
+}
+
 export async function getBankTransactions(): Promise<BankTransaction[]> {
   const rows = await query<BankTransaction>(
-    `SELECT t.id, t.bank_id AS bankId, t.txn_date AS date, t.txn_type AS type, t.amount, t.description, t.expense_id AS expenseId
+    `SELECT t.id, t.bank_id AS bankId, t.txn_date AS date, t.txn_type AS type, t.amount, t.description, t.expense_id AS expenseId, t.category
      FROM bank_transactions t ORDER BY t.txn_date DESC, t.id DESC`,
   );
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }));

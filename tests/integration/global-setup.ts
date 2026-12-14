@@ -29,6 +29,8 @@ export default async function setup() {
       ['employee_numbers', 'employee_no'],
       ['service_reminders', 'invoice_id'],
       ['bank_transactions', 'expense_id'],
+      ['bank_transactions', 'category'],
+      ['bank_withdrawal_categories', 'name'],
       ['job_cards', 'service_types'],
       ['service_reminders', 'details'],
     ]) {
