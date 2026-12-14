@@ -3,7 +3,7 @@
 import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
-import type { BankTxnType } from '@/lib/types';
+import { kindFitsType, type BankCategoryKind, type BankTxnType } from '@/lib/types';
 import { getCashOpening } from '@/lib/data';
 import { formatLKR, isoDate } from '@/lib/format';
 
@@ -100,15 +100,19 @@ export async function addBankEntry(input: {
     const amount = Math.round(num(input.amount, 'Amount', { min: 0.01 }) * 100) / 100;
     const note = text(input.note, 'Description', { max: 150 });
 
-    // Withdrawals are filed under a category once any are set up in Settings → Bank Categories.
+    // Settings → Bank Categories: a deposit may be filed as Income (optional — not every deposit is earnings);
+    // a withdrawal must be filed as an Expense or Owner Drawings once any such category exists.
     let category: string | null = null;
-    if (type === 'Withdrawal') {
-      const cats = await query<{ name: string }>('SELECT name FROM bank_withdrawal_categories');
+    if (type !== 'Cash Deposit') {
+      const cats = (await query<{ name: string; kind: BankCategoryKind }>('SELECT name, kind FROM bank_withdrawal_categories')).filter((c) =>
+        kindFitsType(c.kind, type),
+      );
       const want = text(input.category, 'Category', { max: 60 });
+      const what = type === 'Deposit' ? 'income' : 'withdrawal';
       if (want) {
         category = cats.find((c) => c.name.toLowerCase() === want.toLowerCase())?.name ?? null;
-        if (!category) throw new UserError(`Withdrawal category "${want}" not found — add it in Settings → Bank Categories.`);
-      } else if (cats.length) throw new UserError('Pick a withdrawal category.');
+        if (!category) throw new UserError(`"${want}" is not a${what === 'income' ? 'n' : ''} ${what} category — see Settings → Bank Categories.`);
+      } else if (type === 'Withdrawal' && cats.length) throw new UserError('Pick a withdrawal category (expense or owner drawings).');
     }
 
     if (type === 'Withdrawal') {

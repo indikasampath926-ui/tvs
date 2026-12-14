@@ -546,17 +546,22 @@ export function UserManual() {
                 the category <B>Bank Ledger (deposit cash to a bank)</B> and the bank.
               </>,
               <>
-                <B>Deposit</B>: other money into the bank (cheque, transfer…). <B>Withdrawal</B>: money taken out (not more than the balance). Pick its{' '}
-                <B>Withdrawal Category</B> (e.g. Bank Charges, Loan Payment) — the list is set up in <B>Settings → Bank Categories</B>. The Cash Ledger is not
-                changed.
+                <B>Deposit</B>: other money into the bank (cheque, transfer…). If it is earnings, pick an <B>Income</B> category (e.g. Customer Payment); leave
+                it blank for a transfer or a loan. <B>Withdrawal</B>: money taken out (not more than the balance) — pick an <B>Expense</B> category (e.g. Bank
+                Charges) or an <B>Owner Drawings</B> category. The categories are set up in <B>Settings → Bank Categories</B>. The Cash Ledger is not changed.
               </>,
               <>Deleting a cash deposit — here, or its line in the Cash Ledger — removes both, so the cash comes back.</>,
             ]}
           />
           <P>
-            On the right, filter by bank, type or withdrawal category and date range (arrows and <B>Quick range</B>), and export with <B>CSV</B>, <B>PDF</B> or{' '}
+            On the right, filter by bank, type or category and date range (arrows and <B>Quick range</B>), and export with <B>CSV</B>, <B>PDF</B> or{' '}
             <B>Print</B>. The table shows money into the bank under <B>Credit</B> and money out under <B>Debit</B>, and ends with the opening balance, the
             period&apos;s credit and debit totals and the closing balance.
+          </P>
+          <P>
+            The second row of figures shows <B>Income</B>, <B>Expenses</B> and <B>Net Profit</B> (income less expenses) for the period and bank(s) shown.{' '}
+            <B>Owner Drawings</B> are shown on their own and are never counted as an expense, so they don&apos;t reduce net profit. Cash deposits (the
+            shop&apos;s own cash) and entries without a category are not counted either. The same figures are in the CSV / PDF export.
           </P>
         </Section>
 
@@ -761,7 +766,10 @@ export function UserManual() {
               ['Bike Models', 'Models offered when registering a bike, with their fuel type'],
               ['Suppliers', 'Supplier names and contacts used on supplier bills'],
               ['Cash Categories', 'Cash Ledger categories and sub categories, and whether they can be due'],
-              ['Bank Categories', "Withdrawal categories for the Bank Ledger. Renaming one renames it on past withdrawals; one in use can't be deleted"],
+              [
+                'Bank Categories',
+                "Bank Ledger categories, each Income (deposits), Expense or Owner Drawings (withdrawals). Drawings don't count towards profit. Renaming one renames it on past entries; one in use can't be deleted, and can only switch between Expense and Owner Drawings",
+              ],
               ['Activity History', 'Who did what and when, across the whole system'],
             ]}
           />

@@ -8,11 +8,14 @@ import {
   ChevronRight,
   FileSpreadsheet,
   FileText,
+  HandCoins,
   Landmark,
   Pencil,
   Plus,
   Printer,
   Trash2,
+  TrendingDown,
+  TrendingUp,
   Wallet,
 } from 'lucide-react';
 import { addBank, addBankEntry, deleteBank, deleteBankTransaction, updateBank } from '@/actions/bank';
@@ -21,7 +24,9 @@ import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputC
 import { downloadCsv } from '@/lib/csv';
 import { formatLKR, isoDate } from '@/lib/format';
 import { downloadTablePdf } from '@/lib/tablePdf';
-import type { Bank, BankTransaction, BankTxnType } from '@/lib/types';
+import { BANK_CATEGORY_KIND_LABELS, bankProfit, kindFitsType, type Bank, type BankCategoryKind, type BankTransaction, type BankTxnType } from '@/lib/types';
+
+type Category = { name: string; kind: BankCategoryKind };
 
 const TYPE_CLS: Record<BankTxnType, string> = {
   'Cash Deposit': 'border-blue-200 bg-blue-50 text-blue-700',
@@ -53,14 +58,14 @@ export function BankLedgerView({
   banks: Bank[];
   txns: BankTransaction[];
   cashInHand: number;
-  /** Withdrawal categories (Settings → Bank Categories). */
-  categories: string[];
+  /** Settings → Bank Categories: income (deposits), expense / owner drawings (withdrawals). */
+  categories: Category[];
 }) {
   const can = useCan();
   const { pending, run } = useAction();
   const today = isoDate();
   const [bankF, setBankF] = useState(0); // 0 = all banks
-  const [typeF, setTypeF] = useState(''); // '' | a type | 'cat:<withdrawal category>'
+  const [typeF, setTypeF] = useState(''); // '' | a type | 'cat:<category>'
   const [from, setFrom] = useState(monthStart(today));
   const [to, setTo] = useState(today);
   const [bankForm, setBankForm] = useState<Bank | 'new' | null>(null);
@@ -79,10 +84,12 @@ export function BankLedgerView({
     [banks, txns, bankF, from],
   );
   const inRange = txns.filter((t) => ofBank(t) && t.date >= from && t.date <= to);
-  const shown = inRange.filter((t) => !typeF || (typeF.startsWith('cat:') ? t.type === 'Withdrawal' && t.category === typeF.slice(4) : t.type === typeF));
+  const shown = inRange.filter((t) => !typeF || (typeF.startsWith('cat:') ? t.category === typeF.slice(4) : t.type === typeF));
   const credit = inRange.filter(isIn).reduce((s, t) => s + t.amount, 0);
   const debit = inRange.filter((t) => !isIn(t)).reduce((s, t) => s + t.amount, 0);
   const closing = opening + credit - debit;
+  // Profit for the period: income less expenses; owner drawings and cash deposits are left out.
+  const profit = bankProfit(inRange);
   const totalBalance = banks.reduce((s, b) => s + b.balance, 0);
   const single = from === to;
   const period = single ? (to === today ? 'today' : to) : `${from} to ${to}`;
@@ -124,6 +131,10 @@ export function BankLedgerView({
       ['Opening balance', formatLKR(opening)],
       ['Total credit', formatLKR(credit)],
       ['Total debit', formatLKR(debit)],
+      ['Income', formatLKR(profit.income)],
+      ['Expenses', formatLKR(profit.expenses)],
+      ['Owner drawings (not in profit)', formatLKR(profit.drawings)],
+      ['Net profit (income - expenses)', formatLKR(profit.netProfit)],
       ['Closing balance', formatLKR(closing)],
     ];
     return {
@@ -132,7 +143,7 @@ export function BankLedgerView({
       subtitle: [
         `Period: ${single ? to : `${from} to ${to}`}`,
         bankName,
-        typeF ? (typeF.startsWith('cat:') ? `Withdrawal category: ${typeF.slice(4)}` : `Type: ${typeF}`) : '',
+        typeF ? (typeF.startsWith('cat:') ? `Category: ${typeF.slice(4)}` : `Type: ${typeF}`) : '',
       ]
         .filter(Boolean)
         .join('   |   '),
@@ -245,6 +256,13 @@ export function BankLedgerView({
         {chip('Closing Balance', formatLKR(closing), Wallet, closing < 0 ? 'text-rose-600' : 'text-blue-600')}
         {chip('Cash in hand', formatLKR(cashInHand), Wallet, 'text-amber-600')}
       </div>
+      {/* Profit from categorised entries: income less expenses. Owner drawings are shown but never counted. */}
+      <div className="flex flex-wrap gap-2">
+        {chip('Income', formatLKR(profit.income), TrendingUp, 'text-emerald-600')}
+        {chip('Expenses', formatLKR(profit.expenses), TrendingDown, 'text-rose-600')}
+        {chip('Net Profit', formatLKR(profit.netProfit), Wallet, profit.netProfit < 0 ? 'text-rose-600' : 'text-blue-600')}
+        {chip('Owner Drawings (not in profit)', formatLKR(profit.drawings), HandCoins, 'text-amber-600')}
+      </div>
 
       <div className={can('bank', 'add') ? 'grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]' : ''}>
         {can('bank', 'add') && (
@@ -290,15 +308,20 @@ export function BankLedgerView({
                   {t}
                 </option>
               ))}
-              {categories.length > 0 && (
-                <optgroup label="Withdrawal category">
-                  {categories.map((c) => (
-                    <option key={c} value={`cat:${c}`}>
-                      {c}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
+              {(['income', 'expense', 'drawings'] as const).map((k) => {
+                const list = categories.filter((c) => c.kind === k);
+                return (
+                  list.length > 0 && (
+                    <optgroup key={k} label={BANK_CATEGORY_KIND_LABELS[k]}>
+                      {list.map((c) => (
+                        <option key={c.name} value={`cat:${c.name}`}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })}
             </select>
             {/* Date range: From – To. Arrows move the whole range. */}
             <div className="flex flex-wrap items-center gap-1">
@@ -392,7 +415,12 @@ export function BankLedgerView({
                       <td className="px-4 py-2.5">
                         <Badge cls={TYPE_CLS[t.type]}>{t.type}</Badge>
                         {t.expenseId && <div className="mt-0.5 text-[11px] text-slate-500">from Cash Ledger</div>}
-                        {t.category && <div className="mt-0.5 text-[11px] font-medium text-slate-600">{t.category}</div>}
+                        {t.category && (
+                          <div className="mt-0.5 text-[11px] font-medium text-slate-600">
+                            {t.category}
+                            {t.categoryKind && <span className="font-normal text-slate-400"> · {BANK_CATEGORY_KIND_LABELS[t.categoryKind]}</span>}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-emerald-700">{isIn(t) ? formatLKR(t.amount) : ''}</td>
                       <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{isIn(t) ? '' : formatLKR(t.amount)}</td>
@@ -470,7 +498,7 @@ function EntryForm({
   onDone,
 }: {
   banks: Bank[];
-  categories: string[];
+  categories: Category[];
   defaultBank: number;
   cashInHand: number;
   onDone: () => void;
@@ -485,11 +513,12 @@ function EntryForm({
   if (!banks.length) return <p className="p-5 text-sm text-slate-500">Add a bank first (the + Add Bank box above).</p>;
   const amt = Number(amount) || 0;
   const tooMuch = type === 'Cash Deposit' && date === isoDate() && amt > cashInHand;
+  const fitting = categories.filter((c) => kindFitsType(c.kind, type));
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => addBankEntry({ bankId, date, type, amount, note, category: type === 'Withdrawal' ? category : '' }), onDone);
+        run(() => addBankEntry({ bankId, date, type, amount, note, category: type === 'Cash Deposit' ? '' : category }), onDone);
       }}
       className="space-y-3 p-5"
     >
@@ -510,7 +539,10 @@ function EntryForm({
             <button
               key={t}
               type="button"
-              onClick={() => setType(t)}
+              onClick={() => {
+                setType(t);
+                setCategory('');
+              }}
               className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${type === t ? TYPE_CLS[t] + ' ring-2 ring-blue-500/20' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
             >
               {t}
@@ -525,20 +557,36 @@ function EntryForm({
               : 'Money taken out of the bank. The Cash Ledger is not changed.'}
         </p>
       </div>
-      {type === 'Withdrawal' && (
+      {type !== 'Cash Deposit' && (
         <div>
-          <label className={labelCls}>Withdrawal Category {categories.length > 0 && '*'}</label>
-          {categories.length ? (
-            <select required value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
-              <option value="">— Select category —</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
+          <label className={labelCls}>
+            {type === 'Deposit' ? 'Income Category' : 'Category'} {type === 'Withdrawal' && fitting.length > 0 && '*'}
+          </label>
+          {fitting.length ? (
+            <select required={type === 'Withdrawal'} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
+              <option value="">{type === 'Deposit' ? '— Not income (transfer, loan…) —' : '— Select category —'}</option>
+              {(['income', 'expense', 'drawings'] as const).map((k) => {
+                const list = fitting.filter((c) => c.kind === k);
+                return (
+                  list.length > 0 && (
+                    <optgroup key={k} label={BANK_CATEGORY_KIND_LABELS[k]}>
+                      {list.map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )
+                );
+              })}
             </select>
           ) : (
-            <p className="text-[11px] text-slate-500">No categories yet — add them in Settings → Bank Categories.</p>
+            <p className="text-[11px] text-slate-500">
+              No {type === 'Deposit' ? 'income' : 'expense / drawings'} categories yet — add them in Settings → Bank Categories.
+            </p>
+          )}
+          {type === 'Withdrawal' && fitting.find((c) => c.name === category)?.kind === 'drawings' && (
+            <p className="mt-1 text-[11px] text-amber-700">Owner drawings are not an expense — they don&apos;t reduce net profit.</p>
           )}
         </div>
       )}

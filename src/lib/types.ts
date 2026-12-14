@@ -327,15 +327,46 @@ export interface BankTransaction {
   description: string;
   /** Cash Ledger line made with a Cash Deposit. */
   expenseId: number | null;
-  /** Withdrawals: category from Settings → Bank Categories. */
+  /** Category from Settings → Bank Categories (deposits: income; withdrawals: expense or drawings). */
   category: string | null;
+  /** That category's kind (null when uncategorised). */
+  categoryKind: BankCategoryKind | null;
 }
+
+/** income = deposits that are earnings; expense = withdrawals that are costs; drawings = the owner taking money out (not a cost). */
+export const BANK_CATEGORY_KINDS = ['income', 'expense', 'drawings'] as const;
+export type BankCategoryKind = (typeof BANK_CATEGORY_KINDS)[number];
+export const BANK_CATEGORY_KIND_LABELS: Record<BankCategoryKind, string> = { income: 'Income', expense: 'Expense', drawings: 'Owner Drawings' };
+/** Income and expenses count towards net profit; owner drawings don't. */
+export const affectsProfit = (kind: BankCategoryKind) => kind !== 'drawings';
+/** Deposits take income categories; withdrawals take expense or drawings categories. */
+export const kindFitsType = (kind: BankCategoryKind, type: BankTxnType) =>
+  type === 'Deposit' ? kind === 'income' : type === 'Withdrawal' ? kind !== 'income' : false;
 
 export interface BankCategory {
   id: number;
   name: string;
-  /** Withdrawals filed under it. */
+  kind: BankCategoryKind;
+  /** Bank Ledger entries filed under it. */
   used: number;
+}
+
+/**
+ * Profit figures from Bank Ledger entries: income (income-category deposits) minus expenses (expense-category withdrawals).
+ * Owner drawings, cash deposits (the shop's own cash moving) and uncategorised entries are left out.
+ */
+export function bankProfit(txns: Pick<BankTransaction, 'amount' | 'categoryKind' | 'type'>[]) {
+  let income = 0;
+  let expenses = 0;
+  let drawings = 0;
+  for (const t of txns) {
+    if (!t.categoryKind || !kindFitsType(t.categoryKind, t.type)) continue;
+    if (t.categoryKind === 'income') income += t.amount;
+    else if (t.categoryKind === 'expense') expenses += t.amount;
+    else drawings += t.amount;
+  }
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return { income: r(income), expenses: r(expenses), drawings: r(drawings), netProfit: r(income - expenses) };
 }
 
 export interface PayrollRow {

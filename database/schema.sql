@@ -413,21 +413,25 @@ CREATE TABLE bank_transactions (
   amount      DECIMAL(12,2) NOT NULL,
   description VARCHAR(200) NOT NULL,
   expense_id  INT NULL,
-  category    VARCHAR(60) NULL,                         -- Withdrawals: Settings → Bank Categories
+  category    VARCHAR(60) NULL,                         -- Deposits / withdrawals: Settings → Bank Categories
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_bank_txn (bank_id, txn_date),
   INDEX idx_bank_txn_expense (expense_id),
   CONSTRAINT fk_bank_txn_bank FOREIGN KEY (bank_id) REFERENCES banks(id)
 ) ENGINE=InnoDB;
 
--- Settings → Bank Categories: what a Bank Ledger withdrawal was for (user-defined).
+-- Settings → Bank Categories (user-defined). kind: income (deposits), expense or drawings (withdrawals).
+-- Income and expenses count towards net profit; owner drawings do not.
 CREATE TABLE bank_withdrawal_categories (
   id         INT AUTO_INCREMENT PRIMARY KEY,
   name       VARCHAR(60) NOT NULL UNIQUE,
+  kind       ENUM('expense','income','drawings') NOT NULL DEFAULT 'expense',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
-INSERT INTO bank_withdrawal_categories (name) VALUES ('Bank Charges'), ('Supplier Payment'), ('Other');
+INSERT INTO bank_withdrawal_categories (name, kind) VALUES
+  ('Bank Charges', 'expense'), ('Supplier Payment', 'expense'), ('Other', 'expense'),
+  ('Customer Payment', 'income'), ('Interest', 'income'), ('Owner Drawings', 'drawings');
 
 -- Settings → Cash Categories: the kinds of Petty Cash Book entry (direction, expense or not, can be due).
 CREATE TABLE cash_categories (
