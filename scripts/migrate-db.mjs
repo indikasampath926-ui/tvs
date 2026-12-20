@@ -591,38 +591,49 @@ const NEW_TABLE_SEEDS = {
     ('Electrical / Wiring'), ('Battery Check'), ('Carburetor / Injector Cleaning'), ('Engine Repair'), ('Clutch Adjustment')`,
 };
 
-const conn = await mysql.createConnection({ host: DB_HOST, port: Number(DB_PORT), user: DB_USER, password: DB_PASSWORD,
-  ...(process.env.DB_SSL === 'true' ? { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true } } : {}), database: DB_NAME });
-try {
-  for (const [table, sql] of Object.entries(NEW_TABLES)) {
-    const [rows] = await conn.query('SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = ?', [DB_NAME, table]);
-    if (rows.length) {
-      console.log(`• table ${table} — already exists`);
-    } else {
-      await conn.query(sql);
-      console.log(`✔ Created table ${table}`);
-      if (NEW_TABLE_SEEDS[table]) {
-        await conn.query(NEW_TABLE_SEEDS[table]);
-        console.log(`✔ Added starter rows to ${table}`);
+/**
+ * Migrate one database. DB_NAMES (comma-separated, e.g. "motocare_demo,motocare_rsmmotors") migrates every database listed, on the same
+ * server and login — the local app and the deployed site run the same code, so their databases must have the same tables. Without it: DB_NAME.
+ */
+async function migrate(DB_NAME) {
+  console.log(`\n=== ${DB_NAME} ===`);
+  const conn = await mysql.createConnection({ host: DB_HOST, port: Number(DB_PORT), user: DB_USER, password: DB_PASSWORD,
+    ...(process.env.DB_SSL === 'true' ? { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true } } : {}), database: DB_NAME });
+  try {
+    for (const [table, sql] of Object.entries(NEW_TABLES)) {
+      const [rows] = await conn.query('SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = ?', [DB_NAME, table]);
+      if (rows.length) {
+        console.log(`• table ${table} — already exists`);
+      } else {
+        await conn.query(sql);
+        console.log(`✔ Created table ${table}`);
+        if (NEW_TABLE_SEEDS[table]) {
+          await conn.query(NEW_TABLE_SEEDS[table]);
+          console.log(`✔ Added starter rows to ${table}`);
+        }
       }
     }
-  }
-  for (const m of MIGRATIONS) {
-    const [rows] = await conn.query(
-      'SELECT column_type AS type, is_nullable AS nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = ? AND column_name = ?',
-      [DB_NAME, m.table, m.column],
-    );
-    if (m.needed(rows[0])) {
-      await conn.query(m.sql);
-      if (m.then) await conn.query(m.then);
-      console.log(`✔ Applied ${m.name}`);
-    } else {
-      console.log(`• ${m.name} — already applied`);
+    for (const m of MIGRATIONS) {
+      const [rows] = await conn.query(
+        'SELECT column_type AS type, is_nullable AS nullable FROM information_schema.columns WHERE table_schema = ? AND table_name = ? AND column_name = ?',
+        [DB_NAME, m.table, m.column],
+      );
+      if (m.needed(rows[0])) {
+        await conn.query(m.sql);
+        if (m.then) await conn.query(m.then);
+        console.log(`✔ Applied ${m.name}`);
+      } else {
+        console.log(`• ${m.name} — already applied`);
+      }
     }
+  } catch (err) {
+    console.error('✖ Migration failed:', err.message);
+    process.exitCode = 1;
+  } finally {
+    await conn.end();
   }
-} catch (err) {
-  console.error('✖ Migration failed:', err.message);
-  process.exitCode = 1;
-} finally {
-  await conn.end();
 }
+
+const targets = (process.env.DB_NAMES || DB_NAME).split(',').map((d) => d.trim()).filter(Boolean);
+for (const db of targets) await migrate(db);
+if (targets.length > 1) console.log(`\nMigrated ${targets.length} databases: ${targets.join(', ')}`);
