@@ -5,12 +5,14 @@ import {
   addAllowanceType,
   deleteAllowancePayment,
   deleteAllowanceType,
+  listAllowanceDues,
   recordAllowancePayment,
   setAllowanceActive,
   setAllowanceAssignments,
   updateAllowanceType,
 } from '@/actions/allowances';
-import { addBank, deleteBankTransaction, updateBank } from '@/actions/bank';
+import { saveAttendance } from '@/actions/attendance';
+import { addBank, addBankEntry, deleteBankTransaction, updateBank } from '@/actions/bank';
 import { addExpense, deleteExpense } from '@/actions/expenses';
 import { getIncentiveInvoice, savePartsIncentive, setPartLineEmployee } from '@/actions/parts-incentive';
 import {
@@ -29,8 +31,9 @@ import { execute, query } from '@/lib/db';
 import { calcNetSalary, calcPartsIncentive } from '@/lib/payroll';
 import { addPartFixture, fails, ok, one, resetDb, signInAs } from './helpers';
 
+let u: Awaited<ReturnType<typeof resetDb>>;
 beforeEach(async () => {
-  const u = await resetDb();
+  u = await resetDb();
   signInAs(u.admin);
 });
 
@@ -305,7 +308,10 @@ describe('Allowances tab: assigning employees and paying allowances on their own
     ok(await setAllowanceAssignments(food.id, [{ staffId: saman }]));
     ok(await addExpense({ date: isoDate(), category: 'Cash In / Top-up', description: 'Float', amount: 100000, payType: 'Cash' }));
     const pay = { staffId: saman, allowanceId: food.id, month, date: isoDate(), method: 'Cash' as const };
+    // Up to what is due — only an Admin may enter a custom amount above it.
+    signInAs(u.manager);
     fails(await recordAllowancePayment({ ...pay, amount: 5000 }), /Only Rs\. 4,000\.00/);
+    signInAs(u.admin);
     ok(await recordAllowancePayment({ ...pay, amount: 1500 }));
     const [exp] = await query<{ id: number; category: string; amount: number }>("SELECT id, category, amount FROM expenses WHERE category = 'Allowances'");
     expect(Number(exp.amount)).toBe(1500);
@@ -352,12 +358,98 @@ describe('Allowances tab: assigning employees and paying allowances on their own
     expect((await getBanks())[0].balance).toBe(7500);
     expect(await getCashOpening(isoDate(1))).toBe(0);
     expect((await getAllowancesPage(month)).payments[0]).toMatchObject({ method: 'Bank', bankName: 'BOC', amount: 2500 });
+    signInAs(u.manager);
     fails(await recordAllowancePayment({ ...pay, bankId: bank.id, amount: 1 }), /paid in full/);
+    signInAs(u.admin);
     // A type with payments can't be deleted.
     fails(await deleteAllowanceType(fuel.id), /payment/);
 
     ok(await deleteBankTransaction(txn.id));
     expect(await query('SELECT id FROM allowance_payments')).toHaveLength(0);
     expect((await getBanks())[0].balance).toBe(10000);
+  });
+
+  it('Cash / Bank Ledger forms: list what is due, pay it linked to the payslip, and refuse loose "Allowances" entries', async () => {
+    const { saman, ruwan, food, fuel } = await setup();
+    ok(await setAllowanceAssignments(food.id, [{ staffId: saman }])); // 4,000
+    ok(await setAllowanceAssignments(fuel.id, [{ staffId: saman }])); // 5% of 50,000 = 2,500
+    // Ruwan has no allowance, so he is not offered.
+    let dues = (await listAllowanceDues(month)).employees;
+    expect(dues.map((d) => d.staffId)).toEqual([saman]);
+    expect(dues[0].allowances.map((a) => [a.name, a.due])).toEqual([
+      ['Food', 4000],
+      ['Fuel', 2500],
+    ]);
+    expect(dues.find((d) => d.staffId === ruwan)).toBeUndefined();
+
+    // Cash Ledger → Staff Allowance (Cash), then Bank Ledger → Allowance (Bank).
+    ok(await addExpense({ date: isoDate(), category: 'Cash In / Top-up', description: 'Float', amount: 10000, payType: 'Cash' }));
+    ok(await addBank({ name: 'BOC', openingBalance: 10000 }));
+    const bank = (await getBanks())[0];
+    ok(await recordAllowancePayment({ staffId: saman, allowanceId: food.id, month, date: isoDate(), amount: 1000, method: 'Cash' }));
+    ok(await recordAllowancePayment({ staffId: saman, allowanceId: fuel.id, month, date: isoDate(), amount: 2500, method: 'Bank', bankId: bank.id }));
+
+    // What is left is due; Fuel is paid in full so it drops off the list.
+    // An Admin still sees Fuel (paid in full, due 0) — they may pay a custom amount; others only see what is due.
+    expect((await listAllowanceDues(month)).employees[0].allowances.map((a) => [a.name, a.paid, a.due])).toEqual([
+      ['Food', 1000, 3000],
+      ['Fuel', 2500, 0],
+    ]);
+    signInAs(u.manager);
+    const asManager = await listAllowanceDues(month);
+    expect(asManager.customAmount).toBe(false);
+    expect(asManager.employees[0].allowances.map((a) => [a.name, a.paid, a.due])).toEqual([['Food', 1000, 3000]]);
+    signInAs(u.admin);
+    // Both payments are linked to the payslip and taken off the net payable.
+    const r = await row(saman);
+    expect(r).toMatchObject({ allowanceTotal: 6500, allowancesPaid: 3500 });
+    expect(calcNetSalary(r)).toMatchObject({ gross: 56500, net: 53000 });
+
+    // A loose "Allowances" line in either ledger would have no employee and not reach payroll — refused.
+    fails(await addExpense({ date: isoDate(), category: 'Allowances', description: 'x', amount: 100, payType: 'Cash' }), /pay an employee/);
+    fails(await addBankEntry({ bankId: bank.id, date: isoDate(), type: 'Withdrawal', amount: 100, category: 'Allowances' }), /pick the employee/);
+
+    // Once the salary is paid, the employee is no longer offered for that month.
+    ok(await markSalaryPaid(saman, month, { method: 'Cash' }));
+    expect((await listAllowanceDues(month)).employees).toEqual([]);
+  });
+
+  it('a per-working-day allowance accrues only for days worked in Attendance; an Admin can pay a custom amount', async () => {
+    const { saman, ruwan } = await setup();
+    ok(await addAllowanceType({ name: 'Meal', calc: 'daily', defaultRate: 300 }));
+    const meal = (await getAllowanceTypes()).find((t) => t.name === 'Meal')!;
+    ok(await setAllowanceAssignments(meal.id, [{ staffId: saman }, { staffId: ruwan, rate: 400 }]));
+    // No attendance yet → nothing accrued.
+    expect((await row(saman)).allowances).toMatchObject([{ name: 'Meal', amount: 0, days: 0 }]);
+
+    const day = (d: number) => `${month}-${String(d).padStart(2, '0')}`;
+    const mark = (date: string, saman_: string | null, ruwan_: string | null) =>
+      saveAttendance(date, [
+        { staffId: saman, status: saman_ as never },
+        { staffId: ruwan, status: ruwan_ as never },
+      ]);
+    ok(await mark(day(1), 'Present', 'Present'));
+    ok(await mark(day(2), 'Half Day', 'Absent'));
+    ok(await mark(day(3), 'Leave', 'Present'));
+    ok(await mark(day(4), 'Absent', null));
+    // Saman: 1 + ½ = 1.5 days × 300; Ruwan: 2 days × his own rate 400. Absent / leave / unmarked days add nothing.
+    expect((await row(saman)).allowances).toMatchObject([{ name: 'Meal', amount: 450, days: 1.5 }]);
+    expect((await row(ruwan)).allowances).toMatchObject([{ name: 'Meal', amount: 800, days: 2 }]);
+
+    // An Admin pays a custom amount above what has accrued: the payslip allowance rises to it, net pay is unchanged.
+    ok(await addExpense({ date: isoDate(), category: 'Cash In / Top-up', description: 'Float', amount: 10000, payType: 'Cash' }));
+    const before = calcNetSalary(await row(saman)).net;
+    ok(await recordAllowancePayment({ staffId: saman, allowanceId: meal.id, month, date: isoDate(), amount: 1000, method: 'Cash' }));
+    const r = await row(saman);
+    expect(r).toMatchObject({ allowanceTotal: 1000, allowancesPaid: 1000 });
+    expect(calcNetSalary(r).net).toBe(before);
+    // A Manager is held to what is due.
+    signInAs(u.manager);
+    fails(await recordAllowancePayment({ staffId: ruwan, allowanceId: meal.id, month, date: isoDate(), amount: 900, method: 'Cash' }), /Only Rs\. 800\.00/);
+    signInAs(u.admin);
+
+    // More days worked later keep accruing; once past what was paid, the rest is due again.
+    for (const d of [5, 6, 7, 8]) ok(await mark(day(d), 'Present', null));
+    expect((await row(saman)).allowances).toMatchObject([{ name: 'Meal', amount: 1650, days: 5.5, paid: 1000 }]);
   });
 });

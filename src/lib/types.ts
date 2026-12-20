@@ -421,8 +421,11 @@ export interface PayrollRow {
   bankName: string | null;
 }
 
-/** Amount (Rs. per month) or a percentage of the basic salary. */
-export type AllowanceCalc = 'amount' | 'pct';
+/**
+ * amount: Rs. per month • pct: % of the basic salary •
+ * daily: Rs. per working day — × the days worked that month from Attendance (Present = 1, Half Day = ½; Absent / Leave = 0).
+ */
+export type AllowanceCalc = 'amount' | 'pct' | 'daily';
 export type SalaryPayMethod = 'Cash' | 'Bank';
 
 /** Staff & Payroll → Allowances: an allowance type with its default rate. */
@@ -473,6 +476,24 @@ export interface AllowancesPageData {
   payments: AllowancePayment[];
 }
 
+/**
+ * Ledger category of allowance payments (Cash Ledger line / Bank Ledger withdrawal). Only made through a payment linked
+ * to an employee's payroll month — the plain category is not offered on the ledger entry forms.
+ */
+export const ALLOWANCES_CATEGORY = 'Allowances';
+
+/**
+ * Cash / Bank Ledger → pay a staff allowance: an employee whose salary for the month is not paid yet, with each allowance
+ * still (partly) due. What is paid is linked to that month's payslip and deducted from the salary.
+ */
+export interface AllowanceDueEmployee {
+  staffId: number;
+  name: string;
+  employeeNo: string | null;
+  /** days: per-working-day allowances — the days worked it was counted for; null for the other types. */
+  allowances: { allowanceId: number; name: string; amount: number; paid: number; due: number; days: number | null }[];
+}
+
 /** One allowance on one staff member's pay for a month. */
 export interface PayrollAllowance {
   allowanceId: number;
@@ -482,6 +503,8 @@ export interface PayrollAllowance {
   defaultAmount: number;
   /** Already paid out separately this month (Allowances → Pay). */
   paid: number;
+  /** Per-working-day allowances: the days worked it was counted for (from Attendance); null for the other types. */
+  days: number | null;
 }
 
 export interface ActivityLog {

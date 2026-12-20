@@ -28,6 +28,14 @@ const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD =
  */
 const MIGRATIONS = [
   {
+    // Allowances per working day: the rate × the days worked that month in Attendance.
+    name: "allowance_types.calc 'daily'",
+    table: 'allowance_types',
+    column: 'calc',
+    needed: (col) => Boolean(col) && !String(col.type).includes("'daily'"),
+    sql: `ALTER TABLE allowance_types MODIFY COLUMN calc ENUM('amount','pct','daily') NOT NULL DEFAULT 'amount'`,
+  },
+  {
     // Salary paid in cash (Cash Ledger) or from a bank (Bank Ledger withdrawal).
     name: 'payroll_records.pay_method',
     table: 'payroll_records',
@@ -292,7 +300,7 @@ const NEW_TABLES = {
   allowance_types: `CREATE TABLE IF NOT EXISTS allowance_types (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   name         VARCHAR(60) NOT NULL UNIQUE,
-  calc         ENUM('amount','pct') NOT NULL DEFAULT 'amount',   -- amount: Rs. per month; pct: % of basic salary
+  calc         ENUM('amount','pct','daily') NOT NULL DEFAULT 'amount',   -- amount: Rs. / month; pct: % of basic; daily: Rs. / working day
   default_rate DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   is_active    TINYINT(1) NOT NULL DEFAULT 1,
   created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP

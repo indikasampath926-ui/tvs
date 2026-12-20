@@ -3,7 +3,7 @@
 import { getSessionUser, requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
-import { kindFitsType, type BankCategoryKind, type BankTxnType } from '@/lib/types';
+import { ALLOWANCES_CATEGORY, kindFitsType, type BankCategoryKind, type BankTxnType } from '@/lib/types';
 import { getCashOpening } from '@/lib/data';
 import { formatLKR, isoDate } from '@/lib/format';
 import { reverseInvoicePayment } from '@/lib/invoice-payments';
@@ -115,6 +115,9 @@ export async function addBankEntry(input: {
       if (want) {
         category = cats.find((c) => c.name.toLowerCase() === want.toLowerCase())?.name ?? null;
         if (!category) throw new UserError(`"${want}" is not a${what === 'income' ? 'n' : ''} ${what} category — see Settings → Bank Categories.`);
+        // Allowances are paid to an employee for a payroll month (deducted from that salary) — never as a loose entry.
+        if (category === ALLOWANCES_CATEGORY)
+          throw new UserError('Allowances are paid to an employee — pick the employee and allowance in the form so it is deducted from their salary.');
       } else if (type === 'Withdrawal' && cats.length) throw new UserError('Pick a withdrawal category (expense or owner drawings).');
     }
 

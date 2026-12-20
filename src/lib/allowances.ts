@@ -12,6 +12,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * Each staff member's allowances for a month.
  *  - Not paid yet: the active allowance types assigned to them — the amount changed on the payslip, else their own rate,
  *    else the type's default rate. (A type they were paid separately this month stays on, so the payment is accounted for.)
+ *    A per-working-day type is that rate × the days they worked this month in Attendance (Present = 1, Half Day = ½),
+ *    so nothing accrues for absent / leave / unmarked days.
  *  - Paid: exactly the amounts stored when the salary was paid (later changes to rates don't alter a paid payslip).
  * `paid` = what was already paid out separately this month (Allowances → Pay); it is deducted from the salary.
  */
@@ -23,7 +25,7 @@ export async function resolveAllowances(
   const out = new Map<number, PayrollAllowance[]>();
   if (!staff.length) return out;
   const ids = staff.map((s) => s.staffId);
-  const [types, stored, assigned, payments] = await Promise.all([
+  const [types, stored, assigned, payments, attendance] = await Promise.all([
     query<{ id: number; name: string; calc: AllowanceCalc; rate: number; active: number }>(
       'SELECT id, name, calc, default_rate AS rate, is_active AS active FROM allowance_types ORDER BY name',
       [],
@@ -45,23 +47,32 @@ export async function resolveAllowances(
       [month, ids],
       conn,
     ),
+    query<{ staffId: number; present: number; halfDay: number }>(
+      `SELECT staff_id AS staffId, SUM(status = 'Present') AS present, SUM(status = 'Half Day') AS halfDay FROM staff_attendance
+       WHERE att_date >= ? AND att_date < ? + INTERVAL 1 MONTH AND staff_id IN (?) GROUP BY staff_id`,
+      [`${month}-01`, `${month}-01`, ids],
+      conn,
+    ),
   ]);
   const key = (s: number, a: number) => `${s}:${a}`;
   const storedMap = new Map(stored.map((r) => [key(r.staffId, r.allowanceId), Number(r.amount)]));
   const assignedMap = new Map(assigned.map((r) => [key(r.staffId, r.allowanceId), r.rate === null ? null : Number(r.rate)]));
   const paidMap = new Map(payments.map((r) => [key(r.staffId, r.allowanceId), round2(Number(r.paid))]));
+  const daysWorked = new Map(attendance.map((r) => [r.staffId, Number(r.present) + Number(r.halfDay) / 2]));
   for (const s of staff) {
     const list: PayrollAllowance[] = [];
     for (const t of types) {
       const k = key(s.staffId, t.id);
       const on = assignedMap.has(k) && Boolean(t.active);
       const paid = paidMap.get(k) ?? 0;
-      const def = round2(allowanceDefault(t.calc, assignedMap.get(k) ?? Number(t.rate), s.baseSalary));
+      const days = t.calc === 'daily' ? (daysWorked.get(s.staffId) ?? 0) : null;
+      const def = round2(allowanceDefault(t.calc, assignedMap.get(k) ?? Number(t.rate), s.baseSalary, days ?? 0));
       if (s.isPaid) {
-        if (storedMap.has(k) || paid) list.push({ allowanceId: t.id, name: t.name, amount: storedMap.get(k) ?? paid, defaultAmount: def, paid });
+        if (storedMap.has(k) || paid) list.push({ allowanceId: t.id, name: t.name, amount: storedMap.get(k) ?? paid, defaultAmount: def, paid, days });
       } else if (on || paid) {
+        // A payment above what has accrued (an Admin's custom amount) raises the allowance to what was paid.
         const amount = storedMap.get(k) ?? (on ? def : paid);
-        list.push({ allowanceId: t.id, name: t.name, amount: Math.max(amount, paid), defaultAmount: def, paid });
+        list.push({ allowanceId: t.id, name: t.name, amount: Math.max(amount, paid), defaultAmount: def, paid, days });
       }
     }
     out.set(s.staffId, list);

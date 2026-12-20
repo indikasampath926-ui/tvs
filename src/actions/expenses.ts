@@ -7,7 +7,7 @@ import { hasPerm } from '@/lib/permissions';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { getCashOpening } from '@/lib/data';
 import { formatLKR } from '@/lib/format';
-import type { PayStatus } from '@/lib/types';
+import { ALLOWANCES_CATEGORY, type PayStatus } from '@/lib/types';
 
 const STATUSES: readonly PayStatus[] = ['Pending', 'In Progress', 'Done'];
 
@@ -35,6 +35,9 @@ export async function addExpense(input: ExpenseInput) {
       [categoryName],
     );
     if (!cat) throw new UserError(`Unknown category "${categoryName}" — add it in Settings → Cash Categories.`);
+    // Allowances are paid to an employee for a payroll month (deducted from that salary) — never as a loose entry.
+    if (cat.name === ALLOWANCES_CATEGORY)
+      throw new UserError('Allowances are paid to an employee — pick "Staff Allowance (pay an employee)" so it is deducted from their salary.');
     const subName = text(input.subcategory ?? '', 'Sub category', { max: 60 });
     let subcategory: string | null = null;
     if (subName) {

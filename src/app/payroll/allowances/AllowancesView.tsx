@@ -12,7 +12,7 @@ import {
   setAllowanceAssignments,
   updateAllowanceType,
 } from '@/actions/allowances';
-import { useCan } from '@/components/Permissions';
+import { useCan, useSessionUser } from '@/components/Permissions';
 import { usePaymentBanks } from '@/components/usePaymentBanks';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { formatLKR, isoDate, monthLabel } from '@/lib/format';
@@ -21,7 +21,12 @@ import type { AllowanceCalc, AllowanceType, AllowancesPageData, PayrollAllowance
 type Draft = { name: string; calc: AllowanceCalc; defaultRate: string };
 const empty: Draft = { name: '', calc: 'amount', defaultRate: '' };
 const rateText = (a: { calc: AllowanceCalc; defaultRate: number }) =>
-  a.calc === 'pct' ? `${a.defaultRate}% of basic salary` : `${formatLKR(a.defaultRate)} / month`;
+  a.calc === 'pct'
+    ? `${a.defaultRate}% of basic salary`
+    : a.calc === 'daily'
+      ? `${formatLKR(a.defaultRate)} / working day`
+      : `${formatLKR(a.defaultRate)} / month`;
+const daysText = (days: number) => `${days} working day${days === 1 ? '' : 's'}`;
 
 /** Type (Rs. / %) and default rate — shared by the add row and the edit row. */
 function DraftFields({ d, set }: { d: Draft; set: (d: Draft) => void }) {
@@ -30,6 +35,7 @@ function DraftFields({ d, set }: { d: Draft; set: (d: Draft) => void }) {
       <select value={d.calc} onChange={(e) => set({ ...d, calc: e.target.value as AllowanceCalc })} className={`${inputCls} py-1.5 sm:w-52`}>
         <option value="amount">Fixed amount (Rs. / month)</option>
         <option value="pct">% of basic salary</option>
+        <option value="daily">Per working day (Rs. / day, from Attendance)</option>
       </select>
       <div className="relative sm:w-40">
         <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400">{d.calc === 'pct' ? '%' : 'Rs.'}</span>
@@ -63,6 +69,8 @@ export function AllowancesView({ data }: { data: AllowancesPageData }) {
   const canEdit = can('payroll', 'edit');
   const canPay = can('payroll', 'add');
   const canDelete = can('payroll', 'delete');
+  // Admin: may pay a custom amount — above what is due, or before any days are worked.
+  const customAmount = useSessionUser()?.role === 'Admin';
   const { month, types, staff, assignments, rows, payments } = data;
   const [draft, setDraft] = useState<Draft>(empty);
   const [editId, setEditId] = useState<number | null>(null);
@@ -288,13 +296,16 @@ export function AllowancesView({ data }: { data: AllowancesPageData }) {
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-slate-700">{a.name}</td>
-                      <td className="px-4 py-2.5 text-right whitespace-nowrap">{formatLKR(a.amount)}</td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        {formatLKR(a.amount)}
+                        {a.days !== null && <div className="text-[11px] text-slate-500">{daysText(a.days)}</div>}
+                      </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap text-emerald-700">{a.paid ? formatLKR(a.paid) : '—'}</td>
                       <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
                         {r.salaryPaid ? <span className="text-xs font-normal text-slate-400">with salary</span> : formatLKR(due)}
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        {canPay && !r.salaryPaid && due > 0 && (
+                        {canPay && !r.salaryPaid && (due > 0 || customAmount) && (
                           <button
                             type="button"
                             onClick={() => setPayFor({ staffId: r.staffId, staffName: staffName.get(r.staffId) ?? '', allowance: a })}
@@ -384,7 +395,15 @@ export function AllowancesView({ data }: { data: AllowancesPageData }) {
         title={payFor ? `Pay ${payFor.allowance.name} allowance — ${payFor.staffName}` : ''}
         size="max-w-lg"
       >
-        {payFor && <PayForm key={`${payFor.staffId}-${payFor.allowance.allowanceId}`} target={payFor} month={month} onClose={() => setPayFor(null)} />}
+        {payFor && (
+          <PayForm
+            key={`${payFor.staffId}-${payFor.allowance.allowanceId}`}
+            target={payFor}
+            month={month}
+            customAmount={customAmount}
+            onClose={() => setPayFor(null)}
+          />
+        )}
       </Modal>
     </>
   );
@@ -493,13 +512,13 @@ function AssignForm({
 }
 
 /** Pay an allowance now: Cash → Cash Ledger, Bank → Bank Ledger withdrawal (both category "Allowances"). */
-function PayForm({ target, month, onClose }: { target: PayTarget; month: string; onClose: () => void }) {
+function PayForm({ target, month, customAmount, onClose }: { target: PayTarget; month: string; customAmount: boolean; onClose: () => void }) {
   const { pending, run } = useAction();
   const banks = usePaymentBanks();
   const a = target.allowance;
   const due = Math.max(0, Math.round((a.amount - a.paid) * 100) / 100);
   const [date, setDate] = useState(isoDate());
-  const [amount, setAmount] = useState(String(due));
+  const [amount, setAmount] = useState(due ? String(due) : '');
   const [method, setMethod] = useState<SalaryPayMethod>('Cash');
   const [bankId, setBankId] = useState(0);
   const [note, setNote] = useState('');
@@ -527,6 +546,7 @@ function PayForm({ target, month, onClose }: { target: PayTarget; month: string;
       <div className="space-y-3 p-6">
         <p className="text-xs text-slate-600">
           {monthLabel(month)}: {formatLKR(a.amount)}
+          {a.days !== null && <> ({daysText(a.days)} so far)</>}
           {a.paid > 0 && <> • already paid {formatLKR(a.paid)}</>} • still due <strong>{formatLKR(due)}</strong>. What is paid here is deducted from{' '}
           {target.staffName}&apos;s {monthLabel(month)} salary.
         </p>
@@ -537,7 +557,19 @@ function PayForm({ target, month, onClose }: { target: PayTarget; month: string;
           </div>
           <div>
             <label className={labelCls}>Amount (LKR)</label>
-            <input type="number" min={0.01} max={due} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required className={inputCls} />
+            <input
+              type="number"
+              min={0.01}
+              max={customAmount ? undefined : due}
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              required
+              className={inputCls}
+            />
+            {customAmount && Number(amount) > due && (
+              <p className="mt-1 text-[11px] text-amber-700">Custom amount — the allowance on the payslip goes up to match.</p>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

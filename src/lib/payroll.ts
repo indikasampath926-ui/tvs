@@ -12,10 +12,15 @@ export interface SalaryInput {
   advances: number;
 }
 
-/** What an allowance type gives a staff member: its Rs. amount, or its % of their basic salary. */
-export function allowanceDefault(calc: 'amount' | 'pct', rate: number, baseSalary: number): number {
+/**
+ * What an allowance type gives a staff member for a month: its Rs. amount, its % of their basic salary,
+ * or (daily) its Rs. per working day × the days they worked — so it accrues only for days worked.
+ */
+export function allowanceDefault(calc: 'amount' | 'pct' | 'daily', rate: number, baseSalary: number, daysWorked = 0): number {
   const r = Number(rate) || 0;
-  return calc === 'pct' ? Math.round((Number(baseSalary) || 0) * r) / 100 : r;
+  if (calc === 'pct') return Math.round((Number(baseSalary) || 0) * r) / 100;
+  if (calc === 'daily') return Math.round(r * Math.max(0, Number(daysWorked) || 0) * 100) / 100;
+  return r;
 }
 
 export function calcNetSalary(s: SalaryInput) {

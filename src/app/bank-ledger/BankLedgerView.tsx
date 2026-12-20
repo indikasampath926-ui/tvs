@@ -18,11 +18,12 @@ import {
 } from 'lucide-react';
 import { addBank, addBankEntry, deleteBank, deleteBankTransaction, updateBank } from '@/actions/bank';
 import { useCan } from '@/components/Permissions';
+import { AllowancePaymentForm } from '@/components/AllowancePaymentForm';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { downloadCsv } from '@/lib/csv';
 import { formatLKR, isoDate } from '@/lib/format';
 import { downloadTablePdf } from '@/lib/tablePdf';
-import { BANK_CATEGORY_KIND_LABELS, bankProfit, kindFitsType, type Bank, type BankCategoryKind, type BankTransaction, type BankTxnType } from '@/lib/types';
+import { ALLOWANCES_CATEGORY, BANK_CATEGORY_KIND_LABELS, bankProfit, kindFitsType, type Bank, type BankCategoryKind, type BankTransaction, type BankTxnType } from '@/lib/types';
 
 type Category = { name: string; kind: BankCategoryKind };
 
@@ -498,7 +499,14 @@ export function BankLedgerView({
 /** Inline entry form (left), like the Cash Ledger's "Add Cash Ledger Entry". */
 function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; categories: Category[]; defaultBank: number; onDone: () => void }) {
   const { pending, run } = useAction();
+  const can = useCan();
   const [bankId, setBankId] = useState(defaultBank || banks[0]?.id || 0);
+  // Picking a bank card above selects that bank here too (keeps whatever else is typed).
+  const [cardBank, setCardBank] = useState(defaultBank);
+  if (defaultBank !== cardBank) {
+    setCardBank(defaultBank);
+    if (defaultBank) setBankId(defaultBank);
+  }
   const [type, setType] = useState<EntryType>('Deposit');
   const [date, setDate] = useState(isoDate());
   const [amount, setAmount] = useState('');
@@ -506,7 +514,103 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
   const [category, setCategory] = useState('');
   if (!banks.length) return <p className="p-5 text-sm text-slate-500">Add a bank first (the + Add Bank box above).</p>;
   const amt = Number(amount) || 0;
-  const fitting = categories.filter((c) => kindFitsType(c.kind, type));
+  // "Allowances" pays an employee: it opens the employee / allowance fields and links the withdrawal to their payroll.
+  const offerAllowance = type === 'Withdrawal' && can('payroll', 'add');
+  const toAllowance = offerAllowance && category === ALLOWANCES_CATEGORY;
+
+  const bankField = (
+    <div>
+      <label className={labelCls}>Bank *</label>
+      <select required value={bankId} onChange={(e) => setBankId(Number(e.target.value))} className={inputCls}>
+        {banks.map((b) => (
+          <option key={b.id} value={b.id}>
+            {bankLabel(b)} — {formatLKR(b.balance)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  const typeField = (
+    <div>
+      <label className={labelCls}>Type *</label>
+      <div className="grid grid-cols-2 gap-1.5">
+        {ENTRY_TYPES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => {
+              setType(t);
+              setCategory('');
+            }}
+            className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${type === t ? TYPE_CLS[t] + ' ring-2 ring-blue-500/20' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <p className="mt-1 text-[11px] text-slate-500">
+        {type === 'Deposit'
+          ? 'Money into the bank (cheque, transfer…). The Cash Ledger is not changed — to bank shop cash, use the Bank Ledger category in the Cash Ledger.'
+          : 'Money taken out of the bank. The Cash Ledger is not changed.'}
+      </p>
+    </div>
+  );
+
+  // "Allowances" is added below as its own option, so it is never saved as a plain withdrawal with no employee.
+  const fitting = categories.filter((c) => kindFitsType(c.kind, type) && c.name !== ALLOWANCES_CATEGORY);
+  const categoryField = (
+    <div>
+      <label className={labelCls}>
+        {type === 'Deposit' ? 'Income Category' : 'Category'} {type === 'Withdrawal' && (fitting.length > 0 || offerAllowance) && '*'}
+      </label>
+      {fitting.length || offerAllowance ? (
+        <select required={type === 'Withdrawal'} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
+          <option value="">{type === 'Deposit' ? '— Not income (transfer, loan…) —' : '— Select category —'}</option>
+          {(['income', 'expense', 'drawings'] as const).map((k) => {
+            const list = fitting.filter((c) => c.kind === k);
+            const withAllowance = k === 'expense' && offerAllowance;
+            return (
+              (list.length > 0 || withAllowance) && (
+                <optgroup key={k} label={BANK_CATEGORY_KIND_LABELS[k]}>
+                  {list.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                  {withAllowance && <option value={ALLOWANCES_CATEGORY}>{ALLOWANCES_CATEGORY} (pay an employee)</option>}
+                </optgroup>
+              )
+            );
+          })}
+        </select>
+      ) : (
+        <p className="text-[11px] text-slate-500">
+          No {type === 'Deposit' ? 'income' : 'expense / drawings'} categories yet — add them in Settings → Bank Categories.
+        </p>
+      )}
+      {type === 'Withdrawal' && fitting.find((c) => c.name === category)?.kind === 'drawings' && (
+        <p className="mt-1 text-[11px] text-amber-700">Owner drawings are not an expense — they don&apos;t reduce net profit.</p>
+      )}
+      {toAllowance && (
+        <p className="mt-1 text-[11px] text-violet-700">
+          Pick the employee and allowance below — the withdrawal is linked to their payroll month and deducted from that salary.
+        </p>
+      )}
+    </div>
+  );
+
+  // Allowances: employee, allowance type, date and amount — saved as a payment linked to the payroll record.
+  if (toAllowance)
+    return (
+      <div className="space-y-3 p-5">
+        {bankField}
+        {typeField}
+        {categoryField}
+        <AllowancePaymentForm bankId={bankId} onDone={onDone} onCancel={onDone} />
+      </div>
+    );
+
   return (
     <form
       onSubmit={(e) => {
@@ -515,70 +619,9 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
       }}
       className="space-y-3 p-5"
     >
-      <div>
-        <label className={labelCls}>Bank *</label>
-        <select required value={bankId} onChange={(e) => setBankId(Number(e.target.value))} className={inputCls}>
-          {banks.map((b) => (
-            <option key={b.id} value={b.id}>
-              {bankLabel(b)} — {formatLKR(b.balance)}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div>
-        <label className={labelCls}>Type *</label>
-        <div className="grid grid-cols-2 gap-1.5">
-          {ENTRY_TYPES.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => {
-                setType(t);
-                setCategory('');
-              }}
-              className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${type === t ? TYPE_CLS[t] + ' ring-2 ring-blue-500/20' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-        <p className="mt-1 text-[11px] text-slate-500">
-          {type === 'Deposit'
-            ? 'Money into the bank (cheque, transfer…). The Cash Ledger is not changed — to bank shop cash, use the Bank Ledger category in the Cash Ledger.'
-            : 'Money taken out of the bank. The Cash Ledger is not changed.'}
-        </p>
-      </div>
-      <div>
-        <label className={labelCls}>
-          {type === 'Deposit' ? 'Income Category' : 'Category'} {type === 'Withdrawal' && fitting.length > 0 && '*'}
-        </label>
-        {fitting.length ? (
-          <select required={type === 'Withdrawal'} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
-            <option value="">{type === 'Deposit' ? '— Not income (transfer, loan…) —' : '— Select category —'}</option>
-            {(['income', 'expense', 'drawings'] as const).map((k) => {
-              const list = fitting.filter((c) => c.kind === k);
-              return (
-                list.length > 0 && (
-                  <optgroup key={k} label={BANK_CATEGORY_KIND_LABELS[k]}>
-                    {list.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )
-              );
-            })}
-          </select>
-        ) : (
-          <p className="text-[11px] text-slate-500">
-            No {type === 'Deposit' ? 'income' : 'expense / drawings'} categories yet — add them in Settings → Bank Categories.
-          </p>
-        )}
-        {type === 'Withdrawal' && fitting.find((c) => c.name === category)?.kind === 'drawings' && (
-          <p className="mt-1 text-[11px] text-amber-700">Owner drawings are not an expense — they don&apos;t reduce net profit.</p>
-        )}
-      </div>
+      {bankField}
+      {typeField}
+      {categoryField}
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelCls}>Date *</label>

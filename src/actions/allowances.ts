@@ -1,11 +1,12 @@
 'use server';
 
-import { requirePermission } from '@/lib/session';
+import { getSessionUser, requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, monthStr, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
 import { removeAllowancePayment, resolveAllowances } from '@/lib/allowances';
-import type { AllowanceCalc, SalaryPayMethod } from '@/lib/types';
+import { hasPerm } from '@/lib/permissions';
+import type { AllowanceCalc, AllowanceDueEmployee, SalaryPayMethod } from '@/lib/types';
 
 /**
  * Staff & Payroll → Allowances: allowance types and their default rates, which employees get each one (Payroll Edit),
@@ -15,12 +16,12 @@ import type { AllowanceCalc, SalaryPayMethod } from '@/lib/types';
 export interface AllowanceTypeInput {
   name: string;
   calc: AllowanceCalc;
-  /** Rs. per month (amount) or % of basic salary (pct). */
+  /** Rs. per month (amount), % of basic salary (pct) or Rs. per working day (daily). */
   defaultRate: number | string;
 }
 
 function clean(input: AllowanceTypeInput) {
-  const calc = oneOf(input.calc, ['amount', 'pct'] as const, 'allowance type');
+  const calc = oneOf(input.calc, ['amount', 'pct', 'daily'] as const, 'allowance type');
   return {
     name: text(input.name, 'Allowance name', { required: true, max: 60 }),
     calc,
@@ -30,7 +31,8 @@ function clean(input: AllowanceTypeInput) {
   };
 }
 
-const rateLabel = (calc: AllowanceCalc, rate: number) => (calc === 'pct' ? `${rate}% of basic` : `${formatLKR(rate)} / month`);
+const rateLabel = (calc: AllowanceCalc, rate: number) =>
+  calc === 'pct' ? `${rate}% of basic` : calc === 'daily' ? `${formatLKR(rate)} / working day` : `${formatLKR(rate)} / month`;
 
 async function assertUnique(name: string, exceptId = 0) {
   const [dup] = await query('SELECT 1 FROM allowance_types WHERE name = ? AND id <> ?', [name, exceptId]);
@@ -142,6 +144,47 @@ export async function setAllowanceAssignments(typeId: number, list: { staffId: n
   });
 }
 
+/**
+ * For the Cash / Bank Ledger "pay a staff allowance" form: active employees whose salary for the month is not paid yet,
+ * with each allowance still due (the same amounts as the payslip). Empty without the Payroll Add privilege.
+ * customAmount: the user is an Admin, who may pay any amount — also more than is due, or before any days are worked —
+ * so their list keeps every assigned allowance, even with nothing due yet.
+ */
+export async function listAllowanceDues(month: string): Promise<{ employees: AllowanceDueEmployee[]; customAmount: boolean }> {
+  const user = await getSessionUser();
+  if (!user || !hasPerm(user.permissions, 'payroll', 'add')) return { employees: [], customAmount: false };
+  const customAmount = user.role === 'Admin';
+  const m = monthStr(month);
+  const staff = await query<{ id: number; name: string; employeeNo: string | null; baseSalary: number }>(
+    `SELECT s.id, s.full_name AS name, s.employee_no AS employeeNo, s.base_salary AS baseSalary
+     FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
+     WHERE s.is_active = 1 AND COALESCE(p.is_paid, 0) = 0 ORDER BY s.full_name`,
+    [m],
+  );
+  const allow = await resolveAllowances(
+    m,
+    staff.map((s) => ({ staffId: s.id, baseSalary: Number(s.baseSalary), isPaid: false })),
+  );
+  const employees = staff
+    .map((s) => ({
+      staffId: s.id,
+      name: s.name,
+      employeeNo: s.employeeNo,
+      allowances: (allow.get(s.id) ?? [])
+        .map((a) => ({
+          allowanceId: a.allowanceId,
+          name: a.name,
+          amount: a.amount,
+          paid: a.paid,
+          due: Math.max(0, Math.round((a.amount - a.paid) * 100) / 100),
+          days: a.days,
+        }))
+        .filter((a) => a.due > 0 || customAmount),
+    }))
+    .filter((s) => s.allowances.length > 0);
+  return { employees, customAmount };
+}
+
 export interface AllowancePaymentInput {
   staffId: number;
   allowanceId: number;
@@ -156,11 +199,14 @@ export interface AllowancePaymentInput {
 
 /**
  * Pay an allowance on its own (before the salary). Cash → a Cash Ledger line, Bank → a Bank Ledger withdrawal — both under
- * the "Allowances" category. It is deducted from that month's salary so it is not paid twice. Up to what is still due.
+ * the "Allowances" category. It is deducted from that month's salary so it is not paid twice.
+ * Up to what is still due — except for an Admin, who may enter any amount (a custom amount above the accrued / default
+ * rate raises that allowance on the payslip to what was paid, so the net pay stays right).
  */
 export async function recordAllowancePayment(input: AllowancePaymentInput) {
   return runAction(async () => {
-    await requirePermission('payroll', 'add');
+    const user = await requirePermission('payroll', 'add');
+    const customAmount = user.role === 'Admin';
     const m = monthStr(input.month);
     const date = dateStr(input.date, 'Payment date');
     const method = oneOf(input.method, ['Cash', 'Bank'] as const, 'payment method');
@@ -181,8 +227,10 @@ export async function recordAllowancePayment(input: AllowancePaymentInput) {
       const a = list.find((x) => x.allowanceId === allowanceId);
       if (!a) throw new UserError(`That allowance is not assigned to ${s.name} (or is stopped).`);
       const due = Math.round((a.amount - a.paid) * 100) / 100;
-      if (due <= 0) throw new UserError(`${s.name}'s ${a.name} allowance for ${monthLabel(m)} is already paid in full.`);
-      if (amount > due) throw new UserError(`Only ${formatLKR(due)} of ${s.name}'s ${a.name} allowance for ${monthLabel(m)} is still due.`);
+      if (!customAmount) {
+        if (due <= 0) throw new UserError(`${s.name}'s ${a.name} allowance for ${monthLabel(m)} is already paid in full.`);
+        if (amount > due) throw new UserError(`Only ${formatLKR(due)} of ${s.name}'s ${a.name} allowance for ${monthLabel(m)} is still due.`);
+      }
 
       const description = `${a.name} allowance — ${s.name} (${monthLabel(m)})${note ? ` — ${note}` : ''}`;
       let expenseId: number | null = null;

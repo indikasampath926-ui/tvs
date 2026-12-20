@@ -25,8 +25,9 @@ import type { CashMovement } from '@/lib/data';
 import { formatLKR, isoDate } from '@/lib/format';
 import { downloadCsv } from '@/lib/csv';
 import { downloadTablePdf } from '@/lib/tablePdf';
-import { findCashCategory, type Bank, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
+import { ALLOWANCES_CATEGORY, findCashCategory, type Bank, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
 import { useCan } from '@/components/Permissions';
+import { AllowancePaymentForm } from '@/components/AllowancePaymentForm';
 
 type Tab = 'cash' | 'due';
 
@@ -675,6 +676,7 @@ function HandOverForm({ date, amount, onClose, onDone }: { date: string; amount:
 
 /** Category option that deposits the cash into a bank (Bank Ledger) instead of a plain Cash Ledger line. */
 const BANK_LEDGER = '__bank_ledger__';
+const STAFF_ALLOWANCE = '__staff_allowance__';
 
 function EntryForm({
   categories,
@@ -690,7 +692,11 @@ function EntryForm({
   /** Pre-filled date; today if not given. */
   defaultDate?: string;
 }) {
-  const [category, setCategory] = useState<string>(() => (categories.some((c) => c.name === 'Expense') ? 'Expense' : (categories[0]?.name ?? '')));
+  const [category, setCategory] = useState<string>(() =>
+    categories.some((c) => c.name === 'Expense')
+      ? 'Expense'
+      : (categories.find((c) => c.name !== 'Cash Handover' && c.name !== ALLOWANCES_CATEGORY)?.name ?? ''),
+  );
   const [subcategory, setSubcategory] = useState('');
   const [payType, setPayType] = useState<'Cash' | 'Due'>('Cash');
   const [date, setDate] = useState(defaultDate ?? isoDate());
@@ -701,11 +707,67 @@ function EntryForm({
   const can = useCan();
   const [bankId, setBankId] = useState(banks[0]?.id ?? 0);
   const toBank = category === BANK_LEDGER;
+  const toAllowance = category === STAFF_ALLOWANCE;
 
   const cat = findCashCategory(categories, category);
   // Only categories set as "can be due" (Settings → Cash Categories) offer Pay later.
   const canBeDue = !toBank && cat.flow === 'out' && cat.canBeDue;
   const isDue = canBeDue && payType === 'Due';
+
+  const categoryField = (
+    <div>
+      <label className={labelCls}>Category *</label>
+      <select
+        value={category}
+        onChange={(e) => {
+          setCategory(e.target.value);
+          setSubcategory('');
+        }}
+        className={inputCls}
+      >
+        {categories
+          // Allowances are only paid through "Staff Allowance", so each payment is linked to an employee's payroll month.
+          .filter((c) => c.name !== 'Cash Handover' && c.name !== ALLOWANCES_CATEGORY)
+          .map((c) => (
+            <option key={c.id} value={c.name}>
+              {c.name} {c.flow === 'in' ? '(cash in)' : ''}
+            </option>
+          ))}
+        {can('bank', 'add') && <option value={BANK_LEDGER}>Bank Ledger (deposit cash to a bank)</option>}
+        {can('payroll', 'add') && <option value={STAFF_ALLOWANCE}>Staff Allowance (pay an employee)</option>}
+      </select>
+      <p className="mt-1 text-[11px] text-slate-500">
+        {toAllowance
+          ? "An employee's allowance — linked to their payroll month and deducted from that salary"
+          : toBank
+            ? 'Cash out of the cash ledger into the bank below — the Bank Ledger goes up'
+            : cat.flow === 'in'
+              ? 'Cash coming into the cash ledger'
+              : cat.isExpense
+                ? 'Cash out — counted as an expense'
+                : 'Cash out — not an expense'}
+        {' · '}
+        <a href="/settings/cash-categories" className="text-blue-600 hover:underline">
+          Manage categories
+        </a>
+      </p>
+    </div>
+  );
+
+  // Its own form (employee, allowance type, Cash or Bank), saved as a payment linked to the payroll record.
+  if (toAllowance)
+    return (
+      <div className="space-y-4 p-6">
+        {categoryField}
+        <AllowancePaymentForm
+          onCancel={onClose}
+          onDone={() => {
+            onAdded(false);
+            onClose();
+          }}
+        />
+      </div>
+    );
 
   return (
     <form
@@ -732,39 +794,7 @@ function EntryForm({
       }}
       className="space-y-4 p-6"
     >
-      <div>
-        <label className={labelCls}>Category *</label>
-        <select
-          value={category}
-          onChange={(e) => {
-            setCategory(e.target.value);
-            setSubcategory('');
-          }}
-          className={inputCls}
-        >
-          {categories
-            .filter((c) => c.name !== 'Cash Handover')
-            .map((c) => (
-              <option key={c.id} value={c.name}>
-                {c.name} {c.flow === 'in' ? '(cash in)' : ''}
-              </option>
-            ))}
-          {can('bank', 'add') && <option value={BANK_LEDGER}>Bank Ledger (deposit cash to a bank)</option>}
-        </select>
-        <p className="mt-1 text-[11px] text-slate-500">
-          {toBank
-            ? 'Cash out of the cash ledger into the bank below — the Bank Ledger goes up'
-            : cat.flow === 'in'
-              ? 'Cash coming into the cash ledger'
-              : cat.isExpense
-                ? 'Cash out — counted as an expense'
-                : 'Cash out — not an expense'}
-          {' · '}
-          <a href="/settings/cash-categories" className="text-blue-600 hover:underline">
-            Manage categories
-          </a>
-        </p>
-      </div>
+      {categoryField}
 
       {toBank && (
         <div>

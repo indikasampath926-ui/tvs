@@ -83,6 +83,10 @@ describe('calcNetSalary', () => {
   it('adds the allowances; a % allowance is a share of the basic salary', () => {
     expect(allowanceDefault('pct', 10, 50000)).toBe(5000);
     expect(allowanceDefault('amount', 3000, 50000)).toBe(3000);
+    // Per working day: rate × days worked (Half Day = ½); no days worked → nothing.
+    expect(allowanceDefault('daily', 300, 50000, 21.5)).toBe(6450);
+    expect(allowanceDefault('daily', 300, 50000, 0)).toBe(0);
+    expect(allowanceDefault('daily', 300, 50000)).toBe(0);
     expect(calcNetSalary({ baseSalary: 50000, overtimeHours: 0, overtimeRate: 0, commissionBonus: 0, allowanceTotal: 8000, advances: 5000 })).toEqual({
       otPay: 0,
       allowances: 8000,

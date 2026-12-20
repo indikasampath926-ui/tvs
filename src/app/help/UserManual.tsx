@@ -561,6 +561,10 @@ export function UserManual() {
                 it blank for a transfer or a loan. <B>Withdrawal</B>: money taken out (not more than the balance) — pick an <B>Expense</B> category (e.g. Bank
                 Charges) or an <B>Owner Drawings</B> category. The categories are set up in <B>Settings → Bank Categories</B>. The Cash Ledger is not changed.
               </>,
+              <>
+                <B>Withdrawal → Allowances</B>: pay an employee&apos;s allowance from this bank — pick the employee and allowance type. It is linked to their payslip for the month of the payment date
+                and deducted from that month&apos;s salary (see Staff &amp; Payroll → Allowances).
+              </>,
               <>Deleting a cash deposit — here, or its line in the Cash Ledger — removes both, so the cash comes back.</>,
             ]}
           />
@@ -702,7 +706,9 @@ export function UserManual() {
           <H3>Allowances tab</H3>
           <P>
             In <B>Staff &amp; Payroll → Allowances</B> (Payroll Edit privilege) add allowance types such as Food or Fuel, each with a default rate: a{' '}
-            <B>fixed amount</B> per month, or a <B>% of basic salary</B>. Then press the <B>Employees</B> link on the type and tick the employees who get it —
+            <B>fixed amount</B> per month, a <B>% of basic salary</B>, or an amount <B>per working day</B>. A per-working-day allowance is the rate × the
+            days the employee worked that month in <B>Attendance</B> — Present counts 1, Half Day ½, and Absent, Leave or unmarked days add nothing — so it
+            grows as attendance is marked (e.g. Rs. 300 × 21.5 days = Rs. 6,450). Then press the <B>Employees</B> link on the type and tick the employees who get it —
             leave the rate empty for the default, or type that person&apos;s own rate. Only assigned employees get an allowance; it shows in the{' '}
             <B>Allowances</B> column of the Payroll tab and on their payslip. Changing a rate changes unpaid payslips only — a paid payslip keeps the amounts
             paid. <B>Stop</B> an allowance to take it off unpaid payslips; one that was paid can&apos;t be deleted.
@@ -713,6 +719,18 @@ export function UserManual() {
             bank — both under the <B>Allowances</B> category. The amount is deducted from that month&apos;s salary (<B>Less: Allowances paid separately</B> on
             the payslip), so it is never paid twice. Deleting the payment — on the Allowances tab, or its Cash Ledger / Bank Ledger entry (Payroll Delete
             privilege) — removes both. Once the month&apos;s salary is paid, its allowance payments are locked.
+          </P>
+          <P>
+            <B>Custom amounts (Admin only):</B> an Admin may type any amount when paying an allowance — more than is still due, or before any days are
+            worked. The allowance on the payslip goes up to what was paid, and it is still deducted as paid separately, so the net pay stays right. Other
+            users can pay up to what is still due.
+          </P>
+          <P>
+            The same payment can be made from the ledgers (Payroll Add privilege): in the <B>Cash Ledger</B> pick the category{' '}
+            <B>Staff Allowance (pay an employee)</B>, or in the <B>Bank Ledger</B> a <B>Withdrawal</B> with the category <B>Allowances (pay an employee)</B>. Choose the employee, the
+            allowance type (each shows what is still due), then the date and amount — paid in cash from the Cash Ledger, or from the chosen bank in the Bank Ledger. It is linked to that
+            employee&apos;s payslip exactly as above. An Allowances entry can&apos;t be saved without an employee, so every allowance paid
+            is tied to an employee and taken off their salary.
           </P>
           <P>
             <B>Labour Earned</B> is the labour charged to that mechanic on invoices issued in the month. It is added automatically. A paid salary shows{' '}
