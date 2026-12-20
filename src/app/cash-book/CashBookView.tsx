@@ -28,6 +28,7 @@ import { downloadTablePdf } from '@/lib/tablePdf';
 import { ALLOWANCES_CATEGORY, findCashCategory, type Bank, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
 import { useCan } from '@/components/Permissions';
 import { AllowancePaymentForm } from '@/components/AllowancePaymentForm';
+import { SalaryAdvancePaymentForm } from '@/components/SalaryAdvancePaymentForm';
 
 type Tab = 'cash' | 'due';
 
@@ -677,6 +678,7 @@ function HandOverForm({ date, amount, onClose, onDone }: { date: string; amount:
 /** Category option that deposits the cash into a bank (Bank Ledger) instead of a plain Cash Ledger line. */
 const BANK_LEDGER = '__bank_ledger__';
 const STAFF_ALLOWANCE = '__staff_allowance__';
+const STAFF_ADVANCE = '__staff_advance__';
 
 function EntryForm({
   categories,
@@ -708,6 +710,7 @@ function EntryForm({
   const [bankId, setBankId] = useState(banks[0]?.id ?? 0);
   const toBank = category === BANK_LEDGER;
   const toAllowance = category === STAFF_ALLOWANCE;
+  const toAdvance = category === STAFF_ADVANCE;
 
   const cat = findCashCategory(categories, category);
   // Only categories set as "can be due" (Settings → Cash Categories) offer Pay later.
@@ -735,11 +738,14 @@ function EntryForm({
           ))}
         {can('bank', 'add') && <option value={BANK_LEDGER}>Bank Ledger (deposit cash to a bank)</option>}
         {can('payroll', 'add') && <option value={STAFF_ALLOWANCE}>Staff Allowance (pay an employee)</option>}
+        {can('payroll', 'add') && <option value={STAFF_ADVANCE}>Salary Advance (pay an employee)</option>}
       </select>
       <p className="mt-1 text-[11px] text-slate-500">
         {toAllowance
           ? "An employee's allowance — linked to their payroll month and deducted from that salary"
-          : toBank
+          : toAdvance
+            ? "A salary advance paid in cash — recorded on the employee's payroll and taken off that month's salary"
+            : toBank
             ? 'Cash out of the cash ledger into the bank below — the Bank Ledger goes up'
             : cat.flow === 'in'
               ? 'Cash coming into the cash ledger'
@@ -753,6 +759,21 @@ function EntryForm({
       </p>
     </div>
   );
+
+  // Salary advance paid in cash: employee, date and amount — saved as an advance on their payroll.
+  if (toAdvance)
+    return (
+      <div className="space-y-4 p-6">
+        {categoryField}
+        <SalaryAdvancePaymentForm
+          onCancel={onClose}
+          onDone={() => {
+            onAdded(false);
+            onClose();
+          }}
+        />
+      </div>
+    );
 
   // Its own form (employee, allowance type, Cash or Bank), saved as a payment linked to the payroll record.
   if (toAllowance)

@@ -1,7 +1,7 @@
 // Server-side read queries. Only import from Server Components / Server Actions.
 import { query } from './db';
 import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from './allowances';
-import { ADVANCES_SQL, LABOR_EARNINGS_SQL } from './payroll';
+import { ADVANCES_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL } from './payroll';
 import type {
   Bank,
   BankTransaction,
@@ -18,6 +18,7 @@ import type {
   Payment,
   PayrollRow,
   AttendanceRow,
+  AttendanceStatus,
   AttendanceSummary,
   AllowanceCalc,
   AllowanceAssignment,
@@ -34,6 +35,8 @@ import type {
   Quotation,
   Supplier,
   SalaryAdvance,
+  SalaryDeduction,
+  AdvancesPageData,
   SalesReport,
   ServiceReminder,
   ServiceCategory,
@@ -301,7 +304,17 @@ export async function getAttendanceDay(date: string): Promise<AttendanceRow[]> {
 
 /** Present / Half Day / Absent / Leave counts per active staff member for a month (YYYY-MM). */
 export async function getAttendanceMonth(month: string): Promise<AttendanceSummary[]> {
-  const rows = await query<AttendanceSummary & { leaveDays: number }>(
+  const marks = await query<{ staffId: number; d: number; status: AttendanceStatus }>(
+    `SELECT staff_id AS staffId, DAY(att_date) AS d, status FROM staff_attendance WHERE DATE_FORMAT(att_date, '%Y-%m') = ?`,
+    [month],
+  );
+  const days = new Map<number, Record<number, AttendanceStatus>>();
+  for (const m of marks) {
+    const byDay = days.get(m.staffId) ?? {};
+    byDay[Number(m.d)] = m.status;
+    days.set(m.staffId, byDay);
+  }
+  const rows = await query<Omit<AttendanceSummary, 'days'> & { leaveDays: number }>(
     `SELECT s.id AS staffId, s.full_name AS name,
             COALESCE(SUM(a.status = 'Present'), 0) AS present,
             COALESCE(SUM(a.status = 'Half Day'), 0) AS halfDay,
@@ -315,7 +328,7 @@ export async function getAttendanceMonth(month: string): Promise<AttendanceSumma
   return rows.map((r) => {
     const present = Number(r.present),
       halfDay = Number(r.halfDay);
-    return { staffId: r.staffId, name: r.name, present, halfDay, absent: Number(r.absent), leave: Number(r.leaveDays), daysWorked: present + halfDay / 2 };
+    return { staffId: r.staffId, name: r.name, present, halfDay, absent: Number(r.absent), leave: Number(r.leaveDays), daysWorked: present + halfDay / 2, days: days.get(r.staffId) ?? {} };
   });
 }
 
@@ -387,7 +400,7 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
             ), 26) AS workingDays,
             COALESCE(p.overtime_hours, 0) AS overtimeHours,
             COALESCE(p.commission_bonus, 0) AS commissionBonus,
-            ${ADVANCES_SQL} AS advances, COALESCE(p.advances_deducted, 0) AS typedAdvance,
+            ${ADVANCES_SQL} AS advances, COALESCE(p.advances_deducted, 0) AS typedAdvance, ${DEDUCTIONS_SQL} AS deductions,
             ${LABOR_EARNINGS_SQL} AS laborEarnings,
             -- Parts sales this person rang up as cashier in the month (matched by name: "Preethi" also counts "Preethi Abeyrathne").
             COALESCE((
@@ -405,7 +418,7 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
      LEFT JOIN banks bk ON bk.id = p.bank_id
      WHERE s.is_active = 1
      ORDER BY s.id`,
-    [month, month, month, month, month, month, month, month],
+    [month, month, month, month, month, month, month, month, month],
   );
   // Allowances assigned in Staff & Payroll → Allowances (as paid, for paid payslips).
   const allow = await resolveAllowances(
@@ -420,6 +433,7 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
     laborPct: r.laborPct === null ? null : Number(r.laborPct),
     advances: Number(r.advances),
     typedAdvance: Number(r.typedAdvance),
+    deductions: Number(r.deductions),
     partsSold: Number(r.partsSold),
     partsSales: Number(r.partsSales),
     partsSalesValue: Number(r.partsSalesValue),
@@ -430,10 +444,43 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
 /** Every dated salary advance in a month (YYYY-MM), oldest first. */
 export async function getSalaryAdvances(month: string): Promise<SalaryAdvance[]> {
   return query<SalaryAdvance>(
-    `SELECT id, staff_id AS staffId, adv_date AS date, amount, note
-     FROM salary_advances WHERE DATE_FORMAT(adv_date, '%Y-%m') = ? ORDER BY adv_date, id`,
+    `SELECT sa.id, sa.staff_id AS staffId, sa.adv_date AS date, sa.amount, sa.note, sa.pay_method AS method, b.name AS bankName
+     FROM salary_advances sa
+     LEFT JOIN bank_transactions t ON t.salary_advance_id = sa.id
+     LEFT JOIN banks b ON b.id = t.bank_id
+     WHERE DATE_FORMAT(sa.adv_date, '%Y-%m') = ? ORDER BY sa.adv_date, sa.id`,
     [month],
   );
+}
+
+/** Every deduction in a month (YYYY-MM), oldest first. */
+export async function getSalaryDeductions(month: string): Promise<SalaryDeduction[]> {
+  const rows = await query<SalaryDeduction>(
+    `SELECT id, staff_id AS staffId, ded_date AS date, amount, reason
+     FROM salary_deductions WHERE DATE_FORMAT(ded_date, '%Y-%m') = ? ORDER BY ded_date, id`,
+    [month],
+  );
+  return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+}
+
+/** Staff & Payroll → Advances & Deductions: active staff (and whether the month's salary is paid), the month's advances and deductions. */
+export async function getAdvancesPage(month: string): Promise<AdvancesPageData> {
+  const [staff, advances, deductions] = await Promise.all([
+    query<{ id: number; name: string; employeeNo: string | null; salaryPaid: number }>(
+      `SELECT s.id, s.full_name AS name, s.employee_no AS employeeNo, COALESCE(p.is_paid, 0) AS salaryPaid
+       FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
+       WHERE s.is_active = 1 ORDER BY s.full_name`,
+      [month],
+    ),
+    getSalaryAdvances(month),
+    getSalaryDeductions(month),
+  ]);
+  return {
+    month,
+    staff: staff.map((s) => ({ ...s, salaryPaid: Boolean(Number(s.salaryPaid)) })),
+    advances: advances.map((a) => ({ ...a, amount: Number(a.amount) })),
+    deductions,
+  };
 }
 
 // ---------------------------------------------------------------- system users
@@ -491,8 +538,12 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
   const pays = new Map<number, SupplierPayment[]>();
   if (ids.length) {
     const prows = await query<SupplierPayment & { purchaseId: number }>(
-      `SELECT id, purchase_id AS purchaseId, pay_date AS date, amount, method, cheque_no AS chequeNo, cheque_status AS chequeStatus, note
-       FROM purchase_payments WHERE purchase_id IN (?) ORDER BY pay_date, id`,
+      `SELECT pp.id, pp.purchase_id AS purchaseId, pp.pay_date AS date, pp.amount, pp.method, pp.cheque_no AS chequeNo, pp.cheque_status AS chequeStatus,
+              pp.note, b.name AS bankName
+       FROM purchase_payments pp
+       LEFT JOIN bank_transactions t ON t.purchase_payment_id = pp.id
+       LEFT JOIN banks b ON b.id = t.bank_id
+       WHERE pp.purchase_id IN (?) ORDER BY pp.pay_date, pp.id`,
       [ids],
     );
     for (const { purchaseId, ...p } of prows) (pays.get(purchaseId) ?? pays.set(purchaseId, []).get(purchaseId)!).push({ ...p, amount: Number(p.amount) });
@@ -638,7 +689,7 @@ export async function getCashMovements(month: string): Promise<CashMovement[]> {
     query<{ id: number; date: string; amount: number; name: string; note: string | null }>(
       `SELECT a.id, a.adv_date AS date, a.amount, s.full_name AS name, a.note
        FROM salary_advances a JOIN staff s ON s.id = a.staff_id
-       WHERE DATE_FORMAT(a.adv_date, '%Y-%m') = ?`,
+       WHERE a.pay_method = 'Cash' AND DATE_FORMAT(a.adv_date, '%Y-%m') = ?`,
       [month],
     ),
     query<{ id: number; date: string; amount: number; name: string; payMonth: string }>(
@@ -700,7 +751,7 @@ export async function getCashOpening(date: string): Promise<number> {
           WHERE (e.pay_type = 'Cash' AND e.exp_date < ?) OR (e.pay_type = 'Due' AND e.status = 'Done' AND e.paid_date < ?))
      - (SELECT COALESCE(SUM(amount), 0) FROM purchase_payments WHERE method = 'Cash' AND pay_date < ?)
      + (SELECT COALESCE(SUM(amount), 0) FROM invoice_payments WHERE payment_method = 'Cash' AND payment_date < ?)
-     - (SELECT COALESCE(SUM(amount), 0) FROM salary_advances WHERE adv_date < ?)
+     - (SELECT COALESCE(SUM(amount), 0) FROM salary_advances WHERE pay_method = 'Cash' AND adv_date < ?)
      - (SELECT COALESCE(SUM(net_payable), 0) FROM payroll_records WHERE is_paid = 1 AND paid_at IS NOT NULL AND COALESCE(pay_method, 'Cash') = 'Cash' AND DATE(paid_at) < ?)
      AS total`,
     [date, date, date, date, date, date],
@@ -805,7 +856,7 @@ export async function getBankTransactions(): Promise<BankTransaction[]> {
   const rows = await query<BankTransaction>(
     `SELECT t.id, t.bank_id AS bankId, t.txn_date AS date, t.txn_type AS type, t.amount, t.description, t.expense_id AS expenseId, t.category,
             c.kind AS categoryKind, t.invoice_payment_id AS invoicePaymentId, i.invoice_number AS invoiceNumber, t.payroll_record_id AS payrollRecordId,
-            ap.id AS allowancePaymentId
+            ap.id AS allowancePaymentId, t.purchase_payment_id AS purchasePaymentId, t.salary_advance_id AS salaryAdvanceId
      FROM bank_transactions t
      LEFT JOIN allowance_payments ap ON ap.bank_txn_id = t.id
      LEFT JOIN bank_withdrawal_categories c ON c.name = t.category

@@ -9,13 +9,16 @@ import {
 } from '@/actions/purchases';
 import { execute } from '@/lib/db';
 import { addExpense, handOverCash } from '@/actions/expenses';
-import { getCashMovements, getCashOpening, getPurchaseInvoices } from '@/lib/data';
+import { addBank, deleteBankTransaction } from '@/actions/bank';
+import { getBankTransactions, getBanks, getCashMovements, getCashOpening, getPurchaseInvoices } from '@/lib/data';
 import { isoDate } from '@/lib/format';
 import { addPartFixture, addSupplierFixture, fails, ok, one, resetDb, signInAs, stockOf, today, tomorrow, type TestUsers } from './helpers';
 
 let u: TestUsers;
 let supplierId: number;
 let partId: number;
+/** BOC, opening balance Rs 20,000 — Bank Transfer / Cheque payments are paid from it. */
+let bankId: number;
 
 beforeEach(async () => {
   u = await resetDb();
@@ -24,6 +27,8 @@ beforeEach(async () => {
   partId = await addPartFixture('Brake Pad Set', 3500, 0, 0);
   // Start the day with Rs 10,000 cash in hand.
   ok(await addExpense({ date: today(), category: 'Cash In / Top-up', description: 'Float', amount: 10000, payType: 'Cash' }));
+  ok(await addBank({ name: 'BOC', openingBalance: 20000 }));
+  bankId = (await getBanks())[0].id;
 });
 
 const cashInHand = () => getCashOpening(tomorrow());
@@ -86,10 +91,50 @@ describe('supplier credit bills', () => {
     ok(await creditBill());
     const b = await bill();
     ok(await recordSupplierPayment(b.id, { amount: 2000, method: 'Cash', date: today() }));
-    ok(await recordSupplierPayment(b.id, { amount: 3000, method: 'Bank Transfer', date: today() }));
+    ok(await recordSupplierPayment(b.id, { amount: 3000, method: 'Bank Transfer', date: today(), bankId }));
     expect(await bill()).toMatchObject({ paid: 5000, status: 'Done', paidDate: today() });
     expect(await cashInHand()).toBe(8000);
     fails(await recordSupplierPayment(b.id, { amount: 1, method: 'Cash', date: today() }), /already fully paid/);
+  });
+
+  it('a Bank Transfer / Cheque payment is a Bank Ledger withdrawal, removed with the payment (or removing the payment from the ledger)', async () => {
+    ok(await creditBill()); // 5,000
+    const b = await bill();
+    fails(await recordSupplierPayment(b.id, { amount: 1000, method: 'Bank Transfer', date: today() }), /Pick the bank/);
+    // More than the bank holds is allowed — HNB (100) is overdrawn to −400; removing the payment puts it back.
+    const hnb = await addSmallBank();
+    ok(await recordSupplierPayment(b.id, { amount: 500, method: 'Cheque', chequeNo: 'C-9', date: today(), bankId: hnb.id }));
+    expect((await getBanks()).find((x) => x.id === hnb.id)!.balance).toBe(-400);
+    ok(await deleteSupplierPayment((await getPurchaseInvoices()).find((x) => x.id === b.id)!.payments[0].id));
+    expect((await getBanks()).find((x) => x.id === hnb.id)!.balance).toBe(100);
+    ok(await recordSupplierPayment(b.id, { amount: 3000, method: 'Bank Transfer', date: today(), bankId }));
+    ok(await recordSupplierPayment(b.id, { amount: 2000, method: 'Cheque', chequeNo: 'C-1', date: today(), bankId }));
+    expect(await bill()).toMatchObject({ paid: 5000, status: 'Done' });
+    const boc = async () => (await getBanks()).find((x) => x.id === bankId)!;
+    expect((await boc()).balance).toBe(15000);
+    expect(await cashInHand()).toBe(10000); // cash in hand untouched
+    const txns = (await getBankTransactions()).filter((t) => t.bankId === bankId);
+    expect(txns).toHaveLength(2);
+    for (const t of txns) expect(t).toMatchObject({ type: 'Withdrawal', category: 'Supplier Payment', categoryKind: 'expense' });
+    expect(txns.every((t) => t.purchasePaymentId)).toBe(true);
+    const pays = (await getPurchaseInvoices()).find((x) => x.id === b.id)!.payments;
+    expect(pays.map((p) => p.bankName)).toEqual(['BOC', 'BOC']);
+
+    // Removing the payment on the bill takes its withdrawal off the Bank Ledger.
+    ok(await deleteSupplierPayment(pays.find((p) => p.method === 'Cheque')!.id));
+    expect((await boc()).balance).toBe(17000);
+    expect(await bill()).toMatchObject({ paid: 3000, status: 'In Progress' });
+    // Deleting the withdrawal in the Bank Ledger removes the payment from the bill.
+    const [t] = (await getBankTransactions()).filter((x) => x.bankId === bankId);
+    ok(await deleteBankTransaction(t.id));
+    expect(await bill()).toMatchObject({ paid: 0, status: 'Pending' });
+    expect((await boc()).balance).toBe(20000);
+
+    // Deleting the bill removes its bank withdrawals too.
+    ok(await recordSupplierPayment(b.id, { amount: 1500, method: 'Bank Transfer', date: today(), bankId }));
+    ok(await deletePurchaseInvoice(b.id));
+    expect((await getBankTransactions()).filter((x) => x.bankId === bankId)).toHaveLength(0);
+    expect((await boc()).balance).toBe(20000);
   });
 
   it('validates amount, date and cheque number', async () => {
@@ -99,7 +144,7 @@ describe('supplier credit bills', () => {
     fails(await recordSupplierPayment(b.id, { amount: 0, method: 'Cash', date: today() }), /at least/);
     fails(await recordSupplierPayment(b.id, { amount: 100, method: 'Cash', date: isoDate(1) }), /future/);
     fails(await recordSupplierPayment(b.id, { amount: 100, method: 'Cheque', date: today() }), /Cheque no is required/);
-    ok(await recordSupplierPayment(b.id, { amount: 100, method: 'Cheque', date: today(), chequeNo: '004512' }));
+    ok(await recordSupplierPayment(b.id, { amount: 100, method: 'Cheque', date: today(), chequeNo: '004512', bankId }));
   });
 
   it('removing a payment puts the balance and the cash back', async () => {
@@ -180,7 +225,7 @@ describe('editing and deleting supplier invoices', () => {
     ok(await updatePurchaseInvoice(b.id, { supplierId, billDate: today(), items: [{ partId, qty: 2, unitCost: 750 }], paymentType: 'Credit' }));
     expect(await bill()).toMatchObject({ total: 1500, paid: 0, status: 'Pending' });
     expect(await cashInHand()).toBe(10000);
-    ok(await recordSupplierPayment(b.id, { amount: 1000, method: 'Bank Transfer', date: today() }));
+    ok(await recordSupplierPayment(b.id, { amount: 1000, method: 'Bank Transfer', date: today(), bankId }));
     fails(
       await updatePurchaseInvoice(b.id, { supplierId, billDate: today(), items: [{ partId, qty: 1, unitCost: 500 }], paymentType: 'Credit' }),
       /already paid/,
@@ -244,7 +289,7 @@ describe('upcoming cheques', () => {
   it('cheque payments on a credit bill have their own status; non-cheques are refused', async () => {
     ok(await creditBill());
     const b = await bill();
-    ok(await recordSupplierPayment(b.id, { amount: 1000, method: 'Cheque', chequeNo: 'C-1', date: today() }));
+    ok(await recordSupplierPayment(b.id, { amount: 1000, method: 'Cheque', chequeNo: 'C-1', date: today(), bankId }));
     const pay = (await cheque2(b.id)).payments[0];
     expect(pay.chequeStatus).toBe('Pending');
     ok(await setChequeStatus('payment', pay.id, 'Done'));
@@ -255,4 +300,9 @@ describe('upcoming cheques', () => {
   });
 });
 
+/** A second bank with only Rs 100 in it. */
+async function addSmallBank() {
+  ok(await addBank({ name: 'HNB', openingBalance: 100 }));
+  return (await getBanks()).find((x) => x.name === 'HNB')!;
+}
 const cheque2 = async (billId: number) => (await getPurchaseInvoices()).find((x) => x.id === billId)!;

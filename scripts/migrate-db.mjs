@@ -28,6 +28,32 @@ const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD =
  */
 const MIGRATIONS = [
   {
+    // Salary advances paid in cash (Cash Ledger) or from a bank (Bank Ledger withdrawal). Earlier advances were all cash.
+    name: 'salary_advances.pay_method',
+    table: 'salary_advances',
+    column: 'pay_method',
+    needed: (col) => !col,
+    sql: `ALTER TABLE salary_advances ADD COLUMN pay_method ENUM('Cash','Bank') NOT NULL DEFAULT 'Cash'`,
+  },
+  {
+    // A salary advance paid from a bank: its Bank Ledger withdrawal (one entry per advance).
+    name: 'bank_transactions.salary_advance_id',
+    table: 'bank_transactions',
+    column: 'salary_advance_id',
+    needed: (col) => !col,
+    sql: `ALTER TABLE bank_transactions ADD COLUMN salary_advance_id INT NULL`,
+    then: `ALTER TABLE bank_transactions ADD UNIQUE INDEX uq_bank_txn_salary_advance (salary_advance_id)`,
+  },
+  {
+    // A supplier bill paid by Bank Transfer / Cheque: its Bank Ledger withdrawal (one entry per payment).
+    name: 'bank_transactions.purchase_payment_id',
+    table: 'bank_transactions',
+    column: 'purchase_payment_id',
+    needed: (col) => !col,
+    sql: `ALTER TABLE bank_transactions ADD COLUMN purchase_payment_id INT NULL`,
+    then: `ALTER TABLE bank_transactions ADD UNIQUE INDEX uq_bank_txn_purchase_payment (purchase_payment_id)`,
+  },
+  {
     // Allowances per working day: the rate × the days worked that month in Attendance.
     name: "allowance_types.calc 'daily'",
     table: 'allowance_types',
@@ -511,6 +537,17 @@ const NEW_TABLES = {
     UNIQUE KEY uq_attendance_staff_day (staff_id, att_date),
     INDEX idx_attendance_date (att_date),
     CONSTRAINT fk_attendance_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`,
+  // Staff & Payroll → Advances & Deductions: amounts taken off a staff member's pay (fine, damage, loan recovery …).
+  salary_deductions: `CREATE TABLE IF NOT EXISTS salary_deductions (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    staff_id   INT NOT NULL,
+    ded_date   DATE NOT NULL,
+    amount     DECIMAL(12,2) NOT NULL,
+    reason     VARCHAR(150) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_deductions_staff_date (staff_id, ded_date),
+    CONSTRAINT fk_deductions_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
   ) ENGINE=InnoDB`,
   // Service reminders: "bring the bike in for service on this date" — shown under the 🔔 when due.
   service_reminders: `CREATE TABLE IF NOT EXISTS service_reminders (

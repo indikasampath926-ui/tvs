@@ -246,7 +246,6 @@ export async function recordAllowancePayment(input: AllowancePaymentInput) {
           conn,
         );
         if (!b) throw new UserError('Pick the bank the allowance is paid from.');
-        if (amount > Number(b.balance)) throw new UserError(`Only ${formatLKR(Number(b.balance))} in ${b.name}.`);
         await execute(`INSERT IGNORE INTO bank_withdrawal_categories (name, kind) VALUES ('Allowances', 'expense')`, [], conn);
         const r = await execute(
           `INSERT INTO bank_transactions (bank_id, txn_date, txn_type, amount, description, category) VALUES (?, ?, 'Withdrawal', ?, ?, 'Allowances')`,

@@ -88,8 +88,18 @@ const NAV: { section?: string; items: NavItem[] }[] = [
   {
     section: 'Finance & Stock',
     items: [
-      { href: '/inventory/purchases', label: 'Supplier Invoices', icon: FileText, title: 'Supplier Invoices', subtitle: '' },
+      // Parts: sales, stock and supplier invoices side by side.
       { href: '/parts-sales', label: 'Parts Sales', icon: ShoppingCart, title: 'Spare Parts Sales', subtitle: '' },
+      {
+        href: '/inventory',
+        label: 'Spare Parts Stock',
+        icon: Package,
+        title: 'Spare Parts Inventory',
+        subtitle: '',
+        badge: 'lowStock',
+        badgeClass: 'bg-rose-500/20 text-rose-300',
+      },
+      { href: '/inventory/purchases', label: 'Supplier Invoices', icon: FileText, title: 'Supplier Invoices', subtitle: '' },
       { href: '/bank-ledger', label: 'Bank Ledger', icon: Landmark, title: 'Bank Ledger', subtitle: '' },
       { href: '/cash-book', label: 'Cash Ledger', icon: BookOpen, title: 'Cash Ledger', subtitle: '' },
       {
@@ -100,15 +110,6 @@ const NAV: { section?: string; items: NavItem[] }[] = [
         subtitle: '',
         badge: 'creditInvoices',
         badgeClass: 'bg-amber-500/20 text-amber-300',
-      },
-      {
-        href: '/inventory',
-        label: 'Spare Parts',
-        icon: Package,
-        title: 'Spare Parts Inventory',
-        subtitle: '',
-        badge: 'lowStock',
-        badgeClass: 'bg-rose-500/20 text-rose-300',
       },
     ],
   },

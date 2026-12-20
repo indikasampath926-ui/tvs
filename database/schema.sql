@@ -14,6 +14,7 @@ DROP TABLE IF EXISTS cash_categories;
 DROP TABLE IF EXISTS purchase_invoice_items;
 DROP TABLE IF EXISTS purchase_invoices;
 DROP TABLE IF EXISTS suppliers;
+DROP TABLE IF EXISTS salary_deductions;
 DROP TABLE IF EXISTS salary_advances;
 DROP TABLE IF EXISTS staff_attendance;
 DROP TABLE IF EXISTS employee_numbers;
@@ -367,9 +368,23 @@ CREATE TABLE salary_advances (
   adv_date   DATE NOT NULL,
   amount     DECIMAL(12,2) NOT NULL,
   note       VARCHAR(255) NULL,
+  pay_method ENUM('Cash','Bank') NOT NULL DEFAULT 'Cash',   -- Cash: Cash Ledger; Bank: a Bank Ledger withdrawal (bank_transactions.salary_advance_id)
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_advances_staff_date (staff_id, adv_date),
   CONSTRAINT fk_advances_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Staff & Payroll → Advances & Deductions: amounts taken off a staff member's pay for that month (fine, damage, loan recovery …).
+-- No money is paid out for a deduction, so neither ledger changes.
+CREATE TABLE salary_deductions (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  staff_id   INT NOT NULL,
+  ded_date   DATE NOT NULL,
+  amount     DECIMAL(12,2) NOT NULL,
+  reason     VARCHAR(150) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_deductions_staff_date (staff_id, ded_date),
+  CONSTRAINT fk_deductions_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Settings → Suppliers (who spare parts are bought from).
@@ -472,9 +487,13 @@ CREATE TABLE bank_transactions (
   category    VARCHAR(60) NULL,                         -- Deposits / withdrawals: Settings → Bank Categories
   invoice_payment_id INT NULL,                          -- a customer's invoice payment into this bank (one entry per payment)
   payroll_record_id  INT NULL,                          -- a salary paid from this bank (one entry per payslip)
+  purchase_payment_id INT NULL,                         -- a supplier bill paid from this bank by Bank Transfer / Cheque (one entry per payment)
+  salary_advance_id  INT NULL,                          -- a salary advance paid from this bank (one entry per advance)
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_bank_txn_payment (invoice_payment_id),
   UNIQUE KEY uq_bank_txn_payroll (payroll_record_id),
+  UNIQUE KEY uq_bank_txn_purchase_payment (purchase_payment_id),
+  UNIQUE KEY uq_bank_txn_salary_advance (salary_advance_id),
   INDEX idx_bank_txn (bank_id, txn_date),
   INDEX idx_bank_txn_expense (expense_id),
   CONSTRAINT fk_bank_txn_bank FOREIGN KEY (bank_id) REFERENCES banks(id)

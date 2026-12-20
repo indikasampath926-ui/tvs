@@ -133,7 +133,7 @@ export function UserManual() {
               ['Bank Ledger', 'Bank accounts, cash deposits, other deposits and withdrawals'],
               ['Cash Ledger', 'Cash in hand, expenses, supplier payments'],
               ['Credit Ledger', 'Invoices and customers who still owe money'],
-              ['Spare Parts', 'Stock and supplier bills'],
+              ['Spare Parts Stock', 'Stock and supplier bills'],
               ['Staff & Payroll', 'Staff, attendance and monthly salary'],
               ['Reports', 'Sales, profit and other summaries'],
               ['Settings', 'Users, privileges and lists used across the system'],
@@ -554,16 +554,24 @@ export function UserManual() {
               <>
                 <B>Cash Deposit</B> (cash from the shop paid into the bank) is made from the <B>Cash Ledger</B>: pick the category{' '}
                 <B>Bank Ledger (deposit cash to a bank)</B> and the bank. The Cash Ledger gets a <B>Bank Deposit</B> line (cash in hand goes down), the
-                bank&apos;s balance goes up, and the deposit shows here as <B>Cash Deposit</B>. It can&apos;t be more than the cash in hand on that day.
+                bank&apos;s balance goes up, and the deposit shows here as <B>Cash Deposit</B>. It may be more than the cash in hand — cash in hand then shows a
+                negative balance (in red).
               </>,
               <>
                 <B>Deposit</B>: other money into the bank (cheque, transfer…). If it is earnings, pick an <B>Income</B> category (e.g. Customer Payment); leave
-                it blank for a transfer or a loan. <B>Withdrawal</B>: money taken out (not more than the balance) — pick an <B>Expense</B> category (e.g. Bank
+                it blank for a transfer or a loan. <B>Withdrawal</B>: money taken out — pick an <B>Expense</B> category (e.g. Bank
                 Charges) or an <B>Owner Drawings</B> category. The categories are set up in <B>Settings → Bank Categories</B>. The Cash Ledger is not changed.
+                A withdrawal may be more than the balance: the form warns you, and the bank then shows a negative (overdrawn) balance in red. The same applies
+                to salaries, allowances and supplier payments paid from a bank.
               </>,
               <>
                 <B>Withdrawal → Allowances</B>: pay an employee&apos;s allowance from this bank — pick the employee and allowance type. It is linked to their payslip for the month of the payment date
                 and deducted from that month&apos;s salary (see Staff &amp; Payroll → Allowances).
+              </>,
+              <>
+                <B>Withdrawal → Salary Advance</B>: pay an employee an advance from this bank — pick the employee, the date and the amount. It is recorded
+                on their payroll for the month of the date, taken off that month&apos;s salary, and listed under Staff &amp; Payroll → Advances &amp;
+                Deductions.
               </>,
               <>Deleting a cash deposit — here, or its line in the Cash Ledger — removes both, so the cash comes back.</>,
             ]}
@@ -584,7 +592,7 @@ export function UserManual() {
         <Section id="spare-parts">
           <H3>Parts list</H3>
           <P>
-            <B>Spare Parts</B> lists every part with its SKU, category, warranty, cost price, selling price and stock level. The buttons at the top split the
+            <B>Spare Parts Stock</B> lists every part with its SKU, category, warranty, cost price, selling price and stock level. The buttons at the top split the
             stock into two sides: <B>Warranty Parts</B> (a warranty is set) and <B>Non-Warranty Parts</B> (blank or "No warranty"); <B>All Parts</B> shows both.
             Parts at or below their minimum stock are flagged and also appear on the Dashboard.
           </P>
@@ -613,11 +621,11 @@ export function UserManual() {
               <>
                 Pick the supplier (or <B>Add a new supplier</B>), the invoice no and bill date.
               </>,
-              'Add each line: part, Unit Cost, Profit Margin (tick % for a percentage of the cost — the default — or untick for rupees), and quantity. Unit Price = unit cost + margin. Press the + icon beside the part search to create an item that is not in Spare Parts yet.',
+              'Add each line: part, Unit Price (the supplier\'s selling price), Profit Margin (tick % for a percentage of the unit price — the default — or untick for rupees), and quantity. The Unit Cost is worked out: unit price − margin (e.g. Rs. 1,000 at 20% = Rs. 800). You can still type the Unit Cost — the margin then changes to match. Press the + icon beside the part search to create an item that is not in Spare Parts yet.',
               <>
                 Choose how it is paid: <B>Cash</B>, <B>Credit</B> (with a pay-by date) or <B>Cheque</B>.
               </>,
-              "Save. The quantities are added to stock, each part's cost price is updated, and its selling price becomes the Unit Price.",
+              "Save. The quantities are added to stock, each part's cost price becomes the Unit Cost, and its selling price becomes the Unit Price.",
             ]}
           />
           <P>
@@ -627,6 +635,12 @@ export function UserManual() {
             To correct a bill, use the pencil (<B>Edit</B>) in its row: the old quantities come out of stock and the new ones go in. Payments already made are
             kept, so the new total cannot be less than what was paid. The bin (<B>Delete</B>) removes a bill entered by mistake, takes its parts out of stock
             and removes its payments. Neither works if parts from the bill were already sold and the stock would go below zero.
+          </P>
+          <H3>Credit Payments and Paid Payments</H3>
+          <P>
+            The <B>Credit Payments</B> tab shows only credit invoices with money still owed to the supplier, with the total owed and how much of it is past the
+            Pay By date (marked <B>overdue</B>). Press <B>Pay</B> on a line to pay it in full or in part. The <B>Paid Payments</B> tab shows every invoice that
+            is fully settled — cash invoices, and credit or cheque invoices paid in full — with their total. The search box works on every tab.
           </P>
           <H3>Upcoming cheques</H3>
           <P>
@@ -645,7 +659,8 @@ export function UserManual() {
               'Enter the amount. You can pay the whole balance or only part of it.',
               'Pick the date (today or earlier, never a future date).',
               <>
-                Pick the method: <B>Cash</B>, <B>Bank Transfer</B> or <B>Cheque</B> (a cheque number is required).
+                Pick the method: <B>Cash</B>, <B>Bank Transfer</B> or <B>Cheque</B> (a cheque number is required). For Bank Transfer or Cheque, pick the
+                bank it is <B>Paid From</B>.
               </>,
               'Add a note if needed and save.',
             ]}
@@ -659,9 +674,12 @@ export function UserManual() {
             ]}
           />
           <P>
-            Only <B>cash</B> payments reduce cash in hand in the Cash Ledger, on the payment date. The payment history link shows every payment on the bill. A
-            wrong payment can be removed there, and the balance and cash go back. Payments on cash bills cannot be removed. The system refuses a payment larger
-            than the balance.
+            Only <B>cash</B> payments reduce cash in hand in the Cash Ledger, on the payment date. A <B>Bank Transfer</B> or <B>Cheque</B> payment is recorded
+            in the <B>Bank Ledger</B> as a <B>Withdrawal</B> from the chosen bank on the payment date, under the <B>Supplier Payment</B> category — the bank
+            may go negative (overdrawn) if it does not hold enough. The payment history link shows every payment on the bill (with the bank). A wrong payment can be removed
+            there, and the balance and cash — or the bank withdrawal — go back; deleting that withdrawal in the Bank Ledger removes the payment from the bill
+            too, and deleting the bill removes its withdrawals. Payments on cash bills cannot be removed. The system refuses a payment larger than the
+            balance.
           </P>
         </Section>
 
@@ -670,6 +688,11 @@ export function UserManual() {
           <P>
             Open <B>Staff &amp; Payroll → Attendance</B>. For each day, mark every staff member <B>Present</B>, <B>Half Day</B>, <B>Absent</B> or <B>Leave</B>.
             Use the day arrows to fill in earlier days. <B>Days Worked</B> for the month is counted from these marks.
+          </P>
+          <P>
+            Below the marking table, the <B>Attendance Chart</B> shows the same colours: one bar for the selected day (it changes as you mark, before you
+            save) and, for the month, a row per employee with one cell per day (numbered 1, 2, 3 … along the top) coloured by that day&apos;s saved mark. The
+            selected day is outlined. Hover a bar or a row to see its numbers; the Monthly Summary table lists them all.
           </P>
           <H3>Monthly payroll</H3>
           <Steps
@@ -701,8 +724,46 @@ export function UserManual() {
             ]}
           />
           <p className="rounded-lg bg-slate-50 px-3 py-2 text-center font-mono text-sm text-slate-700">
-            Net Payable = Base salary + (OT hours × OT rate) + Allowances + Bonus + Labour earned − Advances − Allowances paid separately
+            Net Payable = Base salary + (OT hours × OT rate) + Allowances + Bonus + Labour earned − Advances − Deductions − Allowances paid separately
           </p>
+          <P>
+            <B>Salary advances:</B> under <B>Salary Advances</B> on the payslip, enter the date and amount and choose <B>Paid from</B>: the{' '}
+            <B>Cash Ledger</B> (shown there as a Salary Advance — cash in hand goes down) or the <B>Bank Ledger</B> (pick the bank — recorded as a withdrawal,
+            category <B>Salary Advance</B>; cash in hand is not changed). Either way the advance is deducted from that month&apos;s salary, and the list
+            shows where each one was paid from. Deleting an advance — here, or its Bank Ledger withdrawal (Payroll Delete privilege) — removes both. Once
+            the month&apos;s salary is paid, its advances are locked. The balance may go negative if the cash or the bank does not hold enough.
+          </P>
+          <P>
+            An advance can also be paid straight from the ledgers: in the <B>Cash Ledger</B> pick the category <B>Salary Advance (pay an employee)</B>,
+            or in the <B>Bank Ledger</B> a <B>Withdrawal</B> with the category <B>Salary Advance (pay an employee)</B>. Choose the employee, the date
+            and the amount — it goes out of that ledger at once and is taken off the employee&apos;s salary for the month of the date. Employees whose
+            salary for that month is already paid cannot be picked.
+          </P>
+          <H3>Advances &amp; Deductions tab</H3>
+          <P>
+            <B>Staff &amp; Payroll → Advances &amp; Deductions</B> shows a month&apos;s advances and deductions for all employees side by side, and lets you
+            add them without opening each payslip (Payroll Add privilege; deleting needs Payroll Delete).
+          </P>
+          <Steps
+            items={[
+              <>
+                <B>Salary Advances:</B> pick the employee, date, amount and <B>Paid from</B> — <B>Cash Ledger</B> or <B>Bank Ledger</B> (pick the bank) —
+                then <B>Pay Advance</B>. The money goes out of that ledger straight away and the advance is taken off the month&apos;s salary.
+              </>,
+              <>
+                <B>Deductions:</B> pick the employee, date, amount and a reason (e.g. a damaged part or a loan recovery), then <B>Add Deduction</B>. A
+                deduction only reduces the net pay — no money is paid out, so neither ledger changes.
+              </>,
+              <>
+                The summary at the bottom shows what comes off each employee&apos;s salary. Once a salary is paid, that employee&apos;s advances and
+                deductions for the month are locked. Deductions also appear in the payroll table and as <B>Less: Deductions</B> on the payslip.
+              </>,
+              <>
+                Above the lists, filter by employee, by advances or deductions only, or by where an advance was paid from, and sort by date, amount or
+                employee. <B>Excel</B> and <B>PDF</B> download the report for the month, with each employee&apos;s total, as it is filtered and sorted.
+              </>,
+            ]}
+          />
           <H3>Allowances tab</H3>
           <P>
             In <B>Staff &amp; Payroll → Allowances</B> (Payroll Edit privilege) add allowance types such as Food or Fuel, each with a default rate: a{' '}
@@ -843,7 +904,7 @@ export function UserManual() {
               ['Parts Sales', 'All', 'All', 'View, Add', '—'],
               ['Bank Ledger', 'All', 'All', '—', '—'],
               ['Cash Ledger', 'All', 'All', 'View, Add', '—'],
-              ['Spare Parts', 'All', 'All', 'View', 'View'],
+              ['Spare Parts Stock', 'All', 'All', 'View', 'View'],
               ['Supplier Invoices, Payments & Cheques', 'All', 'All', 'View', 'View'],
               ['Staff & Payroll', 'All', 'All', '—', '—'],
               ['Staff Attendance', 'All', 'All', '—', '—'],

@@ -266,6 +266,25 @@ export interface AttendanceSummary {
   leave: number;
   /** Present + ½ × Half Day. */
   daysWorked: number;
+  /** Each marked day of the month (1–31) → its status. */
+  days: Record<number, AttendanceStatus>;
+}
+
+/** A deduction from a staff member's pay on a date (fine, damage, loan recovery …) — taken off that month's net pay. */
+export interface SalaryDeduction {
+  id: number;
+  staffId: number;
+  date: string;
+  amount: number;
+  reason: string;
+}
+
+/** Staff & Payroll → Advances & Deductions page data. */
+export interface AdvancesPageData {
+  month: string;
+  staff: { id: number; name: string; employeeNo: string | null; salaryPaid: boolean }[];
+  advances: SalaryAdvance[];
+  deductions: SalaryDeduction[];
 }
 
 /** A salary advance given on a date (deducted in that month's payroll). */
@@ -275,6 +294,9 @@ export interface SalaryAdvance {
   date: string;
   amount: number;
   note: string | null;
+  /** Paid from: Cash (Cash Ledger) or Bank (a Bank Ledger withdrawal from bankName). */
+  method: SalaryPayMethod;
+  bankName: string | null;
 }
 
 export type IncentiveMode = 'pct' | 'amount';
@@ -346,6 +368,10 @@ export interface BankTransaction {
   payrollRecordId: number | null;
   /** An allowance paid from this bank (Staff & Payroll → Allowances). */
   allowancePaymentId: number | null;
+  /** A supplier bill paid from this bank by Bank Transfer / Cheque (deleting it removes that payment from the bill). */
+  purchasePaymentId: number | null;
+  /** A salary advance paid from this bank (deleting it removes the advance — no longer deducted from the salary). */
+  salaryAdvanceId: number | null;
 }
 
 /** income = deposits that are earnings; expense = withdrawals that are costs; drawings = the owner taking money out (not a cost). */
@@ -409,6 +435,8 @@ export interface PayrollRow {
   advances: number;
   /** Amount typed on the payslip before date-wise advances existed. */
   typedAdvance: number;
+  /** Deductions for the month (Advances & Deductions tab) — taken off the net pay. */
+  deductions: number;
   isPaid: boolean;
   paidAt: string | null;
   /** Allowances for the month (the types assigned to this person; once paid, the amounts paid). */
@@ -481,6 +509,19 @@ export interface AllowancesPageData {
  * to an employee's payroll month — the plain category is not offered on the ledger entry forms.
  */
 export const ALLOWANCES_CATEGORY = 'Allowances';
+/** Bank Ledger category of a salary advance paid from a bank — only saved through the advance form, linked to the employee's payroll. */
+export const SALARY_ADVANCE_CATEGORY = 'Salary Advance';
+
+/** An employee offered in the Cash / Bank Ledger "Salary Advance" form, for the month of the payment date. */
+export interface AdvanceStaffOption {
+  id: number;
+  name: string;
+  employeeNo: string | null;
+  /** That month's salary is already paid — no more advances for it. */
+  salaryPaid: boolean;
+  /** Advances already given for that month. */
+  advanced: number;
+}
 
 /**
  * Cash / Bank Ledger → pay a staff allowance: an employee whose salary for the month is not paid yet, with each allowance
@@ -581,6 +622,8 @@ export interface SupplierPayment {
   /** Cheque payments: Pending until the cheque has cleared. */
   chequeStatus: ChequeStatus;
   note: string | null;
+  /** Bank Transfer / Cheque: the bank it was paid from (its Bank Ledger withdrawal); null for cash and older payments. */
+  bankName: string | null;
 }
 
 /** Upcoming Cheques: has the cheque cleared at the bank yet? */

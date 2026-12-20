@@ -18,10 +18,20 @@ import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputC
 import { GARAGE } from '@/lib/config';
 import { formatDateTime, formatLKR, isoDate, monthLabel } from '@/lib/format';
 import { calcNetSalary } from '@/lib/payroll';
-import { STAFF_DESIGNATIONS, type PayrollRow, type SalaryAdvance, type SalaryPayMethod } from '@/lib/types';
+import { STAFF_DESIGNATIONS, type PayrollRow, type SalaryAdvance, type SalaryDeduction, type SalaryPayMethod } from '@/lib/types';
 import { usePaymentBanks } from '@/components/usePaymentBanks';
 
-export function PayrollView({ month, rows, advances }: { month: string; rows: PayrollRow[]; advances: SalaryAdvance[] }) {
+export function PayrollView({
+  month,
+  rows,
+  advances,
+  deductions,
+}: {
+  month: string;
+  rows: PayrollRow[];
+  advances: SalaryAdvance[];
+  deductions: SalaryDeduction[];
+}) {
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
   const [slipId, setSlipId] = useState<number | null>(null);
@@ -69,13 +79,16 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
                 <th className="px-4 py-3">Labour Earned</th>
                 <th className="px-4 py-3">Job Bonus</th>
                 <th className="px-4 py-3">Advances</th>
+                <th className="px-4 py-3" title="Added in the Advances & Deductions tab">
+                  Deductions
+                </th>
                 <th className="px-4 py-3">Net Payable</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {rows.length === 0 && <EmptyRow colSpan={11}>No staff members yet.</EmptyRow>}
+              {rows.length === 0 && <EmptyRow colSpan={12}>No staff members yet.</EmptyRow>}
               {rows.map((s) => {
                 const { otPay, net } = calcNetSalary(s);
                 return (
@@ -119,6 +132,15 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
                     </td>
                     <td className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700">+ {formatLKR(s.commissionBonus)}</td>
                     <td className="px-4 py-3.5 whitespace-nowrap text-rose-600">- {formatLKR(s.advances)}</td>
+                    <td
+                      className="px-4 py-3.5 whitespace-nowrap text-rose-600"
+                      title={deductions
+                        .filter((d) => d.staffId === s.staffId)
+                        .map((d) => `${d.date} ${d.reason}: ${formatLKR(d.amount)}`)
+                        .join('\n')}
+                    >
+                      - {formatLKR(s.deductions)}
+                    </td>
                     <td className="px-4 py-3.5 font-bold whitespace-nowrap text-slate-900">{formatLKR(net)}</td>
                     <td className="px-4 py-3.5">
                       <Badge cls={s.isPaid ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}>
@@ -160,6 +182,7 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
             row={slip}
             month={month}
             advances={advances.filter((a) => a.staffId === slip.staffId)}
+            deductions={deductions.filter((d) => d.staffId === slip.staffId)}
             onClose={() => setSlipId(null)}
           />
         )}
@@ -168,7 +191,19 @@ export function PayrollView({ month, rows, advances }: { month: string; rows: Pa
   );
 }
 
-function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: string; advances: SalaryAdvance[]; onClose: () => void }) {
+function Payslip({
+  row,
+  month,
+  advances,
+  deductions,
+  onClose,
+}: {
+  row: PayrollRow;
+  month: string;
+  advances: SalaryAdvance[];
+  deductions: SalaryDeduction[];
+  onClose: () => void;
+}) {
   const { pending, run } = useAction();
   const { otPay, gross, net } = calcNetSalary(row);
   // Allowance amounts typed on the payslip (start at this month's amounts).
@@ -310,6 +345,16 @@ function Payslip({ row, month, advances, onClose }: { row: PayrollRow; month: st
                   .map((a) => (
                     <TotalRow key={a.allowanceId} label={`• ${a.name}`} value={formatLKR(a.paid)} />
                   ))}
+              </div>
+            </>
+          )}
+          {row.deductions > 0 && (
+            <>
+              <TotalRow label="Less: Deductions:" value={`- ${formatLKR(row.deductions)}`} className="text-rose-600" />
+              <div className="space-y-0.5 pl-3 text-[11px] text-slate-500">
+                {deductions.map((d) => (
+                  <TotalRow key={d.id} label={`• ${d.date} — ${d.reason}`} value={formatLKR(d.amount)} />
+                ))}
               </div>
             </>
           )}
@@ -456,9 +501,16 @@ function LaborPctPanel({ row }: { row: PayrollRow }) {
   );
 }
 
-/** Date-wise salary advances for this staff member and month: list + add (locked once the salary is paid). */
+/**
+ * Date-wise salary advances for this staff member and month: list + add (locked once the salary is paid).
+ * Paid from the Cash Ledger (cash in hand goes down) or a bank (a Bank Ledger withdrawal); deducted from the salary either way.
+ */
 function AdvancesPanel({ row, month, advances }: { row: PayrollRow; month: string; advances: SalaryAdvance[] }) {
   const { pending, run } = useAction();
+  const banks = usePaymentBanks();
+  const [method, setMethod] = useState<SalaryPayMethod>('Cash');
+  const [bankId, setBankId] = useState(0);
+  const bank = bankId || (banks.length === 1 ? banks[0].id : 0);
   const today = isoDate();
   const first = `${month}-01`;
   const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
@@ -486,6 +538,12 @@ function AdvancesPanel({ row, month, advances }: { row: PayrollRow; month: strin
             <div key={a.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
               <span className="text-slate-700">
                 <strong>{a.date}</strong>
+                <span
+                  className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${a.method === 'Bank' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700'}`}
+                  title={a.method === 'Bank' ? 'Paid from a bank — a Bank Ledger withdrawal' : 'Paid in cash — Cash Ledger'}
+                >
+                  {a.method === 'Bank' ? (a.bankName ?? 'Bank') : 'Cash'}
+                </span>
                 {a.note && <span className="text-slate-500"> — {a.note}</span>}
               </span>
               <span className="flex items-center gap-2">
@@ -495,7 +553,11 @@ function AdvancesPanel({ row, month, advances }: { row: PayrollRow; month: strin
                     type="button"
                     title="Delete advance"
                     disabled={pending}
-                    onClick={() => confirm(`Delete the ${formatLKR(a.amount)} advance on ${a.date}?`) && run(() => deleteSalaryAdvance(a.id))}
+                    onClick={() =>
+                      confirm(
+                        `Delete the ${formatLKR(a.amount)} advance on ${a.date}?${a.method === 'Bank' && a.bankName ? `\n\nIts withdrawal from ${a.bankName} is taken off the Bank Ledger too.` : '\n\nThe cash comes back in the Cash Ledger.'}`,
+                      ) && run(() => deleteSalaryAdvance(a.id))
+                    }
                     className="text-rose-400 hover:text-rose-700"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -511,7 +573,7 @@ function AdvancesPanel({ row, month, advances }: { row: PayrollRow; month: strin
           onSubmit={(e) => {
             e.preventDefault();
             run(
-              () => addSalaryAdvance(row.staffId, date, amount, note),
+              () => addSalaryAdvance(row.staffId, date, amount, note, { method, bankId: method === 'Bank' ? bank : null }),
               () => {
                 setAmount('');
                 setNote('');
@@ -523,9 +585,42 @@ function AdvancesPanel({ row, month, advances }: { row: PayrollRow; month: strin
           <input type="date" required min={first} max={last} value={date} onChange={(e) => setDate(e.target.value)} className={small} />
           <input type="number" required min={1} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount (LKR)" className={small} />
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={255} placeholder="Note (optional)" className={small} />
-          <button type="submit" disabled={pending || !amount} className={btn('danger', 'sm')}>
+          <button type="submit" disabled={pending || !amount || (method === 'Bank' && !bank)} className={btn('danger', 'sm')}>
             <Plus className="h-3.5 w-3.5" /> Add Advance
           </button>
+          {/* Payment source: the ledger the advance is paid out of */}
+          <div className="flex flex-wrap items-center gap-2 sm:col-span-4">
+            <span className="text-xs font-semibold text-rose-800">Paid from</span>
+            {(['Cash', 'Bank'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMethod(m)}
+                className={`rounded-lg border px-3 py-1 text-xs font-semibold ${method === m ? 'border-rose-400 bg-white text-rose-800 ring-2 ring-rose-400/20' : 'border-rose-100 bg-rose-50 text-rose-700 hover:bg-white'}`}
+              >
+                {m === 'Cash' ? 'Cash Ledger' : 'Bank Ledger'}
+              </button>
+            ))}
+            {method === 'Bank' &&
+              (banks.length ? (
+                <select value={bank} onChange={(e) => setBankId(Number(e.target.value))} className={`${inputCls} w-auto py-1 text-xs`}>
+                  <option value={0}>— Pick the bank —</option>
+                  {banks.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="text-[11px] text-rose-600">No banks yet — add one in the Bank Ledger.</span>
+              ))}
+            <span className="text-[11px] text-slate-500">
+              {method === 'Cash'
+                ? 'Shown in the Cash Ledger as a Salary Advance — cash in hand goes down.'
+                : 'A Bank Ledger withdrawal (category Salary Advance) — cash in hand is not changed.'}{' '}
+              Deducted from the {monthLabel(month)} salary.
+            </span>
+          </div>
         </form>
       )}
     </div>

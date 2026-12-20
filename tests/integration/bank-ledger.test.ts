@@ -33,7 +33,10 @@ describe('bank ledger', () => {
     const exp = await one<{ category: string; amount: number }>("SELECT category, amount FROM expenses WHERE category = 'Bank Deposit'");
     expect(exp).toEqual({ category: 'Bank Deposit', amount: 4000 });
 
-    fails(await addBankEntry({ bankId: cb, date: today(), type: 'Cash Deposit', amount: 7000 }), /Only Rs\. 6,000\.00 cash in hand/);
+    // More than the cash in hand is allowed: cash in hand goes negative (6,000 − 7,000).
+    ok(await addBankEntry({ bankId: cb, date: today(), type: 'Cash Deposit', amount: 7000 }));
+    expect(await getCashOpening(tomorrow())).toBe(-1000);
+    expect(await balance('Commercial Bank')).toBe(16000);
     fails(await deleteBank(cb), /has transactions/);
   });
 
@@ -53,12 +56,15 @@ describe('bank ledger', () => {
     expect(await balance('HNB')).toBe(0);
   });
 
-  it('other deposits and withdrawals change only the bank; a withdrawal cannot exceed the balance', async () => {
+  it('other deposits and withdrawals change only the bank; a withdrawal may overdraw it (negative balance)', async () => {
     ok(await addBank({ name: 'Sampath', openingBalance: 1000 }));
     const s = await bankId('Sampath');
     ok(await addBankEntry({ bankId: s, date: today(), type: 'Deposit', amount: 2500, note: 'Cheque from customer' }));
-    fails(await addBankEntry({ bankId: s, date: today(), type: 'Withdrawal', amount: 5000 }), /Only Rs\. 3,500\.00 in Sampath/);
+    ok(await addBankEntry({ bankId: s, date: today(), type: 'Withdrawal', amount: 5000 })); // 3,500 − 5,000
+    expect(await balance('Sampath')).toBe(-1500);
     ok(await addBankEntry({ bankId: s, date: today(), type: 'Withdrawal', amount: 500 }));
+    expect(await balance('Sampath')).toBe(-2000);
+    ok(await addBankEntry({ bankId: s, date: today(), type: 'Deposit', amount: 5000 }));
     expect(await balance('Sampath')).toBe(3000);
     expect(await getCashOpening(tomorrow())).toBe(10000);
     fails(await addBankEntry({ bankId: s, date: tomorrow(), type: 'Deposit', amount: 1 }), /future/);

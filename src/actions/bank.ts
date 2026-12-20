@@ -3,11 +3,12 @@
 import { getSessionUser, requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
-import { ALLOWANCES_CATEGORY, kindFitsType, type BankCategoryKind, type BankTxnType } from '@/lib/types';
-import { getCashOpening } from '@/lib/data';
+import { ALLOWANCES_CATEGORY, SALARY_ADVANCE_CATEGORY, kindFitsType, type BankCategoryKind, type BankTxnType } from '@/lib/types';
 import { formatLKR, isoDate } from '@/lib/format';
 import { reverseInvoicePayment } from '@/lib/invoice-payments';
 import { removeAllowancePayment } from '@/lib/allowances';
+import { removeSupplierPayment } from '@/lib/supplier-payments';
+import { removeSalaryAdvance } from '@/lib/salary-advances';
 import { hasPerm } from '@/lib/permissions';
 
 export interface BankInput {
@@ -118,24 +119,14 @@ export async function addBankEntry(input: {
         // Allowances are paid to an employee for a payroll month (deducted from that salary) — never as a loose entry.
         if (category === ALLOWANCES_CATEGORY)
           throw new UserError('Allowances are paid to an employee — pick the employee and allowance in the form so it is deducted from their salary.');
+        // Same for salary advances: always recorded against an employee's payroll.
+        if (category === SALARY_ADVANCE_CATEGORY)
+          throw new UserError('Salary advances are paid to an employee — pick the employee in the form so it is deducted from their salary.');
       } else if (type === 'Withdrawal' && cats.length) throw new UserError('Pick a withdrawal category (expense or owner drawings).');
     }
 
-    if (type === 'Withdrawal') {
-      const [bal] = await query<{ v: number }>(
-        `SELECT b.opening_balance + COALESCE((SELECT SUM(CASE WHEN t.txn_type = 'Withdrawal' THEN -t.amount ELSE t.amount END) FROM bank_transactions t WHERE t.bank_id = b.id), 0) AS v
-         FROM banks b WHERE b.id = ?`,
-        [b.id],
-      );
-      if (amount > Number(bal?.v ?? 0)) throw new UserError(`Only ${formatLKR(Number(bal?.v ?? 0))} in ${label(b)}.`);
-    }
-    if (type === 'Cash Deposit') {
-      // Cash in hand at the end of that day.
-      const next = new Date(`${date}T00:00:00Z`);
-      next.setUTCDate(next.getUTCDate() + 1);
-      const cash = Math.round((await getCashOpening(next.toISOString().slice(0, 10))) * 100) / 100;
-      if (amount > cash) throw new UserError(`Only ${formatLKR(Math.max(0, cash))} cash in hand on ${date}.`);
-    }
+    // No balance check: a withdrawal may take the bank below zero (overdrawn), and a cash deposit may take cash in hand
+    // below zero — both ledgers then show the negative balance.
 
     const description = note || (type === 'Cash Deposit' ? 'Cash deposit' : (category ?? type));
     await withTransaction(async (conn) => {
@@ -177,10 +168,13 @@ export async function deleteBankTransaction(txnId: number) {
       paymentId: number | null;
       payrollId: number | null;
       allowancePaymentId: number | null;
+      purchasePaymentId: number | null;
+      salaryAdvanceId: number | null;
       bank: string;
     }>(
       `SELECT t.id, t.amount, t.txn_type AS type, t.expense_id AS expenseId, t.invoice_payment_id AS paymentId, t.payroll_record_id AS payrollId,
-              (SELECT ap.id FROM allowance_payments ap WHERE ap.bank_txn_id = t.id) AS allowancePaymentId, b.name AS bank
+              (SELECT ap.id FROM allowance_payments ap WHERE ap.bank_txn_id = t.id) AS allowancePaymentId, t.purchase_payment_id AS purchasePaymentId,
+              t.salary_advance_id AS salaryAdvanceId, b.name AS bank
        FROM bank_transactions t JOIN banks b ON b.id = t.bank_id WHERE t.id = ?`,
       [id(txnId, 'Transaction')],
     );
@@ -190,6 +184,20 @@ export async function deleteBankTransaction(txnId: number) {
         throw new UserError('This is a customer payment on an invoice — deleting it reverses the payment, which needs the Invoices Edit privilege.');
       const r = await withTransaction((conn) => reverseInvoicePayment(conn, t.paymentId!));
       return `Payment of ${formatLKR(r.amount)} on ${r.invoiceNumber} reversed — ${r.invoiceNumber} is now ${r.status}`;
+    }
+    if (t.salaryAdvanceId) {
+      // A salary advance paid from this bank: the advance goes too (no longer deducted from the salary).
+      if (!hasPerm(user.permissions, 'payroll', 'delete'))
+        throw new UserError('This is a salary advance — deleting it also removes it from Staff & Payroll, which needs the Payroll Delete privilege.');
+      const r = await withTransaction((conn) => removeSalaryAdvance(conn, t.salaryAdvanceId!));
+      return `Salary advance of ${formatLKR(r.amount)} to ${r.name} deleted — it is no longer deducted from the salary`;
+    }
+    if (t.purchasePaymentId) {
+      // A supplier bill paid from this bank: the payment goes too (the bill's balance is owed again).
+      if (!hasPerm(user.permissions, 'purchases', 'edit'))
+        throw new UserError('This is a supplier payment — deleting it also removes it from the supplier invoice, which needs the Supplier Invoices Edit privilege.');
+      const r = await withTransaction((conn) => removeSupplierPayment(conn, t.purchasePaymentId!));
+      return `${r.method} payment of ${formatLKR(r.amount)} to ${r.supplier} deleted — it is owed on the supplier invoice again`;
     }
     if (t.allowancePaymentId) {
       // An allowance paid from this bank: the payment goes too (no longer deducted from the salary).

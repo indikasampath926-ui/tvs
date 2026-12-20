@@ -10,6 +10,8 @@ export interface SalaryInput {
   /** Allowances already paid out separately this month — deducted, so they are not paid twice. */
   allowancesPaid?: number;
   advances: number;
+  /** Deductions for the month (fines, damage, loan recovery …) — taken off the net pay; no money is paid out for them. */
+  deductions?: number;
 }
 
 /**
@@ -27,7 +29,7 @@ export function calcNetSalary(s: SalaryInput) {
   const otPay = (Number(s.overtimeHours) || 0) * (Number(s.overtimeRate) || 0);
   const allowances = Number(s.allowanceTotal) || 0;
   const gross = (Number(s.baseSalary) || 0) + otPay + allowances + (Number(s.commissionBonus) || 0) + (Number(s.laborEarnings) || 0);
-  const net = Math.max(0, gross - (Number(s.advances) || 0) - (Number(s.allowancesPaid) || 0));
+  const net = Math.max(0, gross - (Number(s.advances) || 0) - (Number(s.allowancesPaid) || 0) - (Number(s.deductions) || 0));
   return { otPay, allowances, gross, net };
 }
 
@@ -65,6 +67,12 @@ export const LABOR_EARNINGS_SQL = `(COALESCE((
  * SQL: salary advances deducted for staff `s` in a month (one ? parameter, the month YYYY-MM):
  * the amount typed on the payslip earlier (payroll_records p) + every dated advance in that month.
  */
+/** SQL: deductions for staff `s` in a month (one ? parameter, the month YYYY-MM). */
+export const DEDUCTIONS_SQL = `COALESCE((
+  SELECT SUM(sd.amount) FROM salary_deductions sd
+  WHERE sd.staff_id = s.id AND DATE_FORMAT(sd.ded_date, '%Y-%m') = ?
+), 0)`;
+
 export const ADVANCES_SQL = `(COALESCE(p.advances_deducted, 0) + COALESCE((
   SELECT SUM(sa.amount) FROM salary_advances sa
   WHERE sa.staff_id = s.id AND DATE_FORMAT(sa.adv_date, '%Y-%m') = ?

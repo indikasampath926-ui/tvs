@@ -1,12 +1,32 @@
 'use server';
 
-import { requirePermission } from '@/lib/session';
+import { getSessionUser, requirePermission } from '@/lib/session';
+import { hasPerm } from '@/lib/permissions';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, monthStr, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
-import { ADVANCES_SQL, LABOR_EARNINGS_SQL, calcNetSalary } from '@/lib/payroll';
+import { ADVANCES_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, calcNetSalary } from '@/lib/payroll';
 import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from '@/lib/allowances';
-import type { SalaryPayMethod } from '@/lib/types';
+import { assertAdvanceMonthOpen, removeSalaryAdvance } from '@/lib/salary-advances';
+import type { AdvanceStaffOption, SalaryPayMethod } from '@/lib/types';
+
+/**
+ * Employees for the Cash / Bank Ledger "Salary Advance" form, for a payroll month: whether that salary is paid (locked) and the advances
+ * given so far. Empty without the Payroll Add privilege.
+ */
+export async function listAdvanceStaff(month: string): Promise<AdvanceStaffOption[]> {
+  const user = await getSessionUser();
+  if (!user || !hasPerm(user.permissions, 'payroll', 'add')) return [];
+  const m = monthStr(month);
+  const rows = await query<{ id: number; name: string; employeeNo: string | null; salaryPaid: number; advanced: number }>(
+    `SELECT s.id, s.full_name AS name, s.employee_no AS employeeNo, COALESCE(p.is_paid, 0) AS salaryPaid,
+            ${ADVANCES_SQL} AS advanced
+     FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
+     WHERE s.is_active = 1 ORDER BY s.full_name`,
+    [m, m],
+  );
+  return rows.map((r) => ({ ...r, salaryPaid: Boolean(Number(r.salaryPaid)), advanced: Number(r.advanced) }));
+}
 
 export interface StaffInput {
   employeeNo?: string;
@@ -203,16 +223,17 @@ export async function markSalaryPaid(staffId: number, month: string, payment: Sa
         overtimeHours: number | null;
         commissionBonus: number | null;
         advances: number | null;
+        deductions: number | null;
         laborEarnings: number;
         isPaid: number | null;
       }>(
         `SELECT s.id, s.full_name AS name, s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate,
                 p.overtime_hours AS overtimeHours, p.commission_bonus AS commissionBonus,
-                ${ADVANCES_SQL} AS advances, p.is_paid AS isPaid,
+                ${ADVANCES_SQL} AS advances, ${DEDUCTIONS_SQL} AS deductions, p.is_paid AS isPaid,
                 ${LABOR_EARNINGS_SQL} AS laborEarnings
          FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
          WHERE s.id = ? FOR UPDATE`,
-        [m, m, m, m, id(staffId, 'Staff member')],
+        [m, m, m, m, m, id(staffId, 'Staff member')],
         conn,
       );
       if (!row) throw new UserError('Staff member not found.');
@@ -229,6 +250,7 @@ export async function markSalaryPaid(staffId: number, month: string, payment: Sa
         commissionBonus: row.commissionBonus ?? 0,
         laborEarnings: Number(row.laborEarnings) || 0,
         advances: Number(row.advances) || 0,
+        deductions: Number(row.deductions) || 0,
       });
       // From a bank: it must be one of the shop's banks, with enough in it.
       let bank: { id: number; name: string } | null = null;
@@ -241,7 +263,6 @@ export async function markSalaryPaid(staffId: number, month: string, payment: Sa
           conn,
         );
         if (!b) throw new UserError('Pick the bank the salary is paid from.');
-        if (net > Number(b.balance)) throw new UserError(`Only ${formatLKR(Number(b.balance))} in ${b.name} — the salary is ${formatLKR(net)}.`);
         bank = b;
       }
 
@@ -280,47 +301,95 @@ export async function markSalaryPaid(staffId: number, month: string, payment: Sa
   });
 }
 
-/** The month's payroll is paid → its advances are locked. */
-async function assertMonthOpen(staffId: number, date: string, name: string) {
-  const [p] = await query<{ isPaid: number }>('SELECT is_paid AS isPaid FROM payroll_records WHERE staff_id = ? AND payroll_month = ?', [
-    staffId,
-    date.slice(0, 7),
-  ]);
-  if (p?.isPaid) throw new UserError(`${name}'s salary for ${monthLabel(date.slice(0, 7))} is already paid — advances for that month are locked.`);
-}
-
-/** Record a salary advance on a date; it is deducted in that month's payroll. */
-export async function addSalaryAdvance(staffId: number, date: string, amount: number | string, note?: string) {
+/**
+ * Record a salary advance on a date; it is deducted in that month's payroll. Paid from:
+ *  - Cash → shown in the Cash Ledger as a Salary Advance (cash in hand goes down);
+ *  - Bank → a Bank Ledger withdrawal from that bank (category "Salary Advance"), linked to the advance — deleting either
+ *    removes both. Cash in hand is not changed. The bank may go negative (overdrawn).
+ */
+export async function addSalaryAdvance(staffId: number, date: string, amount: number | string, note?: string, payment: SalaryPayment = { method: 'Cash' }) {
   return runAction(async () => {
     await requirePermission('payroll', 'add');
     const s = await getStaffMember(staffId);
     const day = dateStr(date, 'Advance date');
-    const amt = num(amount, 'Advance amount', { min: 1 });
-    await assertMonthOpen(s.id, day, s.name);
-    await execute('INSERT INTO salary_advances (staff_id, adv_date, amount, note) VALUES (?, ?, ?, ?)', [
-      s.id,
-      day,
-      amt,
-      text(note, 'Note', { max: 255 }) || null,
-    ]);
-    await logActivity(undefined, 'Payroll', `Recorded salary advance of ${formatLKR(amt)} to ${s.name} on ${day}`);
-    return `Advance of ${formatLKR(amt)} recorded for ${s.name}`;
+    const amt = Math.round(num(amount, 'Advance amount', { min: 1 }) * 100) / 100;
+    const memo = text(note, 'Note', { max: 255 }) || null;
+    const method = oneOf(payment?.method ?? 'Cash', ['Cash', 'Bank'] as const, 'payment source');
+    return withTransaction(async (conn) => {
+      await assertAdvanceMonthOpen(s.id, day, s.name, conn);
+      let bank: { id: number; name: string } | null = null;
+      if (method === 'Bank') {
+        const [b] = await query<{ id: number; name: string }>('SELECT id, name FROM banks WHERE id = ? AND is_active = 1', [payment.bankId ? id(payment.bankId, 'Bank') : 0], conn);
+        if (!b) throw new UserError('Pick the bank the advance is paid from.');
+        bank = b;
+      }
+      const r = await execute('INSERT INTO salary_advances (staff_id, adv_date, amount, note, pay_method) VALUES (?, ?, ?, ?, ?)', [s.id, day, amt, memo, method], conn);
+      if (bank) {
+        await execute(`INSERT IGNORE INTO bank_withdrawal_categories (name, kind) VALUES ('Salary Advance', 'expense')`, [], conn);
+        await execute(
+          `INSERT INTO bank_transactions (bank_id, txn_date, txn_type, amount, description, category, salary_advance_id)
+           VALUES (?, ?, 'Withdrawal', ?, ?, 'Salary Advance', ?)`,
+          [bank.id, day, amt, `${s.name} — salary advance${memo ? ` — ${memo}` : ''}`.slice(0, 200), r.insertId],
+          conn,
+        );
+      }
+      await logActivity(
+        conn,
+        'Payroll',
+        `Recorded salary advance of ${formatLKR(amt)} to ${s.name} on ${day} — ${bank ? `from ${bank.name} (Bank Ledger)` : 'in cash (Cash Ledger)'}`,
+      );
+      return `Advance of ${formatLKR(amt)} recorded for ${s.name} — ${bank ? `withdrawn from ${bank.name} in the Bank Ledger` : 'cash out in the Cash Ledger'}`;
+    });
   });
 }
 
+/**
+ * Record a deduction from a staff member's pay on a date (fine, damage, loan recovery …): taken off that month's net pay.
+ * No money is paid out, so neither ledger changes. Locked once that month's salary is paid.
+ */
+export async function addSalaryDeduction(staffId: number, date: string, amount: number | string, reason: string) {
+  return runAction(async () => {
+    await requirePermission('payroll', 'add');
+    const s = await getStaffMember(staffId);
+    const day = dateStr(date, 'Deduction date');
+    const amt = Math.round(num(amount, 'Deduction amount', { min: 1 }) * 100) / 100;
+    const why = text(reason, 'Reason', { required: true, max: 150 });
+    return withTransaction(async (conn) => {
+      await assertAdvanceMonthOpen(s.id, day, s.name, conn);
+      await execute('INSERT INTO salary_deductions (staff_id, ded_date, amount, reason) VALUES (?, ?, ?, ?)', [s.id, day, amt, why], conn);
+      await logActivity(conn, 'Payroll', `Recorded deduction of ${formatLKR(amt)} from ${s.name}'s pay on ${day} (${why})`);
+      return `Deduction of ${formatLKR(amt)} recorded for ${s.name} — taken off the ${monthLabel(day.slice(0, 7))} salary`;
+    });
+  });
+}
+
+/** Delete a deduction — not once that month's salary is paid. */
+export async function deleteSalaryDeduction(deductionId: number) {
+  return runAction(async () => {
+    await requirePermission('payroll', 'delete');
+    const did = id(deductionId, 'Deduction');
+    return withTransaction(async (conn) => {
+      const [d] = await query<{ staffId: number; name: string; date: string; amount: number; reason: string }>(
+        `SELECT sd.staff_id AS staffId, s.full_name AS name, sd.ded_date AS date, sd.amount, sd.reason
+         FROM salary_deductions sd JOIN staff s ON s.id = sd.staff_id WHERE sd.id = ? FOR UPDATE`,
+        [did],
+        conn,
+      );
+      if (!d) throw new UserError('Deduction not found.');
+      await assertAdvanceMonthOpen(d.staffId, d.date, d.name, conn);
+      await execute('DELETE FROM salary_deductions WHERE id = ?', [did], conn);
+      await logActivity(conn, 'Payroll', `Deleted deduction of ${formatLKR(Number(d.amount))} from ${d.name}'s pay on ${d.date} (${d.reason})`);
+      return 'Deduction deleted';
+    });
+  });
+}
+
+/** Delete an advance (and its Bank Ledger withdrawal, if paid from a bank) — not once that month's salary is paid. */
 export async function deleteSalaryAdvance(advanceId: number) {
   return runAction(async () => {
     await requirePermission('payroll', 'delete');
     const aid = id(advanceId, 'Advance');
-    const [a] = await query<{ staffId: number; name: string; date: string; amount: number }>(
-      `SELECT sa.staff_id AS staffId, s.full_name AS name, sa.adv_date AS date, sa.amount
-       FROM salary_advances sa JOIN staff s ON s.id = sa.staff_id WHERE sa.id = ?`,
-      [aid],
-    );
-    if (!a) throw new UserError('Advance not found.');
-    await assertMonthOpen(a.staffId, a.date, a.name);
-    await execute('DELETE FROM salary_advances WHERE id = ?', [aid]);
-    await logActivity(undefined, 'Payroll', `Deleted salary advance of ${formatLKR(a.amount)} to ${a.name} on ${a.date}`);
-    return 'Advance deleted';
+    const r = await withTransaction((conn) => removeSalaryAdvance(conn, aid));
+    return r.bank ? `Advance deleted — taken off ${r.bank} in the Bank Ledger` : 'Advance deleted';
   });
 }

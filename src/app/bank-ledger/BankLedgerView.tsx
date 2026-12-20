@@ -19,11 +19,12 @@ import {
 import { addBank, addBankEntry, deleteBank, deleteBankTransaction, updateBank } from '@/actions/bank';
 import { useCan } from '@/components/Permissions';
 import { AllowancePaymentForm } from '@/components/AllowancePaymentForm';
+import { SalaryAdvancePaymentForm } from '@/components/SalaryAdvancePaymentForm';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { downloadCsv } from '@/lib/csv';
 import { formatLKR, isoDate } from '@/lib/format';
 import { downloadTablePdf } from '@/lib/tablePdf';
-import { ALLOWANCES_CATEGORY, BANK_CATEGORY_KIND_LABELS, bankProfit, kindFitsType, type Bank, type BankCategoryKind, type BankTransaction, type BankTxnType } from '@/lib/types';
+import { ALLOWANCES_CATEGORY, BANK_CATEGORY_KIND_LABELS, SALARY_ADVANCE_CATEGORY, bankProfit, kindFitsType, type Bank, type BankCategoryKind, type BankTransaction, type BankTxnType } from '@/lib/types';
 
 type Category = { name: string; kind: BankCategoryKind };
 
@@ -80,7 +81,11 @@ export function BankLedgerView({
         ? 'Salary payment — reversing it needs the Payroll Edit privilege'
         : t.allowancePaymentId && !can('payroll', 'delete')
           ? 'Allowance payment — deleting it needs the Payroll Delete privilege'
-          : null;
+          : t.purchasePaymentId && !can('purchases', 'edit')
+            ? 'Supplier payment — deleting it needs the Supplier Invoices Edit privilege'
+            : t.salaryAdvanceId && !can('payroll', 'delete')
+              ? 'Salary advance — deleting it needs the Payroll Delete privilege'
+              : null;
   const bankById = useMemo(() => new Map(banks.map((b) => [b.id, b])), [banks]);
   const ofBank = (t: BankTransaction) => !bankF || t.bankId === bankF;
   const shownBanks = bankF ? banks.filter((b) => b.id === bankF) : banks;
@@ -415,6 +420,8 @@ export function BankLedgerView({
                         {t.invoiceNumber && <div className="mt-0.5 text-[11px] text-slate-500">payment on {t.invoiceNumber}</div>}
                         {t.payrollRecordId && <div className="mt-0.5 text-[11px] text-slate-500">salary from Payroll</div>}
                         {t.allowancePaymentId && <div className="mt-0.5 text-[11px] text-slate-500">allowance from Payroll</div>}
+                        {t.purchasePaymentId && <div className="mt-0.5 text-[11px] text-slate-500">supplier payment from Supplier Invoices</div>}
+                        {t.salaryAdvanceId && <div className="mt-0.5 text-[11px] text-slate-500">salary advance from Payroll</div>}
                         {t.category && (
                           <div className="mt-0.5 text-[11px] font-medium text-slate-600">
                             {t.category}
@@ -438,7 +445,11 @@ export function BankLedgerView({
                                     ? `Reverse this salary payment of ${formatLKR(t.amount)}?\n\nIt is removed from this bank and the salary is marked unpaid again in Staff & Payroll.`
                                     : t.allowancePaymentId
                                       ? `Delete this allowance payment of ${formatLKR(t.amount)}?\n\nIt is removed from this bank and from Staff & Payroll → Allowances (no longer deducted from the salary).`
-                                      : `Delete this ${t.type} of ${formatLKR(t.amount)}?${t.expenseId ? '\n\nIts Cash Ledger line is deleted too (the cash comes back).' : ''}`,
+                                      : t.salaryAdvanceId
+                                        ? `Delete this salary advance of ${formatLKR(t.amount)}?\n\nIt is removed from this bank and from Staff & Payroll (no longer deducted from the salary).`
+                                        : t.purchasePaymentId
+                                        ? `Delete this supplier payment of ${formatLKR(t.amount)}?\n\nIt is removed from this bank and from the supplier invoice — ${formatLKR(t.amount)} is owed to the supplier again.`
+                                        : `Delete this ${t.type} of ${formatLKR(t.amount)}?${t.expenseId ? '\n\nIts Cash Ledger line is deleted too (the cash comes back).' : ''}`,
                               ) && run(() => deleteBankTransaction(t.id))
                             }
                             className="text-rose-400 hover:text-rose-700 disabled:opacity-30"
@@ -517,6 +528,8 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
   // "Allowances" pays an employee: it opens the employee / allowance fields and links the withdrawal to their payroll.
   const offerAllowance = type === 'Withdrawal' && can('payroll', 'add');
   const toAllowance = offerAllowance && category === ALLOWANCES_CATEGORY;
+  // "Salary Advance" pays an employee an advance: it opens the employee / amount fields and records it on their payroll.
+  const toAdvance = offerAllowance && category === SALARY_ADVANCE_CATEGORY;
 
   const bankField = (
     <div>
@@ -557,8 +570,8 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
     </div>
   );
 
-  // "Allowances" is added below as its own option, so it is never saved as a plain withdrawal with no employee.
-  const fitting = categories.filter((c) => kindFitsType(c.kind, type) && c.name !== ALLOWANCES_CATEGORY);
+  // "Allowances" and "Salary Advance" are added below as their own options, so they are never saved as a plain withdrawal with no employee.
+  const fitting = categories.filter((c) => kindFitsType(c.kind, type) && c.name !== ALLOWANCES_CATEGORY && c.name !== SALARY_ADVANCE_CATEGORY);
   const categoryField = (
     <div>
       <label className={labelCls}>
@@ -579,6 +592,7 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
                     </option>
                   ))}
                   {withAllowance && <option value={ALLOWANCES_CATEGORY}>{ALLOWANCES_CATEGORY} (pay an employee)</option>}
+                  {withAllowance && <option value={SALARY_ADVANCE_CATEGORY}>{SALARY_ADVANCE_CATEGORY} (pay an employee)</option>}
                 </optgroup>
               )
             );
@@ -597,6 +611,11 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
           Pick the employee and allowance below — the withdrawal is linked to their payroll month and deducted from that salary.
         </p>
       )}
+      {toAdvance && (
+        <p className="mt-1 text-[11px] text-violet-700">
+          Pick the employee and amount below — the advance is paid from this bank and taken off their salary for the month of the date.
+        </p>
+      )}
     </div>
   );
 
@@ -608,6 +627,17 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
         {typeField}
         {categoryField}
         <AllowancePaymentForm bankId={bankId} onDone={onDone} onCancel={onDone} />
+      </div>
+    );
+
+  // Salary advance: employee, date and amount — saved as an advance on their payroll, paid from this bank.
+  if (toAdvance)
+    return (
+      <div className="space-y-3 p-5">
+        {bankField}
+        {typeField}
+        {categoryField}
+        <SalaryAdvancePaymentForm bankId={bankId} onDone={onDone} onCancel={onDone} />
       </div>
     );
 
@@ -641,6 +671,21 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
           />
         </div>
       </div>
+      {(() => {
+        // Allowed, but say so: the bank will show a negative (overdrawn) balance.
+        const b = banks.find((x) => x.id === bankId);
+        const after = b ? Math.round((b.balance - amt) * 100) / 100 : 0;
+        return (
+          type === 'Withdrawal' &&
+          b &&
+          amt > 0 &&
+          after < 0 && (
+            <p className="-mt-1 text-[11px] text-amber-700">
+              More than the {formatLKR(b.balance)} in {b.name} — its balance will be <strong className="text-rose-600">{formatLKR(after)}</strong> (overdrawn).
+            </p>
+          )
+        );
+      })()}
       <div>
         <label className={labelCls}>Description</label>
         <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={150} placeholder="Optional — e.g. slip no." className={inputCls} />

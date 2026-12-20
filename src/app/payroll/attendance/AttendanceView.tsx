@@ -6,6 +6,7 @@ import { CalendarCheck, ChevronLeft, ChevronRight, Save } from 'lucide-react';
 import { saveAttendance } from '@/actions/attendance';
 import { EmptyRow, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { isoDate, monthLabel } from '@/lib/format';
+import { AttendanceChart } from './AttendanceChart';
 import { ATTENDANCE_STATUSES, type AttendanceRow, type AttendanceStatus, type AttendanceSummary } from '@/lib/types';
 
 const STATUS_STYLE: Record<AttendanceStatus, { on: string; label: string }> = {
@@ -178,6 +179,9 @@ export function AttendanceView({ date, day, month }: { date: string; day: Attend
           </table>
         </div>
       </div>
+
+      {/* Colour-coded chart of the day and the month — read-only. */}
+      <AttendanceChart date={date} dayCounts={counts} notMarked={notMarked} month={month} />
 
       <div className={`${cardCls} overflow-hidden`}>
         <div className="border-b border-slate-200 px-5 py-3">

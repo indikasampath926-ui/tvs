@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createPartsSale } from '@/actions/billing';
-import { addStaff, markSalaryPaid, markStaffResigned, savePayroll, setStaffEmployeeNo } from '@/actions/payroll';
+import {
+  addSalaryAdvance,
+  addSalaryDeduction,
+  addStaff,
+  deleteSalaryAdvance,
+  deleteSalaryDeduction,
+  listAdvanceStaff,
+  markSalaryPaid, markStaffResigned, savePayroll, setStaffEmployeeNo } from '@/actions/payroll';
 import {
   addAllowanceType,
   deleteAllowancePayment,
@@ -12,7 +19,7 @@ import {
   updateAllowanceType,
 } from '@/actions/allowances';
 import { saveAttendance } from '@/actions/attendance';
-import { addBank, addBankEntry, deleteBankTransaction, updateBank } from '@/actions/bank';
+import { addBank, addBankEntry, deleteBankTransaction } from '@/actions/bank';
 import { addExpense, deleteExpense } from '@/actions/expenses';
 import { getIncentiveInvoice, savePartsIncentive, setPartLineEmployee } from '@/actions/parts-incentive';
 import {
@@ -24,6 +31,9 @@ import {
   getPartsIncentiveLines,
   getPartsIncentives,
   getPayroll,
+  getAdvancesPage,
+  getSalaryAdvances,
+  getSalaryDeductions,
 } from '@/lib/data';
 import { isoDate } from '@/lib/format';
 import { bankProfit } from '@/lib/types';
@@ -249,21 +259,105 @@ describe('allowances and paying salaries by cash or bank', () => {
     ok(await addBank({ name: 'BOC', openingBalance: 40000 }));
     const bank = (await getBanks())[0];
     fails(await markSalaryPaid(id, month, { method: 'Bank' }), /Bank/);
-    fails(await markSalaryPaid(id, month, { method: 'Bank', bankId: bank.id }), /Only Rs\. 40,000\.00 in BOC/);
-    ok(await updateBank(bank.id, { name: 'BOC', openingBalance: 100000 }));
+    // A 58,000 salary from a bank holding 40,000 is allowed: the bank is overdrawn.
     ok(await markSalaryPaid(id, month, { method: 'Bank', bankId: bank.id }));
     expect(await row(id)).toMatchObject({ isPaid: true, payMethod: 'Bank', bankName: 'BOC' });
     const [txn] = await getBankTransactions();
     expect(txn).toMatchObject({ type: 'Withdrawal', amount: 58000, category: 'Salaries', categoryKind: 'expense' });
     expect(txn.payrollRecordId).toBeTruthy();
-    expect((await getBanks())[0].balance).toBe(42000);
+    expect((await getBanks())[0].balance).toBe(-18000);
     expect(await getCashOpening(isoDate(1))).toBe(0); // not cash
     expect(bankProfit(await getBankTransactions()).expenses).toBe(58000);
     fails(await markSalaryPaid(id, month, { method: 'Bank', bankId: bank.id }), /already been paid/);
 
     ok(await deleteBankTransaction(txn.id));
     expect(await row(id)).toMatchObject({ isPaid: false, payMethod: null });
-    expect((await getBanks())[0].balance).toBe(100000);
+    expect((await getBanks())[0].balance).toBe(40000);
+  });
+
+  it('a salary advance is paid from the Cash Ledger or a bank, and deducted from the salary either way', async () => {
+    const id = await staffWithAllowances(); // net 58,000 before advances
+    ok(await addBank({ name: 'BOC', openingBalance: 10000 }));
+    const bank = (await getBanks())[0];
+    const day = isoDate();
+    fails(await addSalaryAdvance(id, day, 1000, '', { method: 'Bank' }), /Pick the bank/);
+    ok(await addSalaryAdvance(id, day, 5000, 'Cash advance')); // default: Cash
+    ok(await addSalaryAdvance(id, day, 3000, 'Bank advance', { method: 'Bank', bankId: bank.id }));
+
+    // Cash: Cash Ledger only (cash in hand may go negative). Bank: a withdrawal under "Salary Advance", cash untouched.
+    expect(await getCashOpening(isoDate(1))).toBe(-5000);
+    expect((await getBanks())[0].balance).toBe(7000);
+    const [txn] = await getBankTransactions();
+    expect(txn).toMatchObject({ type: 'Withdrawal', amount: 3000, category: 'Salary Advance', categoryKind: 'expense' });
+    expect(txn.salaryAdvanceId).toBeTruthy();
+    expect((await getSalaryAdvances(month)).map((a) => [a.amount, a.method, a.bankName])).toEqual([
+      [5000, 'Cash', null],
+      [3000, 'Bank', 'BOC'],
+    ]);
+    // Both are deducted from the salary.
+    expect(calcNetSalary(await row(id))).toMatchObject({ gross: 58000, net: 50000 });
+
+    // Deleting the bank withdrawal removes the advance; deleting the cash advance puts the cash back.
+    ok(await deleteBankTransaction(txn.id));
+    expect((await getBanks())[0].balance).toBe(10000);
+    expect(calcNetSalary(await row(id)).net).toBe(53000);
+    ok(await deleteSalaryAdvance((await getSalaryAdvances(month))[0].id));
+    expect(await getCashOpening(isoDate(1))).toBe(0);
+
+    // Once the salary is paid, a bank advance for that month is locked — in the Bank Ledger too.
+    ok(await addSalaryAdvance(id, day, 2000, '', { method: 'Bank', bankId: bank.id }));
+    ok(await markSalaryPaid(id, month, { method: 'Bank', bankId: bank.id }));
+    const adv = (await getBankTransactions()).find((t) => t.salaryAdvanceId)!;
+    fails(await deleteBankTransaction(adv.id), /already paid/);
+    expect((await getBanks())[0].balance).toBe(10000 - 2000 - 56000);
+  });
+
+  it('the Cash / Bank Ledger "Salary Advance" form lists employees for the month, and a loose Salary Advance withdrawal is refused', async () => {
+    const id = await staffWithAllowances();
+    ok(await addBank({ name: 'BOC', openingBalance: 10000 }));
+    const bank = (await getBanks())[0];
+    const day = isoDate();
+    expect((await listAdvanceStaff(month)).find((s) => s.id === id)).toMatchObject({ salaryPaid: false, advanced: 0 });
+
+    ok(await addSalaryAdvance(id, day, 2500, 'From the Bank Ledger', { method: 'Bank', bankId: bank.id }));
+    expect((await listAdvanceStaff(month)).find((s) => s.id === id)).toMatchObject({ advanced: 2500 });
+    // Only through the form, so it is always on someone's payroll.
+    fails(
+      await addBankEntry({ bankId: bank.id, date: day, type: 'Withdrawal', amount: 100, category: 'Salary Advance' }),
+      /Salary advances are paid to an employee/,
+    );
+
+    ok(await markSalaryPaid(id, month, { method: 'Cash' }));
+    expect((await listAdvanceStaff(month)).find((s) => s.id === id)).toMatchObject({ salaryPaid: true });
+  });
+
+  it('a deduction is taken off the net pay without touching the Cash or Bank Ledger, and locks once paid', async () => {
+    const id = await staffWithAllowances(); // net 58,000
+    ok(await addBank({ name: 'BOC', openingBalance: 10000 }));
+    const bank = (await getBanks())[0];
+    const day = isoDate();
+    fails(await addSalaryDeduction(id, day, 500, ''), /Reason/);
+    ok(await addSalaryDeduction(id, day, 1500, 'Damaged helmet'));
+    ok(await addSalaryAdvance(id, day, 2000, '', { method: 'Bank', bankId: bank.id }));
+
+    expect((await getSalaryDeductions(month)).map((d) => [d.amount, d.reason])).toEqual([[1500, 'Damaged helmet']]);
+    expect(await row(id)).toMatchObject({ deductions: 1500, advances: 2000 });
+    expect(calcNetSalary(await row(id))).toMatchObject({ gross: 58000, net: 54500 });
+    // No money moves for a deduction.
+    expect(await getCashOpening(isoDate(1))).toBe(0);
+    expect((await getBanks())[0].balance).toBe(8000);
+
+    const page = await getAdvancesPage(month);
+    expect(page.advances).toHaveLength(1);
+    expect(page.deductions).toHaveLength(1);
+    expect(page.staff.find((s) => s.id === id)).toMatchObject({ salaryPaid: false });
+
+    // Paying the salary pays the net after the deduction; then the month is locked.
+    ok(await markSalaryPaid(id, month, { method: 'Bank', bankId: bank.id }));
+    expect((await getBanks())[0].balance).toBe(8000 - 54500);
+    expect((await getAdvancesPage(month)).staff.find((s) => s.id === id)).toMatchObject({ salaryPaid: true });
+    fails(await addSalaryDeduction(id, day, 100, 'Late'), /locked/);
+    fails(await deleteSalaryDeduction((await getSalaryDeductions(month))[0].id), /locked/);
   });
 });
 
@@ -349,13 +443,12 @@ describe('Allowances tab: assigning employees and paying allowances on their own
     const bank = (await getBanks())[0];
     const pay = { staffId: saman, allowanceId: fuel.id, month, date: isoDate(), amount: 2500, method: 'Bank' as const };
     fails(await recordAllowancePayment(pay), /bank/i);
-    fails(await recordAllowancePayment({ ...pay, bankId: bank.id }), /Only Rs\. 1,000\.00 in BOC/);
-    ok(await updateBank(bank.id, { name: 'BOC', openingBalance: 10000 }));
+    // More than the bank holds (1,000) is allowed: the bank goes negative.
     ok(await recordAllowancePayment({ ...pay, bankId: bank.id }));
     const [txn] = await getBankTransactions();
     expect(txn).toMatchObject({ type: 'Withdrawal', amount: 2500, category: 'Allowances', categoryKind: 'expense' });
     expect(txn.allowancePaymentId).toBeTruthy();
-    expect((await getBanks())[0].balance).toBe(7500);
+    expect((await getBanks())[0].balance).toBe(-1500);
     expect(await getCashOpening(isoDate(1))).toBe(0);
     expect((await getAllowancesPage(month)).payments[0]).toMatchObject({ method: 'Bank', bankName: 'BOC', amount: 2500 });
     signInAs(u.manager);
@@ -366,7 +459,7 @@ describe('Allowances tab: assigning employees and paying allowances on their own
 
     ok(await deleteBankTransaction(txn.id));
     expect(await query('SELECT id FROM allowance_payments')).toHaveLength(0);
-    expect((await getBanks())[0].balance).toBe(10000);
+    expect((await getBanks())[0].balance).toBe(1000);
   });
 
   it('Cash / Bank Ledger forms: list what is due, pay it linked to the payslip, and refuse loose "Allowances" entries', async () => {

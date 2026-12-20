@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, isoDate } from '@/lib/format';
+import { refreshPurchase, removeSupplierPayment } from '@/lib/supplier-payments';
 import type { ChequeStatus, PayStatus, PurchasePayType, SupplierPayMethod } from '@/lib/types';
 
 // Kept here (not imported as values) so these server actions never depend on another module's runtime values.
@@ -283,7 +284,7 @@ export async function updatePurchaseInvoice(purchaseId: number, input: PurchaseI
   });
 }
 
-/** Delete a supplier invoice entered by mistake: its parts come out of stock and its payments are removed (Cash Ledger too). */
+/** Delete a supplier invoice entered by mistake: its parts come out of stock and its payments are removed (Cash / Bank Ledger too). */
 export async function deletePurchaseInvoice(purchaseId: number) {
   return runAction(async () => {
     await requirePermission('purchases', 'delete');
@@ -298,6 +299,12 @@ export async function deletePurchaseInvoice(purchaseId: number) {
       const out = await stockOut(conn, pid);
       if (out.short.length) throw new UserError(shortMsg(out.short, 'delete this bill'));
       await out.apply();
+      // Payments made from a bank: their Bank Ledger withdrawals go first.
+      await execute(
+        'DELETE t FROM bank_transactions t JOIN purchase_payments pp ON pp.id = t.purchase_payment_id WHERE pp.purchase_id = ?',
+        [pid],
+        conn,
+      );
       await execute('DELETE FROM purchase_invoices WHERE id = ?', [pid], conn); // lines and payments go with it
       await logActivity(conn, 'Purchases', `Deleted supplier invoice${p.billNo ? ` ${p.billNo}` : ''} from ${p.supplier} (${formatLKR(Number(p.total))})`);
       return 'Supplier invoice deleted — its parts were taken out of stock';
@@ -305,29 +312,21 @@ export async function deletePurchaseInvoice(purchaseId: number) {
   });
 }
 
-/** After payments change: paid amount, status (Pending → In Progress → Done) and paid date from the payments. */
-async function refreshPurchase(conn: Parameters<typeof execute>[2], purchaseId: number) {
-  await execute(
-    `UPDATE purchase_invoices pi
-        JOIN (SELECT COALESCE(SUM(amount), 0) AS paid, MAX(pay_date) AS last FROM purchase_payments WHERE purchase_id = ?) x
-     SET pi.paid_amount = x.paid,
-         pi.status = IF(x.paid >= pi.total, 'Done', IF(x.paid > 0, 'In Progress', 'Pending')),
-         pi.paid_date = IF(x.paid >= pi.total, x.last, NULL)
-     WHERE pi.id = ?`,
-    [purchaseId, purchaseId],
-    conn,
-  );
-}
-
 export interface SupplierPaymentInput {
   amount: number | string;
   method: SupplierPayMethod;
   date: string;
   chequeNo?: string;
+  /** Bank Transfer / Cheque: the bank it is paid from — recorded as a Bank Ledger withdrawal. */
+  bankId?: number | null;
   note?: string;
 }
 
-/** Pay a supplier bill (all or part). Cash payments are taken out of the Cash Ledger on that date; bank / cheque are not. */
+/**
+ * Pay a supplier bill (all or part). Cash → taken out of the Cash Ledger on that date. Bank Transfer / Cheque → a Bank
+ * Ledger withdrawal from the chosen bank on that date (category "Supplier Payment"), linked to the payment: removing the
+ * payment (or the bill) removes it, and deleting it in the Bank Ledger removes the payment.
+ */
 export async function recordSupplierPayment(purchaseId: number, input: SupplierPaymentInput) {
   return runAction(async () => {
     await requirePermission('purchases', 'edit');
@@ -350,41 +349,61 @@ export async function recordSupplierPayment(purchaseId: number, input: SupplierP
       const balance = round2(Number(p.total) - Number(p.paid));
       if (balance <= 0) throw new UserError('This bill is already fully paid.');
       if (amount > balance) throw new UserError(`Amount (${formatLKR(amount)}) is more than the balance (${formatLKR(balance)}).`);
-      await execute(
+
+      // Bank Transfer / Cheque: paid from a bank (it may go below zero — the Bank Ledger then shows it overdrawn).
+      let bank: { id: number; name: string } | null = null;
+      if (method !== 'Cash') {
+        const [b] = await query<{ id: number; name: string; balance: number }>(
+          `SELECT b.id, b.name, b.opening_balance + COALESCE((SELECT SUM(CASE WHEN t.txn_type = 'Withdrawal' THEN -t.amount ELSE t.amount END)
+                   FROM bank_transactions t WHERE t.bank_id = b.id), 0) AS balance
+           FROM banks b WHERE b.id = ? AND b.is_active = 1`,
+          [input.bankId ? id(input.bankId, 'Bank') : 0],
+          conn,
+        );
+        if (!b) throw new UserError(`Pick the bank the ${method === 'Cheque' ? 'cheque' : 'transfer'} is paid from.`);
+        bank = { id: b.id, name: b.name };
+      }
+
+      const r = await execute(
         'INSERT INTO purchase_payments (purchase_id, pay_date, amount, method, cheque_no, note) VALUES (?, ?, ?, ?, ?, ?)',
         [pid, date, amount, method, chequeNo, note],
         conn,
       );
+      if (bank) {
+        await execute(`INSERT IGNORE INTO bank_withdrawal_categories (name, kind) VALUES ('Supplier Payment', 'expense')`, [], conn);
+        await execute(
+          `INSERT INTO bank_transactions (bank_id, txn_date, txn_type, amount, description, category, purchase_payment_id)
+           VALUES (?, ?, 'Withdrawal', ?, ?, 'Supplier Payment', ?)`,
+          [
+            bank.id,
+            date,
+            amount,
+            `${p.supplier}${p.billNo ? ` — invoice ${p.billNo}` : ''} (${method}${chequeNo ? ` #${chequeNo}` : ''})`.slice(0, 200),
+            r.insertId,
+          ],
+          conn,
+        );
+      }
       await refreshPurchase(conn, pid);
       const left = round2(balance - amount);
+      const where = bank ? ` from ${bank.name} (Bank Ledger)` : method === 'Cash' ? ' (Cash Ledger)' : '';
       await logActivity(
         conn,
         'Purchases',
-        `Paid ${formatLKR(amount)} (${method}${chequeNo ? ` #${chequeNo}` : ''}) to ${p.supplier}${p.billNo ? ` for invoice ${p.billNo}` : ''}${left > 0 ? ` • balance ${formatLKR(left)}` : ' • fully paid'}`,
+        `Paid ${formatLKR(amount)} (${method}${chequeNo ? ` #${chequeNo}` : ''}) to ${p.supplier}${p.billNo ? ` for invoice ${p.billNo}` : ''}${where}${left > 0 ? ` • balance ${formatLKR(left)}` : ' • fully paid'}`,
       );
-      return `${formatLKR(amount)} paid to ${p.supplier}${left > 0 ? ` — balance ${formatLKR(left)}` : ' — bill fully paid'}`;
+      return `${formatLKR(amount)} paid to ${p.supplier}${bank ? ` — withdrawn from ${bank.name} in the Bank Ledger` : ''}${left > 0 ? ` — balance ${formatLKR(left)}` : ' — bill fully paid'}`;
     });
   });
 }
 
-/** Undo a supplier payment entered by mistake (the Cash Ledger is corrected too). */
+/** Undo a supplier payment entered by mistake (its Cash Ledger line or Bank Ledger withdrawal goes too). */
 export async function deleteSupplierPayment(paymentId: number) {
   return runAction(async () => {
     await requirePermission('purchases', 'edit');
-    return withTransaction(async (conn) => {
-      const [pp] = await query<{ purchaseId: number; amount: number; method: string; supplier: string; type: string }>(
-        `SELECT pp.purchase_id AS purchaseId, pp.amount, pp.method, s.name AS supplier, pi.payment_type AS type
-         FROM purchase_payments pp JOIN purchase_invoices pi ON pi.id = pp.purchase_id JOIN suppliers s ON s.id = pi.supplier_id WHERE pp.id = ?`,
-        [id(paymentId, 'Payment')],
-        conn,
-      );
-      if (!pp) throw new UserError('Payment not found.');
-      if (pp.type === 'Cash') throw new UserError('This is a cash bill paid on the spot — its payment cannot be removed.');
-      await execute('DELETE FROM purchase_payments WHERE id = ?', [paymentId], conn);
-      await refreshPurchase(conn, pp.purchaseId);
-      await logActivity(conn, 'Purchases', `Removed ${pp.method} payment of ${formatLKR(Number(pp.amount))} to ${pp.supplier}`);
-      return 'Payment removed';
-    });
+    const pid = id(paymentId, 'Payment');
+    const r = await withTransaction((conn) => removeSupplierPayment(conn, pid));
+    return r.bank ? `Payment removed — taken off ${r.bank} in the Bank Ledger` : 'Payment removed';
   });
 }
 

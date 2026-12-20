@@ -6,6 +6,7 @@ import { deleteSupplierPayment, recordSupplierPayment } from '@/actions/purchase
 import { formatLKR, isoDate } from '@/lib/format';
 import type { PurchaseInvoice, SupplierPayMethod } from '@/lib/types';
 import { useCan } from './Permissions';
+import { usePaymentBanks } from './usePaymentBanks';
 import { Badge, Modal, ModalFooter, btn, inputCls, labelCls, useAction } from './ui';
 
 const METHODS: SupplierPayMethod[] = ['Cash', 'Bank Transfer', 'Cheque'];
@@ -52,6 +53,11 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
   const [date, setDate] = useState(isoDate());
   const [chequeNo, setChequeNo] = useState(bill.paymentType === 'Cheque' ? (bill.chequeNo ?? '') : '');
   const [note, setNote] = useState('');
+  // Bank Transfer / Cheque: the bank it is paid from — a Bank Ledger withdrawal is recorded for it.
+  const banks = usePaymentBanks();
+  const [bankId, setBankId] = useState(0);
+  const bank = bankId || (banks.length === 1 ? banks[0].id : 0);
+  const fromBank = method !== 'Cash';
   const can = useCan();
   const { pending, run } = useAction();
   const amt = Number(amount) || 0;
@@ -60,7 +66,7 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => recordSupplierPayment(bill.id, { amount: amt, method, date, chequeNo, note }), onClose);
+        run(() => recordSupplierPayment(bill.id, { amount: amt, method, date, chequeNo, bankId: fromBank ? bank : null, note }), onClose);
       }}
       className="space-y-4 p-6"
     >
@@ -88,6 +94,7 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
                 <span className="text-slate-600">
                   {p.date} • <strong className="text-slate-800">{p.method}</strong>
                   {p.chequeNo && ` #${p.chequeNo}`}
+                  {p.bankName && <span className="text-slate-500"> • {p.bankName}</span>}
                   {p.note && <span className="text-slate-400"> — {p.note}</span>}
                 </span>
                 <span className="flex items-center gap-2">
@@ -99,7 +106,7 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
                       disabled={pending}
                       onClick={() =>
                         confirm(
-                          `Remove the ${p.method} payment of ${formatLKR(p.amount)} on ${p.date}?${p.method === 'Cash' ? '\n\nIt is taken off the Cash Ledger too.' : ''}`,
+                          `Remove the ${p.method} payment of ${formatLKR(p.amount)} on ${p.date}?${p.method === 'Cash' ? '\n\nIt is taken off the Cash Ledger too.' : p.bankName ? `\n\nIts withdrawal from ${p.bankName} is taken off the Bank Ledger too.` : ''}`,
                         ) && run(() => deleteSupplierPayment(p.id))
                       }
                       className="text-slate-300 hover:text-rose-600"
@@ -154,9 +161,26 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
             <p className={`mt-1.5 text-[11px] ${method === 'Cash' ? 'text-amber-700' : 'text-slate-500'}`}>
               {method === 'Cash'
                 ? `Cash — taken out of the Cash Ledger on ${date || 'the payment date'}.`
-                : 'Bank / cheque — not counted in the Cash Ledger (cash in hand).'}
+                : `${method} — recorded in the Bank Ledger as a withdrawal from the bank below on ${date || 'the payment date'} (category Supplier Payment). Cash in hand is not changed.`}
             </p>
           </div>
+          {fromBank && (
+            <div>
+              <label className={labelCls}>Paid From (Bank) *</label>
+              {banks.length ? (
+                <select required value={bank} onChange={(e) => setBankId(Number(e.target.value))} className={inputCls}>
+                  <option value={0}>— Pick the bank —</option>
+                  {banks.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-[11px] text-rose-600">No banks yet — add one in the Bank Ledger first.</p>
+              )}
+            </div>
+          )}
           {method === 'Cheque' && (
             <div>
               <label className={labelCls}>Cheque No *</label>
@@ -171,7 +195,7 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
             onCancel={onClose}
             submitLabel={amt > 0 && amt < balance ? `Pay ${formatLKR(amt)} (part)` : `Pay ${formatLKR(amt || balance)}`}
             pending={pending}
-            disabled={amt <= 0 || amt > balance}
+            disabled={amt <= 0 || amt > balance || (fromBank && !bank)}
             variant="success"
           />
         </>
