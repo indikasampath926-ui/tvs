@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Download, Pencil, Plus, Search, Upload } from 'lucide-react';
+import { useDeferredValue, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Search, Upload } from 'lucide-react';
 import { addPart, restockPart, updatePart, type PartInput } from '@/actions/inventory';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { downloadCsv } from '@/lib/csv';
@@ -11,6 +11,9 @@ import { PART_CATEGORIES, WARRANTY_SUGGESTIONS, type Part } from '@/lib/types';
 import { ImportPartsModal } from './ImportPartsModal';
 
 /** A part is on the warranty side when its Warranty is set and is not "No warranty". */
+/** Rows per page; 0 = all. A long catalogue (13,000+ parts) is paged so the screen stays quick — every part is still reachable. */
+const PAGE_SIZES = [100, 500, 1000, 0] as const;
+
 const hasWarranty = (p: Part) => !!p.warranty?.trim() && !/^no\b/i.test(p.warranty.trim());
 
 export function InventoryView({ parts }: { parts: Part[] }) {
@@ -18,6 +21,10 @@ export function InventoryView({ parts }: { parts: Part[] }) {
   const [lowOnly, setLowOnly] = useState(false);
   const [editing, setEditing] = useState<Part | 'new' | null>(null);
   const [restock, setRestock] = useState<Part | null>(null);
+  const [pageSize, setPageSize] = useState<number>(500);
+  const [page, setPage] = useState(1);
+  // Typing stays smooth on a big catalogue: the list filters a moment behind the search box.
+  const query = useDeferredValue(q);
   const [importOpen, setImportOpen] = useState(false);
   // Two sides of the stock: parts that carry a warranty and parts that don't.
   const [side, setSide] = useState<'all' | 'warranty' | 'none'>('all');
@@ -25,9 +32,13 @@ export function InventoryView({ parts }: { parts: Part[] }) {
   const sideParts = useMemo(() => (side === 'all' ? parts : parts.filter((p) => hasWarranty(p) === (side === 'warranty'))), [parts, side]);
 
   const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase();
+    const s = query.trim().toLowerCase();
     return sideParts.filter((p) => (!lowOnly || p.stock <= p.minStock) && (!s || [p.name, p.sku, p.category].some((v) => v.toLowerCase().includes(s))));
-  }, [sideParts, q, lowOnly]);
+  }, [sideParts, query, lowOnly]);
+  const pageCount = pageSize ? Math.max(1, Math.ceil(filtered.length / pageSize)) : 1;
+  const current = Math.min(page, pageCount);
+  const shown = pageSize ? filtered.slice((current - 1) * pageSize, current * pageSize) : filtered;
+  const firstShown = filtered.length ? (pageSize ? (current - 1) * pageSize + 1 : 1) : 0;
 
   const stockValue = sideParts.reduce((s, p) => s + p.costPrice * p.stock, 0);
   const lowCount = sideParts.filter((p) => p.stock <= p.minStock).length;
@@ -43,7 +54,10 @@ export function InventoryView({ parts }: { parts: Part[] }) {
         {sides.map((t) => (
           <button
             key={t.key}
-            onClick={() => setSide(t.key)}
+            onClick={() => {
+              setSide(t.key);
+              setPage(1);
+            }}
             className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${side === t.key ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'}`}
           >
             {t.key === 'warranty' && '🛡 '}
@@ -57,13 +71,24 @@ export function InventoryView({ parts }: { parts: Part[] }) {
             <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search spare parts by SKU, name, or category…"
               className={`${inputCls} pl-9`}
             />
           </div>
           <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-            <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} className="rounded" />
+            <input
+              type="checkbox"
+              checked={lowOnly}
+              onChange={(e) => {
+                setLowOnly(e.target.checked);
+                setPage(1);
+              }}
+              className="rounded"
+            />
             Low stock only ({lowCount})
           </label>
           <span className="text-xs text-slate-500">
@@ -116,7 +141,7 @@ export function InventoryView({ parts }: { parts: Part[] }) {
                       : 'No parts here.'}
                 </EmptyRow>
               )}
-              {filtered.map((p) => {
+              {shown.map((p) => {
                 const low = p.stock <= p.minStock;
                 return (
                   <tr key={p.id} className="hover:bg-slate-50/70">
@@ -149,6 +174,47 @@ export function InventoryView({ parts }: { parts: Part[] }) {
               })}
             </tbody>
           </table>
+        </div>
+        {/* Paging */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3 text-xs text-slate-500">
+          <span>
+            Showing <strong className="text-slate-800">{firstShown.toLocaleString()}</strong>–
+            <strong className="text-slate-800">{(firstShown ? firstShown + shown.length - 1 : 0).toLocaleString()}</strong> of{' '}
+            <strong className="text-slate-800">{filtered.length.toLocaleString()}</strong> part{filtered.length === 1 ? '' : 's'}
+            {filtered.length !== parts.length && <> (catalogue: {parts.length.toLocaleString()})</>}
+          </span>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5">
+              Rows per page
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+              >
+                {PAGE_SIZES.map((n) => (
+                  <option key={n} value={n}>
+                    {n ? n.toLocaleString() : 'All'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {pageCount > 1 && (
+              <>
+                <button onClick={() => setPage(current - 1)} disabled={current <= 1} className={btn('secondary', 'sm')} title="Previous page">
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="tabular-nums">
+                  Page {current.toLocaleString()} of {pageCount.toLocaleString()}
+                </span>
+                <button onClick={() => setPage(current + 1)} disabled={current >= pageCount} className={btn('secondary', 'sm')} title="Next page">
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 

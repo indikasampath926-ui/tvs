@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, id, oneOf, runAction, text } from '@/lib/action-utils';
 import { BANK_CATEGORY_KINDS, BANK_CATEGORY_KIND_LABELS, type BankCategoryKind } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 /**
  * Settings → Bank Categories: what a Bank Ledger entry was for.
@@ -48,6 +49,9 @@ export async function addBankCategory(name: string, kind: BankCategoryKind) {
 export async function updateBankCategory(categoryId: number, name: string, kind: BankCategoryKind) {
   return runAction(async () => {
     await requirePermission('settings', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('bank-categories.updateBankCategory', [categoryId, name, kind]);
+    if (held) return held;
     const old = await getCategory(categoryId);
     const c = clean(name, kind);
     await assertUnique(c.name, old.id);
@@ -77,6 +81,9 @@ export async function updateBankCategory(categoryId: number, name: string, kind:
 export async function deleteBankCategory(categoryId: number) {
   return runAction(async () => {
     await requirePermission('settings', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('bank-categories.deleteBankCategory', [categoryId]);
+    if (held) return held;
     const c = await getCategory(categoryId);
     const [used] = await query<{ n: number }>('SELECT COUNT(*) AS n FROM bank_transactions WHERE category = ?', [c.name]);
     if (Number(used?.n)) throw new UserError(`"${c.name}" is used by ${used.n} entr${Number(used.n) === 1 ? 'y' : 'ies'} — rename it instead.`);

@@ -10,6 +10,7 @@ import { removeAllowancePayment } from '@/lib/allowances';
 import { removeSupplierPayment } from '@/lib/supplier-payments';
 import { removeSalaryAdvance } from '@/lib/salary-advances';
 import { hasPerm } from '@/lib/permissions';
+import { holdForApproval } from '@/lib/approvals';
 
 export interface BankInput {
   name: string;
@@ -53,6 +54,9 @@ export async function addBank(input: BankInput) {
 export async function updateBank(bankId: number, input: BankInput) {
   return runAction(async () => {
     await requirePermission('bank', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('bank.updateBank', [bankId, input]);
+    if (held) return held;
     const cur = await getBank(bankId);
     const b = cleanBank(input);
     await execute('UPDATE banks SET name = ?, account_no = ?, branch = ?, opening_balance = ? WHERE id = ?', [
@@ -71,6 +75,9 @@ export async function updateBank(bankId: number, input: BankInput) {
 export async function deleteBank(bankId: number) {
   return runAction(async () => {
     await requirePermission('bank', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('bank.deleteBank', [bankId]);
+    if (held) return held;
     const b = await getBank(bankId);
     const [used] = await query('SELECT id FROM bank_transactions WHERE bank_id = ? LIMIT 1', [b.id]);
     if (used) throw new UserError(`${label(b)} has transactions — delete them first.`);
@@ -160,6 +167,9 @@ export async function addBankEntry(input: {
 export async function deleteBankTransaction(txnId: number) {
   return runAction(async () => {
     const user = await requirePermission('bank', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('bank.deleteBankTransaction', [txnId]);
+    if (held) return held;
     const [t] = await query<{
       id: number;
       amount: number;

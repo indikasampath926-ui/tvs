@@ -608,7 +608,12 @@ export function UserManual() {
                 <B>Restock</B> adds a quantity to stock quickly.
               </>,
               <>
-                <B>Import Spare Parts from CSV / Excel</B> adds or updates many parts at once. The export button downloads the current list in the same columns.
+                <B>Import Spare Parts from CSV / Excel</B> adds or updates many parts at once — up to 50,000 rows per file, sent in batches of 2,000. The
+                file can have any columns: after choosing it, match each column to a field (or Ignore). Only <B>SKU</B> is required, and only the
+                matched columns change — a file of SKU + Selling Price updates prices only, SKU + Stock Qty stock only; an empty cell leaves that
+                value as it is. New SKUs are added only when the file also has Part Name, Cost Price and Selling Price; otherwise they are skipped. If a
+                batch fails, the batches before it stay imported and the message says which rows to import again. The export button downloads the
+                current list in the same columns. The list shows 500 parts per page; change <B>Rows per page</B> (100, 500, 1,000 or All) at the bottom.
               </>,
             ]}
           />
@@ -882,6 +887,29 @@ export function UserManual() {
                 "Bank Ledger categories, each Income (deposits), Expense or Owner Drawings (withdrawals). Drawings don't count towards profit. Renaming one renames it on past entries; one in use can't be deleted, and can only switch between Expense and Owner Drawings",
               ],
               ['Activity History', 'Who did what and when, across the whole system'],
+            ]}
+          />
+          <H3>Approvals (Staff edits wait for an Admin)</H3>
+          <P>
+            In the sections an Admin turns on under <B>Approvals → Sections that need approval</B>, when a Manager, Cashier or Mechanic edits or deletes a
+            record the change is not saved yet: they see <B>Sent to an Admin for approval</B>, and it waits on the <B>Approvals</B> page (the menu shows how
+            many are waiting). Adding new records is never held. Admins&apos; own changes always apply at once.
+          </P>
+          <Steps
+            items={[
+              <>
+                An Admin opens <B>Approvals</B>: each request shows what it is, the record, who asked and the values they entered. <B>Approve</B> saves it
+                exactly as entered, with the usual checks; if a check fails (say, the record was deleted meanwhile) it stays waiting with the reason.
+              </>,
+              <>
+                <B>Reject</B> (with an optional reason) drops it — nothing changes. The person who asked can <B>Cancel request</B> while it is waiting, and
+                sees each result under <B>Reviewed</B>.
+              </>,
+              <>
+                Approved changes appear in Activity History as &quot;Requested by … (approved by …)&quot;. To start with, approval is on for customers,
+                quotations, invoices, the Bank and Cash Ledgers, spare parts, supplier invoices, payroll, parts incentive and settings, and off for job cards,
+                attendance and service reminders.
+              </>,
             ]}
           />
         </Section>

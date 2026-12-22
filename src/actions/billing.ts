@@ -10,6 +10,7 @@ import { reminderNote, saveInvoiceReminder } from '@/lib/reminders';
 import { getInvoices } from '@/lib/data';
 import { addInvoicePayments, checkPaymentBanks, reverseInvoicePayment } from '@/lib/invoice-payments';
 import { BANKED_METHODS, SETTLEMENT_METHODS, type Invoice, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -328,6 +329,9 @@ export async function recordCreditPayment(invoiceId: number, input: { payments: 
 export async function reverseInvoicePaymentAction(paymentId: number) {
   return runAction(async () => {
     await requirePermission('billing', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('billing.reverseInvoicePaymentAction', [paymentId]);
+    if (held) return held;
     return withTransaction(async (conn) => {
       const r = await reverseInvoicePayment(conn, paymentId);
       return `Payment of ${formatLKR(r.amount)} reversed on ${r.invoiceNumber}${r.bank ? ` — removed from ${r.bank} in the Bank Ledger` : ''}`;
@@ -354,6 +358,9 @@ export interface UpdateJobInvoiceInput {
 export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
   return runAction(async () => {
     await requirePermission('billing', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('billing.updateJobInvoice', [input]);
+    if (held) return held;
     const jobCardId = id(input.jobCardId, 'Job card');
     const discount = num(input.discount || 0, 'Discount', { min: 0 });
     const reminderDate = input.reminderDate ? dateStr(input.reminderDate, 'Service reminder date') : null;

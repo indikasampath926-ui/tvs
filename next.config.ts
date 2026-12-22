@@ -3,7 +3,7 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   serverExternalPackages: ['mysql2'],
   experimental: {
-    // Inventory CSV/Excel import sends up to 5,000 rows in one request (default limit is 1 MB).
+    // Inventory CSV/Excel import sends batches of 2,000 rows (well under this; Vercel itself caps a request at 4.5 MB).
     serverActions: { bodySizeLimit: '5mb' },
   },
   async redirects() {

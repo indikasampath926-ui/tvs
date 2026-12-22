@@ -4,6 +4,7 @@ import { getSessionUser, requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, id, runAction, text } from '@/lib/action-utils';
 import type { FuelType } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 /** The Model dropdown: the list from Settings → Bike Models, with each model's bike type. */
 export async function listBikeModels(): Promise<{ name: string; fuelType: FuelType | null }[]> {
@@ -45,6 +46,9 @@ export async function addBikeModel(name: string, fuelType: FuelType) {
 export async function updateBikeModel(modelId: number, name: string, fuelType: FuelType | null) {
   return runAction(async () => {
     await requirePermission('settings', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('bike-models.updateBikeModel', [modelId, name, fuelType]);
+    if (held) return held;
     const mid = id(modelId, 'Bike model');
     const old = await findName(mid);
     const model = text(name, 'Model name', { required: true, max: 100 }).replace(/\s+/g, ' ');
@@ -63,6 +67,9 @@ export async function updateBikeModel(modelId: number, name: string, fuelType: F
 export async function deleteBikeModel(modelId: number) {
   return runAction(async () => {
     await requirePermission('settings', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('bike-models.deleteBikeModel', [modelId]);
+    if (held) return held;
     const mid = id(modelId, 'Bike model');
     const name = await findName(mid);
     await execute('DELETE FROM bike_models WHERE id = ?', [mid]);

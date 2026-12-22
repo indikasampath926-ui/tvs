@@ -9,6 +9,7 @@ import { cleanBike, cleanCustomer } from '@/lib/registration';
 import { PLATE_HINT, formatPlate, isValidPlate } from '@/lib/plate';
 import { completeBikeReminders } from '@/lib/reminders';
 import type { LineItem } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 /** Everything typed on the quotation form is optional. */
 export interface QuotationInput {
@@ -86,6 +87,9 @@ export async function createQuotation(input: QuotationInput) {
 export async function updateQuotation(quotationId: number, input: QuotationInput) {
   return runAction(async () => {
     await requirePermission('quotations', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('quotations.updateQuotation', [quotationId, input]);
+    if (held) return held;
     const qid = id(quotationId, 'Quotation');
     const q = await prepareQuotation(input);
     return withTransaction(async (conn) => {
@@ -221,6 +225,9 @@ export async function convertQuotationToJob(quotationId: number, mechanicId?: nu
 export async function rejectQuotation(quotationId: number) {
   return runAction(async () => {
     await requirePermission('quotations', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('quotations.rejectQuotation', [quotationId]);
+    if (held) return held;
     const [q] = await query<{ num: string; status: string }>(
       'SELECT quote_number AS num, status FROM quotations WHERE id = ?',
       [id(quotationId, 'Quotation')],

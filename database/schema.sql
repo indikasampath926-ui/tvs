@@ -2,6 +2,8 @@
 -- WARNING: running this file DROPS and recreates every table.
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS change_requests;
+DROP TABLE IF EXISTS approval_settings;
 DROP TABLE IF EXISTS bank_transactions;
 DROP TABLE IF EXISTS payroll_allowances;
 DROP TABLE IF EXISTS allowance_payments;
@@ -385,6 +387,36 @@ CREATE TABLE salary_deductions (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_deductions_staff_date (staff_id, ded_date),
   CONSTRAINT fk_deductions_staff FOREIGN KEY (staff_id) REFERENCES staff(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Approvals: sections whose Staff edits wait for an Admin (Approvals page), and the held changes.
+CREATE TABLE approval_settings (
+  module_key VARCHAR(40) PRIMARY KEY,
+  enabled    TINYINT(1) NOT NULL DEFAULT 1,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+INSERT INTO approval_settings (module_key, enabled) VALUES
+  ('customers', 1), ('quotations', 1), ('billing', 1), ('bank', 1), ('cashbook', 1), ('inventory', 1), ('purchases', 1), ('payroll', 1), ('parts_incentive', 1), ('settings', 1), ('jobs', 0), ('attendance', 0), ('reminders', 0);
+
+CREATE TABLE change_requests (
+  id                INT AUTO_INCREMENT PRIMARY KEY,
+  action_key        VARCHAR(80)  NOT NULL,                -- e.g. 'inventory.updatePart'
+  module_key        VARCHAR(40)  NOT NULL,
+  kind              ENUM('edit','delete') NOT NULL,
+  label             VARCHAR(120) NOT NULL,
+  subject           VARCHAR(255) NULL,                    -- the record, e.g. 'Engine Oil 1L (OIL-1)'
+  args              JSON NOT NULL,                        -- the action's arguments, replayed on approval
+  status            ENUM('Pending','Approved','Rejected','Cancelled') NOT NULL DEFAULT 'Pending',
+  requested_by_id   INT NOT NULL,
+  requested_by_name VARCHAR(100) NOT NULL,
+  requested_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reviewed_by_name  VARCHAR(100) NULL,
+  reviewed_at       DATETIME NULL,
+  review_note       VARCHAR(255) NULL,
+  result_message    VARCHAR(500) NULL,
+  last_error        VARCHAR(500) NULL,
+  INDEX idx_change_requests_status (status, requested_at),
+  INDEX idx_change_requests_user (requested_by_id, status)
 ) ENGINE=InnoDB;
 
 -- Settings → Suppliers (who spare parts are bought from).

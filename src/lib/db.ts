@@ -97,7 +97,10 @@ export async function nextDocNumber(
 
 /** Writes an audit-trail entry. Pass the transaction connection when inside one. */
 export async function logActivity(db: Db | undefined, module: string, action: string, user?: string) {
-  // Recorded against the signed-in user unless a name is given.
-  const by = user ?? (await import('./session').then((m) => m.getSessionUser()).catch(() => null))?.name ?? 'System';
+  // Recorded against the signed-in user unless a name is given; a change applied by an Admin's approval names both.
+  const run = await import('./approval-context').then((m) => m.approvalRun.getStore()).catch(() => undefined);
+  const by = run
+    ? `${run.requestedBy} (approved by ${run.approvedBy})`.slice(0, 100)
+    : (user ?? (await import('./session').then((m) => m.getSessionUser()).catch(() => null))?.name ?? 'System');
   await execute('INSERT INTO activity_logs (module, action_description, performed_by) VALUES (?, ?, ?)', [module, action, by], db ?? pool);
 }

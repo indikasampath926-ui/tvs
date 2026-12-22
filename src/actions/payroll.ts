@@ -9,6 +9,7 @@ import { ADVANCES_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, calcNetSalary } from 
 import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from '@/lib/allowances';
 import { assertAdvanceMonthOpen, removeSalaryAdvance } from '@/lib/salary-advances';
 import type { AdvanceStaffOption, SalaryPayMethod } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 /**
  * Employees for the Cash / Bank Ledger "Salary Advance" form, for a payroll month: whether that salary is paid (locked) and the advances
@@ -108,6 +109,9 @@ async function reserveEmployeeNo(no: string | null, staffId: number) {
 export async function markStaffResigned(staffId: number) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('payroll.markStaffResigned', [staffId]);
+    if (held) return held;
     const s = await getStaffMember(staffId);
     await execute('UPDATE staff SET is_active = 0 WHERE id = ?', [s.id]);
     await logActivity(undefined, 'Payroll', 'Marked ' + s.name + ' as resigned');
@@ -119,6 +123,9 @@ export async function markStaffResigned(staffId: number) {
 export async function setStaffEmployeeNo(staffId: number, employeeNo: string) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('payroll.setStaffEmployeeNo', [staffId, employeeNo]);
+    if (held) return held;
     const s = await getStaffMember(staffId);
     const no = await cleanEmployeeNo(employeeNo, s.id);
     await execute('UPDATE staff SET employee_no = ? WHERE id = ?', [no, s.id]);
@@ -138,6 +145,9 @@ function cleanPct(v: unknown): number | null {
 export async function setStaffLaborPct(staffId: number, pct: number | string | null) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('payroll.setStaffLaborPct', [staffId, pct]);
+    if (held) return held;
     const s = await getStaffMember(staffId);
     const value = cleanPct(pct);
     await execute('UPDATE staff SET labor_share_pct = ? WHERE id = ?', [value, s.id]);
@@ -159,6 +169,9 @@ async function getStaffMember(staffId: number) {
 export async function savePayroll(staffId: number, month: string, input: PayrollInput) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('payroll.savePayroll', [staffId, month, input]);
+    if (held) return held;
     const s = await getStaffMember(staffId);
     const m = monthStr(month);
     const [existing] = await query<{ isPaid: number }>('SELECT is_paid AS isPaid FROM payroll_records WHERE staff_id = ? AND payroll_month = ?', [s.id, m]);
@@ -212,6 +225,9 @@ export async function savePayroll(staffId: number, month: string, input: Payroll
 export async function markSalaryPaid(staffId: number, month: string, payment: SalaryPayment = { method: 'Cash' }) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('payroll.markSalaryPaid', [staffId, month, payment]);
+    if (held) return held;
     const m = monthStr(month);
     const method = oneOf(payment?.method, ['Cash', 'Bank'] as const, 'payment method');
     return withTransaction(async (conn) => {
@@ -367,6 +383,9 @@ export async function addSalaryDeduction(staffId: number, date: string, amount: 
 export async function deleteSalaryDeduction(deductionId: number) {
   return runAction(async () => {
     await requirePermission('payroll', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('payroll.deleteSalaryDeduction', [deductionId]);
+    if (held) return held;
     const did = id(deductionId, 'Deduction');
     return withTransaction(async (conn) => {
       const [d] = await query<{ staffId: number; name: string; date: string; amount: number; reason: string }>(
@@ -388,6 +407,9 @@ export async function deleteSalaryDeduction(deductionId: number) {
 export async function deleteSalaryAdvance(advanceId: number) {
   return runAction(async () => {
     await requirePermission('payroll', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('payroll.deleteSalaryAdvance', [advanceId]);
+    if (held) return held;
     const aid = id(advanceId, 'Advance');
     const r = await withTransaction((conn) => removeSalaryAdvance(conn, aid));
     return r.bank ? `Advance deleted — taken off ${r.bank} in the Bank Ledger` : 'Advance deleted';

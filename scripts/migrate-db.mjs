@@ -561,6 +561,32 @@ const NEW_TABLES = {
     INDEX idx_reminder_due (status, reminder_date),
     CONSTRAINT fk_reminders_bike FOREIGN KEY (bike_id) REFERENCES bikes(id) ON DELETE CASCADE
   ) ENGINE=InnoDB`,
+  // Approvals: sections whose Staff edits wait for an Admin (Approvals page), and the held changes.
+  approval_settings: `CREATE TABLE IF NOT EXISTS approval_settings (
+    module_key VARCHAR(40) PRIMARY KEY,
+    enabled    TINYINT(1) NOT NULL DEFAULT 1,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
+  change_requests: `CREATE TABLE IF NOT EXISTS change_requests (
+    id                INT AUTO_INCREMENT PRIMARY KEY,
+    action_key        VARCHAR(80)  NOT NULL,
+    module_key        VARCHAR(40)  NOT NULL,
+    kind              ENUM('edit','delete') NOT NULL,
+    label             VARCHAR(120) NOT NULL,
+    subject           VARCHAR(255) NULL,
+    args              JSON NOT NULL,
+    status            ENUM('Pending','Approved','Rejected','Cancelled') NOT NULL DEFAULT 'Pending',
+    requested_by_id   INT NOT NULL,
+    requested_by_name VARCHAR(100) NOT NULL,
+    requested_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_by_name  VARCHAR(100) NULL,
+    reviewed_at       DATETIME NULL,
+    review_note       VARCHAR(255) NULL,
+    result_message    VARCHAR(500) NULL,
+    last_error        VARCHAR(500) NULL,
+    INDEX idx_change_requests_status (status, requested_at),
+    INDEX idx_change_requests_user (requested_by_id, status)
+  ) ENGINE=InnoDB`,
   service_categories: `CREATE TABLE IF NOT EXISTS service_categories (
     id         INT AUTO_INCREMENT PRIMARY KEY,
     name       VARCHAR(100) NOT NULL UNIQUE,
@@ -570,6 +596,9 @@ const NEW_TABLES = {
 
 /** Starter rows inserted once, right after the table is first created. */
 const NEW_TABLE_SEEDS = {
+  // Sections that need approval to start with (job cards, attendance and reminders stay immediate).
+  approval_settings: `INSERT IGNORE INTO approval_settings (module_key, enabled) VALUES
+    ('customers', 1), ('quotations', 1), ('billing', 1), ('bank', 1), ('cashbook', 1), ('inventory', 1), ('purchases', 1), ('payroll', 1), ('parts_incentive', 1), ('settings', 1), ('jobs', 0), ('attendance', 0), ('reminders', 0)`,
   // Until now every allowance went to every active staff member: keep that by assigning them all.
   staff_allowances: `INSERT IGNORE INTO staff_allowances (staff_id, allowance_id)
     SELECT s.id, t.id FROM staff s CROSS JOIN allowance_types t WHERE s.is_active = 1`,

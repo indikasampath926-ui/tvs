@@ -7,6 +7,7 @@ import { formatLKR, monthLabel } from '@/lib/format';
 import { removeAllowancePayment, resolveAllowances } from '@/lib/allowances';
 import { hasPerm } from '@/lib/permissions';
 import type { AllowanceCalc, AllowanceDueEmployee, SalaryPayMethod } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 /**
  * Staff & Payroll → Allowances: allowance types and their default rates, which employees get each one (Payroll Edit),
@@ -60,6 +61,9 @@ export async function addAllowanceType(input: AllowanceTypeInput) {
 export async function updateAllowanceType(typeId: number, input: AllowanceTypeInput) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('allowances.updateAllowanceType', [typeId, input]);
+    if (held) return held;
     const t = await getType(typeId);
     const a = clean(input);
     await assertUnique(a.name, t.id);
@@ -73,6 +77,9 @@ export async function updateAllowanceType(typeId: number, input: AllowanceTypeIn
 export async function setAllowanceActive(typeId: number, active: boolean) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('allowances.setAllowanceActive', [typeId, active]);
+    if (held) return held;
     const t = await getType(typeId);
     await execute('UPDATE allowance_types SET is_active = ? WHERE id = ?', [active ? 1 : 0, t.id]);
     await logActivity(undefined, 'Payroll', `${active ? 'Resumed' : 'Stopped'} allowance "${t.name}"`);
@@ -84,6 +91,9 @@ export async function setAllowanceActive(typeId: number, active: boolean) {
 export async function deleteAllowanceType(typeId: number) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('allowances.deleteAllowanceType', [typeId]);
+    if (held) return held;
     const t = await getType(typeId);
     const [used] = await query<{ n: number }>(
       `SELECT COUNT(*) AS n FROM payroll_allowances pa JOIN payroll_records p ON p.staff_id = pa.staff_id AND p.payroll_month = pa.payroll_month
@@ -108,6 +118,9 @@ export async function deleteAllowanceType(typeId: number) {
 export async function setAllowanceAssignments(typeId: number, list: { staffId: number; rate?: number | string | null }[]) {
   return runAction(async () => {
     await requirePermission('payroll', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('allowances.setAllowanceAssignments', [typeId, list]);
+    if (held) return held;
     const t = await getType(typeId);
     const [type] = await query<{ calc: AllowanceCalc }>('SELECT calc FROM allowance_types WHERE id = ?', [t.id]);
     const wanted = new Map<number, number | null>();
@@ -284,6 +297,9 @@ export async function recordAllowancePayment(input: AllowancePaymentInput) {
 export async function deleteAllowancePayment(paymentId: number) {
   return runAction(async () => {
     await requirePermission('payroll', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('allowances.deleteAllowancePayment', [paymentId]);
+    if (held) return held;
     const pid = id(paymentId, 'Allowance payment');
     const r = await withTransaction((conn) => removeAllowancePayment(conn, pid));
     return `${r.allowance} allowance payment of ${formatLKR(r.amount)} to ${r.name} deleted — removed from the ${r.method === 'Bank' ? 'Bank' : 'Cash'} Ledger`;

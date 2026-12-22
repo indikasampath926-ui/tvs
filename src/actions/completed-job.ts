@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, runAction, text } from '@/lib/action-utils';
 import { findInvoiceReminder, reminderNote, saveInvoiceReminder, servicesFromNote } from '@/lib/reminders';
+import { holdForApproval } from '@/lib/approvals';
 
 export interface CompletedJobReminder {
   /** Pending reminder date (YYYY-MM-DD), or null when none is set. */
@@ -38,6 +39,9 @@ export async function saveCompletedJobReminder(
 ) {
   return runAction(async () => {
     await requirePermission('jobs', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('completed-job.saveCompletedJobReminder', [jobId, input]);
+    if (held) return held;
     const date = input.reminderDate ? dateStr(input.reminderDate, 'Next service date') : null;
     const km = input.nextServiceKm ? num(input.nextServiceKm, 'Next service km', { min: 1, int: true }) : null;
     const services = text(input.services, 'Next service types', { max: 200 });

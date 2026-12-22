@@ -8,6 +8,7 @@ import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/actio
 import { getCashOpening } from '@/lib/data';
 import { formatLKR } from '@/lib/format';
 import { ALLOWANCES_CATEGORY, type PayStatus } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 const STATUSES: readonly PayStatus[] = ['Pending', 'In Progress', 'Done'];
 
@@ -66,6 +67,9 @@ export async function addExpense(input: ExpenseInput) {
 export async function setExpenseStatus(expenseId: number, status: PayStatus) {
   return runAction(async () => {
     await requirePermission('cashbook', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('expenses.setExpenseStatus', [expenseId, status]);
+    if (held) return held;
     const eid = id(expenseId, 'Expense');
     const st = oneOf(status, STATUSES, 'status');
     const [e] = await query<{ description: string; amount: number }>('SELECT description, amount FROM expenses WHERE id = ?', [eid]);
@@ -79,6 +83,9 @@ export async function setExpenseStatus(expenseId: number, status: PayStatus) {
 export async function deleteExpense(expenseId: number) {
   return runAction(async () => {
     const user = await requirePermission('cashbook', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('expenses.deleteExpense', [expenseId]);
+    if (held) return held;
     const eid = id(expenseId, 'Expense');
     const [e] = await query<{ description: string; amount: number }>('SELECT description, amount FROM expenses WHERE id = ?', [eid]);
     if (!e) throw new UserError('Expense not found.');

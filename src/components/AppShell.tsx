@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   BadgeDollarSign,
+  ShieldCheck,
   BarChart3,
   BellRing,
   BookOpen,
@@ -129,6 +130,15 @@ const NAV: { section?: string; items: NavItem[] }[] = [
     section: 'Settings',
     // One menu item; System Users, Service Types, Suppliers and Activity History are tabs on the Settings page.
     items: [
+      {
+        href: '/approvals',
+        label: 'Approvals',
+        icon: ShieldCheck,
+        title: 'Approvals',
+        subtitle: 'Staff edits and deletes waiting for an Admin',
+        badge: 'pendingApprovals',
+        badgeClass: 'bg-amber-500/20 text-amber-300',
+      },
       { href: '/settings', label: 'Settings', icon: SettingsIcon, title: 'Settings', subtitle: '' },
       { href: '/reports', label: 'Reports', icon: BarChart3, title: 'Reports', subtitle: '' },
     ],
@@ -172,6 +182,8 @@ export function AppShell({ counts, user, children }: { counts: NavCounts | null;
   const [open, setOpen] = useState(false);
   // Menu shows only sections this user may view (Settings also opens for someone who may only manage System Users).
   const canOpen = (href: string) => {
+    // Everyone signed in has Approvals (Admins review there; others follow their own requests).
+    if (href === '/approvals') return !!user;
     const m = moduleForPath(href);
     if (!user || !m) return false;
     return hasPerm(user.permissions, m) || (href === '/settings' && hasPerm(user.permissions, 'users'));

@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/session';
 import { execute, logActivity, nextDocNumber, pool, query, withTransaction } from '@/lib/db';
 import { UserError, id, runAction, text } from '@/lib/action-utils';
 import { cleanBike, cleanCustomer, type BikeInput, type CustomerInput } from '@/lib/registration';
+import { holdForApproval } from '@/lib/approvals';
 
 /** Bike type (Petrol / EV) of the chosen model in Settings → Bike Models. */
 async function modelFuel(model: string) {
@@ -46,6 +47,9 @@ export async function registerCustomer(customer: CustomerInput, bike: BikeInput)
 export async function updateCustomer(customerId: number, customer: CustomerInput) {
   return runAction(async () => {
     await requirePermission('customers', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('customers.updateCustomer', [customerId, customer]);
+    if (held) return held;
     const cid = id(customerId, 'Customer');
     const name = text(customer.name, 'Full name', { required: true, max: 120 });
     const res = await execute('UPDATE customers SET full_name = ?, phone = ?, nic_number = ?, address = ? WHERE id = ?', [
@@ -86,6 +90,9 @@ export async function addBike(customerId: number, bike: BikeInput) {
 export async function updateBike(bikeId: number, bike: BikeInput) {
   return runAction(async () => {
     await requirePermission('customers', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('customers.updateBike', [bikeId, bike]);
+    if (held) return held;
     const bid = id(bikeId, 'Motorcycle');
     const b = cleanBike({ ...bike, reminderDate: '', serviceTypes: '' });
     const [taken] = await query('SELECT 1 FROM bikes WHERE plate_number = ? AND id <> ?', [b.plateNumber, bid]);
@@ -104,6 +111,9 @@ export async function updateBike(bikeId: number, bike: BikeInput) {
 export async function deleteBike(bikeId: number) {
   return runAction(async () => {
     await requirePermission('customers', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('customers.deleteBike', [bikeId]);
+    if (held) return held;
     const bid = id(bikeId, 'Motorcycle');
     const [bike] = await query<{ plate: string; jobs: number; invoices: number }>(
       `SELECT plate_number AS plate,
@@ -128,6 +138,9 @@ export async function deleteBike(bikeId: number) {
 export async function deleteCustomer(customerId: number) {
   return runAction(async () => {
     await requirePermission('customers', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('customers.deleteCustomer', [customerId]);
+    if (held) return held;
     const cid = id(customerId, 'Customer');
     const [c] = await query<{ name: string; used: number }>(
       `SELECT full_name AS name,

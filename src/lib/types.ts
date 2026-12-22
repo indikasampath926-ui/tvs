@@ -562,6 +562,8 @@ export interface NavCounts {
   lowStock: number;
   /** Pending service reminders whose date is today or earlier. */
   dueReminders: number;
+  /** Changes waiting for approval: all of them for an Admin, the user's own for everyone else. */
+  pendingApprovals: number;
 }
 
 /** A "bring the bike in for service on this date" reminder. */

@@ -3,6 +3,7 @@
 import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query } from '@/lib/db';
 import { UserError, id, runAction, text } from '@/lib/action-utils';
+import { holdForApproval } from '@/lib/approvals';
 
 async function findName(categoryId: number) {
   const [row] = await query<{ name: string }>('SELECT name FROM service_categories WHERE id = ?', [categoryId]);
@@ -29,6 +30,9 @@ export async function addServiceCategory(name: string) {
 export async function renameServiceCategory(categoryId: number, name: string) {
   return runAction(async () => {
     await requirePermission('settings', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('service-categories.renameServiceCategory', [categoryId, name]);
+    if (held) return held;
     const cid = id(categoryId, 'Service type');
     const old = await findName(cid);
     const clean = text(name, 'Service type name', { required: true, max: 100 });
@@ -43,6 +47,9 @@ export async function renameServiceCategory(categoryId: number, name: string) {
 export async function deleteServiceCategory(categoryId: number) {
   return runAction(async () => {
     await requirePermission('settings', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('service-categories.deleteServiceCategory', [categoryId]);
+    if (held) return held;
     const cid = id(categoryId, 'Service type');
     const name = await findName(cid);
     await execute('DELETE FROM service_categories WHERE id = ?', [cid]);

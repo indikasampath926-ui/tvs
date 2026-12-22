@@ -6,6 +6,7 @@ import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/actio
 import { formatLKR, isoDate } from '@/lib/format';
 import { refreshPurchase, removeSupplierPayment } from '@/lib/supplier-payments';
 import type { ChequeStatus, PayStatus, PurchasePayType, SupplierPayMethod } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 // Kept here (not imported as values) so these server actions never depend on another module's runtime values.
 const PAY_TYPES: readonly PurchasePayType[] = ['Cash', 'Credit', 'Cheque'];
@@ -224,6 +225,9 @@ const shortMsg = (short: { name: string; qty: number; stock: number }[], what: s
 export async function updatePurchaseInvoice(purchaseId: number, input: PurchaseInput) {
   return runAction(async () => {
     await requirePermission('purchases', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('purchases.updatePurchaseInvoice', [purchaseId, input]);
+    if (held) return held;
     const pid = id(purchaseId, 'Supplier invoice');
     const h = readHeader(input);
 
@@ -288,6 +292,9 @@ export async function updatePurchaseInvoice(purchaseId: number, input: PurchaseI
 export async function deletePurchaseInvoice(purchaseId: number) {
   return runAction(async () => {
     await requirePermission('purchases', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('purchases.deletePurchaseInvoice', [purchaseId]);
+    if (held) return held;
     const pid = id(purchaseId, 'Supplier invoice');
     return withTransaction(async (conn) => {
       const [p] = await query<{ billNo: string | null; supplier: string; total: number }>(
@@ -401,6 +408,9 @@ export async function recordSupplierPayment(purchaseId: number, input: SupplierP
 export async function deleteSupplierPayment(paymentId: number) {
   return runAction(async () => {
     await requirePermission('purchases', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('purchases.deleteSupplierPayment', [paymentId]);
+    if (held) return held;
     const pid = id(paymentId, 'Payment');
     const r = await withTransaction((conn) => removeSupplierPayment(conn, pid));
     return r.bank ? `Payment removed — taken off ${r.bank} in the Bank Ledger` : 'Payment removed';
@@ -411,6 +421,9 @@ export async function deleteSupplierPayment(paymentId: number) {
 export async function setChequeStatus(kind: 'bill' | 'payment', chequeId: number, status: ChequeStatus) {
   return runAction(async () => {
     await requirePermission('purchases', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('purchases.setChequeStatus', [kind, chequeId, status]);
+    if (held) return held;
     const cid = id(chequeId, 'Cheque');
     const st = oneOf(status, ['Pending', 'Done'] as const, 'status');
     return withTransaction(async (conn) => {

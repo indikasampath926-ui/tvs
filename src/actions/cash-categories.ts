@@ -3,6 +3,7 @@
 import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, id, oneOf, runAction, text } from '@/lib/action-utils';
+import { holdForApproval } from '@/lib/approvals';
 
 export interface CashCategoryInput {
   name: string;
@@ -47,6 +48,9 @@ export async function addCashCategory(input: CashCategoryInput) {
 export async function updateCashCategory(categoryId: number, input: CashCategoryInput) {
   return runAction(async () => {
     await requirePermission('settings', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('cash-categories.updateCashCategory', [categoryId, input]);
+    if (held) return held;
     const cid = id(categoryId, 'Category');
     const c = clean(input);
     await assertUnique(c.name, cid);
@@ -69,6 +73,9 @@ export async function updateCashCategory(categoryId: number, input: CashCategory
 export async function deleteCashCategory(categoryId: number) {
   return runAction(async () => {
     await requirePermission('settings', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('cash-categories.deleteCashCategory', [categoryId]);
+    if (held) return held;
     const cid = id(categoryId, 'Category');
     const [c] = await query<{ name: string; used: number }>(
       'SELECT name, (SELECT COUNT(*) FROM expenses e WHERE e.category = cc.name) AS used FROM cash_categories cc WHERE id = ?',
@@ -108,6 +115,9 @@ export async function addCashSubcategory(categoryId: number, name: string) {
 export async function updateCashSubcategory(subId: number, name: string) {
   return runAction(async () => {
     await requirePermission('settings', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('cash-categories.updateCashSubcategory', [subId, name]);
+    if (held) return held;
     const sid = id(subId, 'Sub category');
     const sub = text(name, 'Sub category name', { required: true, max: 60 });
     return withTransaction(async (conn) => {
@@ -131,6 +141,9 @@ export async function updateCashSubcategory(subId: number, name: string) {
 export async function deleteCashSubcategory(subId: number) {
   return runAction(async () => {
     await requirePermission('settings', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('cash-categories.deleteCashSubcategory', [subId]);
+    if (held) return held;
     const sid = id(subId, 'Sub category');
     const [s] = await query<{ name: string; category: string; used: number }>(
       `SELECT s.name, c.name AS category,

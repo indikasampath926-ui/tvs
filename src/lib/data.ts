@@ -43,6 +43,7 @@ import type {
   Staff,
   SystemUser,
 } from './types';
+import type { ChangeRequest } from './approval-actions';
 
 const ITEM_COLUMNS = `id, item_type AS type, part_id AS partId, staff_id AS staffId, description AS name, quantity AS qty, unit_price AS unitPrice, discount`;
 
@@ -62,8 +63,8 @@ async function itemsByParent(table: string, fk: string, ids: number[], extraColu
 
 // ---------------------------------------------------------------- nav / dashboard
 
-export async function getNavCounts(): Promise<NavCounts> {
-  const [row] = await query<NavCounts>(`
+export async function getNavCounts(user?: { id: number; role: string } | null): Promise<NavCounts> {
+  const [row] = await query<Omit<NavCounts, 'pendingApprovals'>>(`
     SELECT
       (SELECT COUNT(*) FROM job_cards WHERE status <> 'Completed') AS activeJobs,
       (SELECT COUNT(*) FROM invoices WHERE total_amount > paid_amount) AS creditInvoices,
@@ -74,7 +75,40 @@ export async function getNavCounts(): Promise<NavCounts> {
     creditInvoices: Number(row.creditInvoices),
     lowStock: Number(row.lowStock),
     dueReminders: Number(row.dueReminders),
+    pendingApprovals: user ? await countPendingApprovals(user) : 0,
   };
+}
+
+async function countPendingApprovals(user: { id: number; role: string }): Promise<number> {
+  try {
+    const [r] = await query<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM change_requests WHERE status = 'Pending'${user.role === 'Admin' ? '' : ' AND requested_by_id = ?'}`,
+      user.role === 'Admin' ? [] : [user.id],
+    );
+    return Number(r?.n ?? 0);
+  } catch {
+    return 0; // before the approvals migration
+  }
+}
+
+/** Held changes: pending first, then the latest reviewed. Non-Admins see only their own. */
+export async function getChangeRequests(user: { id: number; role: string }, opts: { history?: number } = {}): Promise<ChangeRequest[]> {
+  const mine = user.role === 'Admin' ? '' : 'AND requested_by_id = ?';
+  const params = user.role === 'Admin' ? [] : [user.id];
+  const cols = `id, action_key AS actionKey, module_key AS module, kind, label, subject, args, status, requested_by_id AS requestedById,
+    requested_by_name AS requestedBy, requested_at AS requestedAt, reviewed_by_name AS reviewedBy, reviewed_at AS reviewedAt,
+    review_note AS reviewNote, result_message AS resultMessage, last_error AS lastError`;
+  const [pending, done] = await Promise.all([
+    query<ChangeRequest>(`SELECT ${cols} FROM change_requests WHERE status = 'Pending' ${mine} ORDER BY requested_at, id`, params),
+    query<ChangeRequest>(`SELECT ${cols} FROM change_requests WHERE status <> 'Pending' ${mine} ORDER BY reviewed_at DESC, id DESC LIMIT ?`, [...params, opts.history ?? 100]),
+  ]);
+  return [...pending, ...done].map((r) => ({ ...r, args: (typeof r.args === 'string' ? JSON.parse(r.args) : r.args) as unknown[] }));
+}
+
+/** Sections and whether their Staff edits wait for approval. */
+export async function getApprovalSettings(): Promise<Record<string, boolean>> {
+  const rows = await query<{ m: string; e: number }>('SELECT module_key AS m, enabled AS e FROM approval_settings');
+  return Object.fromEntries(rows.map((r) => [r.m, Boolean(Number(r.e))]));
 }
 
 /** Service reminders with bike & owner details. `dueOnly` = pending and dated today or earlier (for the 🔔). */

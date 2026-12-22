@@ -3,6 +3,7 @@
 import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query } from '@/lib/db';
 import { UserError, id, runAction, text } from '@/lib/action-utils';
+import { holdForApproval } from '@/lib/approvals';
 
 export interface SupplierInput {
   name: string;
@@ -37,6 +38,9 @@ export async function addSupplier(input: SupplierInput) {
 export async function updateSupplier(supplierId: number, input: SupplierInput) {
   return runAction(async () => {
     await requirePermission('settings', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('suppliers.updateSupplier', [supplierId, input]);
+    if (held) return held;
     const sid = id(supplierId, 'Supplier');
     const s = clean(input);
     await assertUnique(s.name, sid);
@@ -51,6 +55,9 @@ export async function updateSupplier(supplierId: number, input: SupplierInput) {
 export async function deleteSupplier(supplierId: number) {
   return runAction(async () => {
     await requirePermission('settings', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('suppliers.deleteSupplier', [supplierId]);
+    if (held) return held;
     const sid = id(supplierId, 'Supplier');
     const [s] = await query<{ name: string; bills: number }>(
       'SELECT s.name, (SELECT COUNT(*) FROM purchase_invoices WHERE supplier_id = s.id) AS bills FROM suppliers s WHERE s.id = ?',

@@ -23,7 +23,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   let user: Awaited<ReturnType<typeof getSessionUser>> = null;
   try {
     user = await getSessionUser();
-    counts = await getNavCounts();
+    counts = await getNavCounts(user);
   } catch {
     counts = null; // the page itself shows the connection error
   }

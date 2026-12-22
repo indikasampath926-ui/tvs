@@ -11,6 +11,7 @@ import { calcItemsSubtotal, formatLKR } from '@/lib/format';
 import type { LineItem } from '@/lib/types';
 import { isoDate } from '@/lib/format';
 import { JOB_STATUSES, type JobStatus } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 export interface NewJobInput {
   /** Ignored when `newCustomer` is given. */
@@ -142,6 +143,9 @@ export async function createJobCard(input: NewJobInput) {
 export async function updateJobStatus(jobId: number, status: JobStatus) {
   return runAction(async () => {
     const user = await requirePermission('jobs', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('jobs.updateJobStatus', [jobId, status]);
+    if (held) return held;
     const job = await getJob(id(jobId, 'Job card'));
     const newStatus = oneOf(status, JOB_STATUSES, 'status');
     // Only an Admin may mark a job Completed, or move a Completed job back to another status.
@@ -160,6 +164,9 @@ export async function updateJobStatus(jobId: number, status: JobStatus) {
 export async function assignMechanic(jobId: number, mechanicId: number) {
   return runAction(async () => {
     await requirePermission('jobs', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('jobs.assignMechanic', [jobId, mechanicId]);
+    if (held) return held;
     const job = await getJob(id(jobId, 'Job card'));
     const [mech] = await query<{ name: string }>('SELECT full_name AS name FROM staff WHERE id = ?', [id(mechanicId, 'Mechanic')]);
     if (!mech) throw new UserError('Mechanic not found.');
@@ -172,6 +179,9 @@ export async function assignMechanic(jobId: number, mechanicId: number) {
 export async function addPartToJob(jobId: number, partId: number, qty: number | string) {
   return runAction(async () => {
     await requirePermission('jobs', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('jobs.addPartToJob', [jobId, partId, qty]);
+    if (held) return held;
     const job = await assertEditable(id(jobId, 'Job card'));
     const quantity = num(qty, 'Quantity', { min: 1, max: 9999, int: true });
     const [part] = await query<{ id: number; name: string; price: number; stock: number }>(
@@ -197,6 +207,9 @@ export async function addPartToJob(jobId: number, partId: number, qty: number | 
 export async function addLaborToJob(jobId: number, staffId: number, price: number | string) {
   return runAction(async () => {
     await requirePermission('jobs', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('jobs.addLaborToJob', [jobId, staffId, price]);
+    if (held) return held;
     const job = await assertEditable(id(jobId, 'Job card'));
     const sid = id(staffId, 'Mechanic');
     const [staff] = await query<{ name: string }>('SELECT full_name AS name FROM staff WHERE id = ?', [sid]);
@@ -223,6 +236,9 @@ export async function addLaborToJob(jobId: number, staffId: number, price: numbe
 export async function saveJobItems(jobId: number, items: LineItem[]) {
   return runAction(async () => {
     await requirePermission('jobs', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('jobs.saveJobItems', [jobId, items]);
+    if (held) return held;
     const job = await assertEditable(id(jobId, 'Job card'));
     await withTransaction(async (conn) => {
       const clean = await sanitizeItems(Array.isArray(items) ? items : [], conn, { allowPriceOverride: true });
@@ -242,6 +258,9 @@ export async function saveJobItems(jobId: number, items: LineItem[]) {
 export async function removeJobItem(itemId: number) {
   return runAction(async () => {
     await requirePermission('jobs', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('jobs.removeJobItem', [itemId]);
+    if (held) return held;
     const [item] = await query<{ jobId: number; name: string }>('SELECT job_card_id AS jobId, description AS name FROM job_card_items WHERE id = ?', [
       id(itemId, 'Item'),
     ]);
@@ -260,6 +279,9 @@ export async function removeJobItem(itemId: number) {
 export async function updateJobCard(jobId: number, input: { odometerIn?: number | string; serviceTypes?: string; reportedIssues?: string }) {
   return runAction(async () => {
     await requirePermission('jobs', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('jobs.updateJobCard', [jobId, input]);
+    if (held) return held;
     const job = await assertEditable(id(jobId, 'Job card'));
     const odometerIn = num(input.odometerIn || 0, 'Odometer', { min: 0, int: true });
     const serviceTypes = text(input.serviceTypes, 'Service types', { max: 255 }) || null;
@@ -285,6 +307,9 @@ export async function updateJobCard(jobId: number, input: { odometerIn?: number 
 export async function deleteJobCard(jobId: number) {
   return runAction(async () => {
     await requirePermission('jobs', 'delete');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('jobs.deleteJobCard', [jobId]);
+    if (held) return held;
     const job = await getJob(id(jobId, 'Job card'));
     if (job.invoiced) throw new UserError(`${job.jobNumber} is already invoiced and can't be deleted.`);
     await withTransaction(async (conn) => {

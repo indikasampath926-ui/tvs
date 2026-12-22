@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/session';
 import { execute, logActivity, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, oneOf, runAction, text } from '@/lib/action-utils';
 import type { AttendanceStatus } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 // Same list as ATTENDANCE_STATUSES in lib/types (kept here so this server action never depends on that value at runtime).
 const STATUSES: readonly AttendanceStatus[] = ['Present', 'Half Day', 'Absent', 'Leave'];
@@ -28,6 +29,9 @@ const timeOrNull = (v: unknown, field: string) => {
 export async function saveAttendance(date: string, rows: AttendanceInput[]) {
   return runAction(async () => {
     await requirePermission('attendance', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('attendance.saveAttendance', [date, rows]);
+    if (held) return held;
     const day = dateStr(date, 'Date');
     if (!Array.isArray(rows) || rows.length > 200) throw new UserError('Invalid attendance sheet.');
     const clean = rows.map((r) => ({

@@ -6,11 +6,15 @@ import { UserError, id, monthStr, num, oneOf, runAction } from '@/lib/action-uti
 import { getInvoices } from '@/lib/data';
 import { formatLKR, monthLabel } from '@/lib/format';
 import type { IncentiveMode, Invoice } from '@/lib/types';
+import { holdForApproval } from '@/lib/approvals';
 
 /** Set a staff member's parts incentive for a month: a % of the net income on their parts sales, or a fixed amount (Rs.). Empty value clears it. */
 export async function savePartsIncentive(staffId: number, month: string, mode: IncentiveMode, value: number | string | null) {
   return runAction(async () => {
     await requirePermission('parts_incentive', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('parts-incentive.savePartsIncentive', [staffId, month, mode, value]);
+    if (held) return held;
     const [s] = await query<{ id: number; name: string }>('SELECT id, full_name AS name FROM staff WHERE id = ?', [id(staffId, 'Staff member')]);
     if (!s) throw new UserError('Staff member not found.');
     const m = monthStr(month);
@@ -38,6 +42,9 @@ export async function savePartsIncentive(staffId: number, month: string, mode: I
 export async function setPartLineEmployee(lineId: number, employeeNo: string) {
   return runAction(async () => {
     await requirePermission('parts_incentive', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('parts-incentive.setPartLineEmployee', [lineId, employeeNo]);
+    if (held) return held;
     const msg = await assignPartLine(lineId, employeeNo);
     return msg ?? 'No change';
   });
@@ -60,6 +67,9 @@ export async function getJobInvoicePartLines(
 export async function saveJobPartEmployees(jobId: number, changes: { lineId: number; employeeNo: string }[]) {
   return runAction(async () => {
     await requirePermission('jobs', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('parts-incentive.saveJobPartEmployees', [jobId, changes]);
+    if (held) return held;
     const [inv] = await query<{ id: number; num: string }>('SELECT id, invoice_number AS num FROM invoices WHERE job_card_id = ?', [id(jobId, 'Job card')]);
     if (!inv) throw new UserError('This job card has no invoice.');
     const done: string[] = [];
