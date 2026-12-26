@@ -8,6 +8,7 @@ import type { PurchaseInvoice, SupplierPayMethod } from '@/lib/types';
 import { useCan } from './Permissions';
 import { usePaymentBanks } from './usePaymentBanks';
 import { Badge, Modal, ModalFooter, btn, inputCls, labelCls, useAction } from './ui';
+import { InfoTip } from '@/components/InfoTip';
 
 const METHODS: SupplierPayMethod[] = ['Cash', 'Bank Transfer', 'Cheque'];
 const STATUS_CLS = {
@@ -125,7 +126,9 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className={labelCls}>Amount (LKR) *</label>
+              <label className={labelCls}>
+                Amount (LKR) * <InfoTip>Less than the balance = part payment.</InfoTip>
+              </label>
               <input
                 required
                 type="number"
@@ -136,7 +139,6 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
                 onChange={(e) => setAmount(e.target.value)}
                 className={inputCls}
               />
-              <p className="mt-1 text-[11px] text-slate-500">Less than the balance = part payment.</p>
             </div>
             <div>
               <label className={labelCls}>Payment Date *</label>

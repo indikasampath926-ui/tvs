@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CalendarCheck, ChevronLeft, ChevronRight, Save } from 'lucide-react';
 import { saveAttendance } from '@/actions/attendance';
 import { EmptyRow, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { isoDate, monthLabel } from '@/lib/format';
 import { AttendanceChart } from './AttendanceChart';
 import { ATTENDANCE_STATUSES, type AttendanceRow, type AttendanceStatus, type AttendanceSummary } from '@/lib/types';
@@ -185,8 +186,10 @@ export function AttendanceView({ date, day, month }: { date: string; day: Attend
 
       <div className={`${cardCls} overflow-hidden`}>
         <div className="border-b border-slate-200 px-5 py-3">
-          <h2 className="text-sm font-semibold text-slate-900">Monthly Summary — {monthLabel(date.slice(0, 7))}</h2>
-          <p className="text-xs text-slate-500">Days worked = Present + ½ Half Day (used as working days in Staff &amp; Payroll)</p>
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+            Monthly Summary — {monthLabel(date.slice(0, 7))}
+            <InfoTip>Days worked = Present + ½ Half Day (used as working days in Staff &amp; Payroll).</InfoTip>
+          </h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">

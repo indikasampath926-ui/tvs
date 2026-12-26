@@ -6,6 +6,7 @@ import { approveChangeRequest, cancelChangeRequest, rejectChangeRequest, setAppr
 import { Badge, btn, cardCls, inputCls, useAction } from '@/components/ui';
 import { APPROVAL_MODULES, type ChangeRequest, type ChangeRequestStatus } from '@/lib/approval-actions';
 import { MODULES } from '@/lib/permissions';
+import { InfoTip } from '@/components/InfoTip';
 
 const sectionLabel = (key: string) => MODULES.find((m) => m.key === key)?.label.replace(/ \(.*\)$/, '') ?? key;
 
@@ -36,12 +37,12 @@ export function ApprovalsView({
       <div className={`${cardCls} p-4`}>
         <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
           <ShieldCheck className="h-4 w-4 text-blue-600" /> {isAdmin ? 'Changes waiting for your approval' : 'My changes waiting for approval'}
-        </h2>
-        <p className="mt-1 text-xs text-slate-500">
+          <InfoTip>
           {isAdmin
             ? 'When a Manager, Cashier or Mechanic edits or deletes a record in a section below that needs approval, the change is held here. Approve saves it exactly as they entered it (with the usual checks); Reject drops it. Your own changes always apply at once.'
             : 'Edits and deletes in some sections wait for an Admin. They are listed here until an Admin approves (then they are saved) or rejects them. You can cancel a request that is still waiting.'}
-        </p>
+          </InfoTip>
+        </h2>
       </div>
 
       {isAdmin && settings && <SectionSwitches settings={settings} />}
@@ -81,7 +82,10 @@ function SectionSwitches({ settings }: { settings: Record<string, boolean> }) {
   const { pending, run } = useAction();
   return (
     <div className={`${cardCls} p-4`}>
-      <h3 className="text-xs font-semibold tracking-wider text-slate-500 uppercase">Sections that need approval</h3>
+      <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-slate-500 uppercase">
+        Sections that need approval
+        <InfoTip>Adding new records (job cards, invoices, sales, payments) is never held — only edits and deletes.</InfoTip>
+      </h3>
       <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
         {APPROVAL_MODULES.map((m) => {
           const on = settings[m] ?? false;
@@ -96,7 +100,6 @@ function SectionSwitches({ settings }: { settings: Record<string, boolean> }) {
           );
         })}
       </div>
-      <p className="mt-2 text-[11px] text-slate-500">Adding new records (job cards, invoices, sales, payments) is never held — only edits and deletes.</p>
     </div>
   );
 }

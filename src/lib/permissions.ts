@@ -17,7 +17,7 @@ export const MODULES = [
   { key: 'parts_sales', label: 'Parts Sales', path: '/parts-sales', actions: ['view', 'add'] },
   { key: 'bank', label: 'Bank Ledger', path: '/bank-ledger', actions: PERM_ACTIONS },
   { key: 'cashbook', label: 'Cash Ledger', path: '/cash-book', actions: PERM_ACTIONS },
-  { key: 'inventory', label: 'Spare Parts Stock', path: '/inventory', actions: ['view', 'add', 'edit'] },
+  { key: 'inventory', label: 'Spare Parts Stock', path: '/inventory', actions: PERM_ACTIONS },
   { key: 'purchases', label: 'Supplier Invoices, Supplier Payments & Cheques', path: '/inventory/purchases', actions: PERM_ACTIONS },
   { key: 'payroll', label: 'Staff & Payroll', path: '/payroll', actions: PERM_ACTIONS },
   { key: 'attendance', label: 'Staff Attendance', path: '/payroll/attendance', actions: ['view', 'edit'] },

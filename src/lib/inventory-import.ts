@@ -1,11 +1,11 @@
 // Shared (browser + server) rules for importing inventory parts from CSV / Excel.
 
 export const IMPORT_COLUMNS = [
-  { key: 'sku', label: 'SKU', required: true, aliases: ['sku', 'item no', 'item number', 'item code', 'part no', 'part number', 'code', 'barcode'] },
-  { key: 'name', label: 'Part Name', required: false, aliases: ['name', 'part name', 'item name', 'description', 'item', 'product', 'product name'] },
+  { key: 'sku', label: 'SKU', required: true, aliases: ['sku', 'item no', 'item number', 'item code', 'part no', 'part number', 'part numbers', 'part nos', 'part #', 'part code', 'code', 'barcode'] },
+  { key: 'name', label: 'Part Name', required: false, aliases: ['name', 'part name', 'item name', 'description', 'part description', 'part decription', 'item description', 'item', 'product', 'product name'] },
   { key: 'category', label: 'Category', required: false, aliases: ['category', 'type', 'group'] },
   { key: 'costPrice', label: 'Cost Price', required: false, aliases: ['cost', 'cost price', 'buying price', 'purchase price', 'cost (lkr)'] },
-  { key: 'sellingPrice', label: 'Selling Price', required: false, aliases: ['selling', 'selling price', 'price', 'sale price', 'retail price', 'mrp', 'selling (lkr)'] },
+  { key: 'sellingPrice', label: 'Selling Price', required: false, aliases: ['new mrp', 'new price', 'new selling price', 'new retail price', 'new rate', 'selling', 'selling price', 'price', 'sale price', 'retail price', 'mrp', 'selling (lkr)'] },
   { key: 'stock', label: 'Stock Qty', required: false, aliases: ['stock', 'qty', 'quantity', 'stock qty', 'on hand', 'stock quantity'] },
   { key: 'minStock', label: 'Min Stock', required: false, aliases: ['min', 'min stock', 'minimum', 'reorder level', 'min alert', 'min stock alert', 'reorder'] },
   { key: 'warranty', label: 'Warranty', required: false, aliases: ['warranty', 'warranty period', 'guarantee', 'warranty (months)'] },
@@ -50,7 +50,7 @@ export const IMPORT_BATCH_ROWS = 2000;
 export const DEFAULT_CATEGORY = 'Other';
 export const DEFAULT_MIN_STOCK = 5;
 
-const norm = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/[_\s]+/g, ' ');
+const norm = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/\./g, '').replace(/[_\s]+/g, ' ').trim();
 export const labelOf = (k: ImportKey) => IMPORT_COLUMNS.find((c) => c.key === k)!.label;
 
 /** Guess the column of each field from the header row (flexible names, e.g. "Item No", "Qty", "Price"). */
@@ -59,13 +59,27 @@ export function mapHeaders(header: unknown[]): { map: ColumnMap; missing: string
   const map: ColumnMap = {};
   const used = new Set<number>();
   for (const col of IMPORT_COLUMNS) {
-    const idx = cells.findIndex((c, i) => !used.has(i) && (col.aliases as readonly string[]).includes(c));
-    if (idx >= 0) {
-      map[col.key] = idx;
-      used.add(idx);
+    // Earlier names win (e.g. "New MRP" over "MRP"), whichever column comes first in the file.
+    for (const alias of col.aliases as readonly string[]) {
+      const idx = cells.findIndex((c, i) => !used.has(i) && c === alias);
+      if (idx >= 0) {
+        map[col.key] = idx;
+        used.add(idx);
+        break;
+      }
     }
   }
   return { map, missing: map.sku === undefined ? ['SKU'] : [] };
+}
+
+/**
+ * The header row: the first of the top rows that has a SKU / Part Number column — a supplier price list often starts
+ * with title lines (company name, "price list as at …") above the column names. 0 when none is found.
+ */
+export function findHeaderRow(rows: unknown[][], scan = 30): number {
+  const n = Math.min(rows.length, scan);
+  for (let i = 0; i < n; i++) if (mapHeaders(rows[i] ?? []).map.sku !== undefined) return i;
+  return 0;
 }
 
 /** The mapped fields, in the standard column order. */
@@ -151,15 +165,18 @@ export function planRow(row: ImportRow, exists: boolean, fields: readonly Import
   return { action: 'not-found', errors: [] };
 }
 
-/** Read a whole sheet (header + rows) with a column map (default: guessed from the header). Duplicate SKUs are flagged. */
-export function checkSheet(rows: unknown[][], columnMap?: ColumnMap): { checked: CheckedRow[]; missing: string[]; map: ColumnMap } {
+/**
+ * Read a whole sheet (header + rows) with a column map (default: guessed from the header). Duplicate SKUs are flagged.
+ * `headerLine` is the file row the header is on (rows above it were title lines), so row numbers match the file.
+ */
+export function checkSheet(rows: unknown[][], columnMap?: ColumnMap, headerLine = 1): { checked: CheckedRow[]; missing: string[]; map: ColumnMap } {
   if (rows.length === 0) return { checked: [], missing: ['SKU'], map: {} };
   const map = columnMap ?? mapHeaders(rows[0]).map;
   if (map.sku === undefined) return { checked: [], missing: ['SKU'], map };
   const seen = new Map<string, number>();
   const checked = rows
     .slice(1)
-    .map((cells, i) => ({ cells, line: i + 2 }))
+    .map((cells, i) => ({ cells, line: i + headerLine + 1 }))
     // Fully empty lines (e.g. at the end of a sheet) are ignored.
     .filter(({ cells }) => cells.some((c) => String(c ?? '').trim() !== ''))
     .map(({ cells, line }) => {

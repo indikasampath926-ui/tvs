@@ -6,6 +6,7 @@ import { createSystemUser, resetSystemUserPassword, saveUserPrivileges, setSyste
 import { useCan, useSessionUser } from '@/components/Permissions';
 import { MODULES, PERM_ACTIONS, PERM_ACTION_LABELS, ROLE_DEFAULTS, resolvePermissions, type PermAction, type Permissions } from '@/lib/permissions';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { GARAGE } from '@/lib/config';
 import { formatDateTime } from '@/lib/format';
 import { ROLE_DESCRIPTIONS, USER_ROLES, type SystemUser, type UserRole } from '@/lib/types';
@@ -208,7 +209,7 @@ function UserForm({ user, onClose }: { user?: SystemUser; onClose: () => void })
           <input required name="name" defaultValue={user?.name} placeholder="e.g. Nadeesha Fernando" className={inputCls} />
         </div>
         <div>
-          <label className={labelCls}>Username *</label>
+          <label className={labelCls}>Username *{user && <> <InfoTip>Usernames can&apos;t be changed.</InfoTip></>}</label>
           <input
             required={!user}
             name="username"
@@ -220,7 +221,6 @@ function UserForm({ user, onClose }: { user?: SystemUser; onClose: () => void })
             autoComplete="off"
             className={`${inputCls} lowercase`}
           />
-          {user && <p className="mt-1 text-[11px] text-slate-400">Usernames can't be changed.</p>}
         </div>
         <div>
           <label className={labelCls}>Email</label>
@@ -333,7 +333,13 @@ function PrivilegesForm({ user, onClose }: { user: SystemUser; onClose: () => vo
         <table className="w-full text-left text-sm">
           <thead>
             <tr className={theadRowCls}>
-              <th className="px-3 py-2.5">Section</th>
+              <th className="px-3 py-2.5">
+                Section{' '}
+                <InfoTip>
+                  View opens the page. Add, Edit and Delete allow those buttons (e.g. Delete on job cards and bikes). Changes apply the next time the user opens a
+                  page.
+                </InfoTip>
+              </th>
               {PERM_ACTIONS.map((a) => (
                 <th key={a} className="w-20 px-2 py-2.5 text-center">
                   {PERM_ACTION_LABELS[a]}
@@ -366,9 +372,6 @@ function PrivilegesForm({ user, onClose }: { user: SystemUser; onClose: () => vo
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-slate-500">
-        View opens the page. Add, Edit and Delete allow those buttons (e.g. Delete on job cards and bikes). Changes apply the next time the user opens a page.
-      </p>
 
       {isAdminUser ? (
         <div className="flex justify-end">

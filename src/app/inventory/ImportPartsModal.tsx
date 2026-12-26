@@ -2,12 +2,13 @@
 
 import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CircleAlert, Download, FileSpreadsheet, Upload } from 'lucide-react';
+import { CircleAlert, Download, FileSpreadsheet } from 'lucide-react';
 import { importParts, type ImportOptions } from '@/actions/inventory';
+import { finishPriceListImport, startPriceListImport } from '@/actions/price-lists';
 import { Modal, btn } from '@/components/ui';
 import { useToast } from '@/components/Toast';
+import { InfoTip } from '@/components/InfoTip';
 import { downloadCsv, parseCsv } from '@/lib/csv';
-import { formatLKR } from '@/lib/format';
 import {
   IMPORT_BATCH_ROWS,
   IMPORT_COLUMNS,
@@ -15,6 +16,7 @@ import {
   NEW_PART_FIELDS,
   TEMPLATE_ROWS,
   checkSheet,
+  findHeaderRow,
   labelOf,
   mapHeaders,
   mappedFields,
@@ -23,10 +25,26 @@ import {
   type ImportKey,
   type RowAction,
 } from '@/lib/inventory-import';
-import type { Part } from '@/lib/types';
+import { PART_CATEGORIES, type Part } from '@/lib/types';
+import { PriceListPreview, type PriceListPlan, type SendRow } from './PriceListPreview';
+import { FullImportPreview } from './FullImportPreview';
+import type { EditField, RowValues } from './ImportRowEdit';
 
-/** The file as read: header row + data rows. */
-type Sheet = { fileName: string; header: string[]; rows: unknown[][] };
+/** The file as read: header row + data rows. `headerLine` = the file row the column names are on (title lines above it are skipped). */
+type Sheet = { fileName: string; header: string[]; rows: unknown[][]; headerLine: number };
+
+/**
+ * Price list update: only Part Number (SKU) → New Price (Selling Price) is read from the file, and only parts already in
+ * inventory change. Full import: any columns, and new parts can be added.
+ */
+type Mode = 'price' | 'full';
+const PRICE_FIELDS: ImportKey[] = ['sku', 'sellingPrice', 'name'];
+const PRICE_LABEL: Partial<Record<ImportKey, string>> = {
+  sku: 'Part Number (SKU)',
+  sellingPrice: 'New Price (Selling Price)',
+  name: 'Description (names new parts only)',
+};
+const onlyPriceFields = (m: ColumnMap): ColumnMap => Object.fromEntries(Object.entries(m).filter(([k]) => PRICE_FIELDS.includes(k as ImportKey)));
 
 async function readFile(file: File): Promise<unknown[][]> {
   const name = file.name.toLowerCase();
@@ -42,78 +60,118 @@ async function readFile(file: File): Promise<unknown[][]> {
 export function ImportPartsModal({ open, onClose, parts }: { open: boolean; onClose: () => void; parts: Part[] }) {
   if (!open) return null;
   return (
-    <Modal open onClose={onClose} title="Import Spare Parts from CSV / Excel" size="max-w-5xl">
+    <Modal open onClose={onClose} title="Price list update / Import Spare Parts (CSV / Excel)" size="max-w-5xl">
       <ImportForm onClose={onClose} parts={parts} />
     </Modal>
   );
 }
 
-const ACTION_LABEL: Record<RowAction, { text: string; cls: string }> = {
-  create: { text: 'New', cls: 'text-emerald-700' },
-  update: { text: 'Update', cls: 'text-blue-700' },
-  unchanged: { text: 'No change (empty cells)', cls: 'text-slate-400' },
-  'not-found': { text: 'Not in inventory — skipped', cls: 'text-amber-700' },
-  error: { text: 'Error', cls: 'text-rose-700' },
-};
-
 function ImportForm({ onClose, parts }: { onClose: () => void; parts: Part[] }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [mode, setMode] = useState<Mode>('price');
   // Which file column each field comes from (guessed from the header, changeable below).
   const [columnMap, setColumnMap] = useState<ColumnMap>({});
   const [readError, setReadError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [opts, setOpts] = useState<ImportOptions>({ existing: 'update', stockMode: 'replace' });
-  const [showOnlyErrors, setShowOnlyErrors] = useState(false);
   const toast = useToast();
   const router = useRouter();
   // Rows saved so far while a large file is sent batch by batch; null = not importing.
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const pending = progress !== null;
-
-  const existingSkus = useMemo(() => new Set(parts.map((p) => p.sku.toUpperCase())), [parts]);
+  const partsBySku = useMemo(() => new Map(parts.map((p) => [p.sku.toUpperCase(), p])), [parts]);
+  const categories = useMemo(() => [...new Set([...PART_CATEGORIES, ...parts.map((p) => p.category)])].sort(), [parts]);
   const fields = mappedFields(columnMap);
   const updateFields = fields.filter((k) => k !== 'sku');
   const canCreate = NEW_PART_FIELDS.every((k) => fields.includes(k));
 
+  // Changes made in the preview before importing: rows taken out, and cells edited (by file row number). The file is not changed.
+  const [removed, setRemoved] = useState<Set<number>>(new Set());
+  const [edits, setEdits] = useState<Record<number, RowValues>>({});
+  const [editingLine, setEditingLine] = useState<number | null>(null);
+  // The rows as they will be imported: removed rows become empty (and are left out), edited cells replace the file's.
+  const effectiveRows = useMemo(() => {
+    if (!sheet) return [];
+    return sheet.rows.map((cells, i) => {
+      const line = i + sheet.headerLine + 1;
+      if (removed.has(line)) return [];
+      const e = edits[line];
+      if (!e) return cells;
+      const c = [...cells];
+      for (const [k, v] of Object.entries(e) as [ImportKey, string][]) {
+        const col = columnMap[k];
+        if (col !== undefined) {
+          while (c.length <= col) c.push('');
+          c[col] = v;
+        }
+      }
+      return c;
+    });
+  }, [sheet, removed, edits, columnMap]);
+  /** The cells of a row as currently shown (for the editor). */
+  const valuesOf = (line: number): RowValues => {
+    const cells = effectiveRows[line - (sheet?.headerLine ?? 1) - 1] ?? [];
+    return Object.fromEntries(fields.map((k) => [k, String(cells[columnMap[k]!] ?? '').trim()])) as RowValues;
+  };
+  const saveRow = (line: number, values: RowValues) => {
+    setEdits((all) => ({ ...all, [line]: { ...all[line], ...values } }));
+    setEditingLine(null);
+  };
+  const removeRow = (line: number) => {
+    setRemoved((s) => new Set(s).add(line));
+    if (editingLine === line) setEditingLine(null);
+  };
+  const editFields = (labels?: Partial<Record<ImportKey, string>>): EditField[] => fields.map((k) => ({ key: k, label: labels?.[k] ?? labelOf(k) }));
+  const editedCount = Object.keys(edits).filter((l) => !removed.has(Number(l))).length;
+
   // Rows checked with the current mapping, and what will happen to each.
   const planned = useMemo(() => {
     if (!sheet || columnMap.sku === undefined) return null;
-    const { checked } = checkSheet([sheet.header, ...sheet.rows], columnMap);
+    const { checked } = checkSheet([sheet.header, ...effectiveRows], columnMap, sheet.headerLine);
     return checked.map((c) => {
-      if (c.errors.length) return { ...c, action: 'error' as RowAction };
-      const p = planRow(c.row, existingSkus.has(c.row.sku), mappedFields(columnMap));
-      return { ...c, action: p.action, errors: p.errors };
+      const current = partsBySku.get(c.row.sku);
+      if (c.errors.length) return { ...c, current, action: 'error' as RowAction };
+      // A SKU not in inventory is a new item; what it still needs is filled in (or decided) in the review.
+      const p = planRow(c.row, !!current, mappedFields(columnMap));
+      return { ...c, current, action: p.action === 'error' ? ('not-found' as RowAction) : p.action, errors: [] };
     });
-  }, [sheet, columnMap, existingSkus]);
+  }, [sheet, effectiveRows, columnMap, partsBySku, mode]);
 
-  const stats = useMemo(() => {
-    if (!planned) return null;
-    const n = (a: RowAction) => planned.filter((r) => r.action === a).length;
-    return { total: planned.length, invalid: n('error'), isNew: n('create'), isExisting: n('update'), notFound: n('not-found'), unchanged: n('unchanged') };
-  }, [planned]);
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
     setReading(true);
     setReadError(null);
     setSheet(null);
+    setRemoved(new Set());
+    setEdits({});
+    setEditingLine(null);
     try {
       const rows = await readFile(file);
       if (rows.length === 0) throw new Error('The file is empty.');
-      const header = rows[0].map((h) => String(h ?? '').trim());
-      const data = rows.slice(1);
+      // Title lines above the column names (company name, "price list as at …") are skipped.
+      const h = findHeaderRow(rows);
+      const header = rows[h].map((c) => String(c ?? '').trim());
+      const data = rows.slice(h + 1);
       if (data.length === 0) throw new Error('The file has a header row but no data rows.');
       if (data.length > MAX_IMPORT_ROWS) throw new Error(`The file has ${data.length.toLocaleString()} rows — import at most ${MAX_IMPORT_ROWS.toLocaleString()} at a time.`);
-      setSheet({ fileName: file.name, header, rows: data });
-      setColumnMap(mapHeaders(header).map);
+      setSheet({ fileName: file.name, header, rows: data, headerLine: h + 1 });
+      const guessed = mapHeaders(header).map;
+      setColumnMap(mode === 'price' ? onlyPriceFields(guessed) : guessed);
     } catch (e) {
       setReadError(e instanceof Error ? e.message : 'Could not read the file.');
     } finally {
       setReading(false);
       if (inputRef.current) inputRef.current.value = '';
     }
+  };
+
+  const switchMode = (m: Mode) => {
+    setMode(m);
+    if (m === 'price') setOpts((o) => ({ ...o, existing: 'update' }));
+    if (sheet) setColumnMap(m === 'price' ? onlyPriceFields(columnMap) : mapHeaders(sheet.header).map);
   };
 
   /** Point a file column at a field (or nothing); a field is read from one column only. */
@@ -125,43 +183,48 @@ function ImportForm({ onClose, parts }: { onClose: () => void; parts: Part[] }) 
       return next;
     });
 
-  /** Send the rows in batches of IMPORT_BATCH_ROWS (each batch all-or-nothing); stop at the first failed batch. */
-  const runImport = async () => {
-    if (!planned || !stats) return;
-    // Only rows that change something are sent.
-    const all = planned.filter((r) => r.action === 'create' || (r.action === 'update' && opts.existing === 'update'));
+  /**
+   * Save this price list update (the record, before any part changes), then send the rows in batches of
+   * IMPORT_BATCH_ROWS (each batch all-or-nothing), stopping at the first failed batch. True when every row was saved.
+   */
+  const sendRows = async (all: SendRow[], sendFields: ImportKey[], sendOpts: ImportOptions, columnsText: string): Promise<boolean> => {
+    if (!sheet || all.length === 0) return false;
     setProgress({ done: 0, total: all.length });
     let done = 0;
+    let importId: number | undefined;
+    const finish = (status: 'Done' | 'Incomplete') => (importId ? finishPriceListImport(importId, status).catch(() => null) : null);
     try {
+      const started = await startPriceListImport({ fileName: sheet.fileName, columns: columnsText });
+      if (!started.ok) {
+        toast(started.error + ' Nothing was imported.', 'error');
+        return false;
+      }
+      importId = started.id;
       for (let i = 0; i < all.length; i += IMPORT_BATCH_ROWS) {
         const batch = all.slice(i, i + IMPORT_BATCH_ROWS);
         const res = await importParts(
-          batch.map((c) => Object.fromEntries(fields.map((k) => [k, c.row[k]]))),
-          opts,
+          batch.map((c) => Object.fromEntries(sendFields.map((k) => [k, c.row[k] ?? null]))),
+          sendOpts,
           batch[0].line,
-          fields,
+          sendFields,
+          importId,
         );
         if (!res.ok) {
+          await finish('Incomplete');
           const saved = done
-            ? ` Rows up to ${all[done - 1].line} were already imported; row ${all[done].line} onwards was not — import only the remaining rows.`
-            : ' Nothing was imported.';
+            ? ` Rows up to ${all[done - 1].line} were already saved; row ${all[done].line} onwards was not — import only the remaining rows.`
+            : ' Nothing was changed.';
           toast(res.error + saved, 'error');
           if (done) router.refresh();
-          return;
+          return false;
         }
         done += batch.length;
         setProgress({ done, total: all.length });
       }
-      const updated = opts.existing === 'update' ? stats.isExisting : 0;
-      const skipped = [
-        opts.existing === 'skip' && stats.isExisting && `${stats.isExisting.toLocaleString()} skipped (already existed)`,
-        stats.notFound && `${stats.notFound.toLocaleString()} skipped (SKU not in inventory)`,
-        stats.unchanged && `${stats.unchanged.toLocaleString()} unchanged`,
-      ].filter(Boolean);
-      toast(`Import complete: ${stats.isNew.toLocaleString()} added, ${updated.toLocaleString()} updated${skipped.length ? `, ${skipped.join(', ')}` : ''}`);
-      router.refresh();
-      onClose();
+      await finish('Done');
+      return true;
     } catch {
+      await finish('Incomplete');
       toast(
         done
           ? `Connection lost after ${done.toLocaleString()} of ${all.length.toLocaleString()} rows (up to row ${all[done - 1].line}). Import only the remaining rows.`
@@ -169,30 +232,88 @@ function ImportForm({ onClose, parts }: { onClose: () => void; parts: Part[] }) 
         'error',
       );
       if (done) router.refresh();
+      return false;
     } finally {
       setProgress(null);
     }
   };
 
-  const visible = planned ? (showOnlyErrors ? planned.filter((r) => r.action === 'error') : planned) : [];
-  const willWrite = stats ? stats.isNew + (opts.existing === 'update' ? stats.isExisting : 0) : 0;
-  const canImport = !!stats && stats.invalid === 0 && willWrite > 0;
   const sample = sheet?.rows.find((r) => r.some((c) => String(c ?? '').trim() !== ''));
+
+  /** Apply what the review confirmed (price list update or full import): one save, sent in batches. */
+  const applyPlan = async (plan: PriceListPlan) => {
+    const ok = await sendRows(plan.rows, plan.fields, plan.opts ?? { existing: 'update', stockMode: 'replace' }, plan.columnsText);
+    if (!ok) return;
+    toast(`${mode === 'price' ? 'Price list updated' : 'Import complete'}: ${plan.summary}`);
+    router.refresh();
+    onClose();
+  };
+
+  /** The preview's row editing (both reviews use it). */
+  const editingProps = (labels: Partial<Record<ImportKey, string>> | undefined) => ({
+    line: editingLine,
+    fields: editFields(labels),
+    valuesOf,
+    start: setEditingLine,
+    save: saveRow,
+    cancel: () => setEditingLine(null),
+    remove: removeRow,
+    removeMany: (lines: number[]) => {
+      setRemoved((r) => new Set([...r, ...lines]));
+      setEditingLine(null);
+    },
+  });
+
 
   return (
     <div className="space-y-4 p-6">
-      {/* Step 1: template + file picker */}
-      <div className="flex flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
-        <p>
-          Any columns, in any order — only <strong className="text-slate-900">SKU</strong> is required. A file with{' '}
-          <strong>SKU + Selling Price</strong> updates only prices; <strong>SKU + Stock Qty</strong> only stock. Other details stay as they are.
-          <span className="block text-slate-500">
-            To add new parts the file also needs Part Name, Cost Price and Selling Price (missing Category → “Other”, Stock → 0, Min Stock → 5).
-          </span>
-        </p>
-        <button type="button" onClick={() => downloadCsv('inventory-import-template.csv', TEMPLATE_ROWS)} className={`${btn('secondary', 'sm')} shrink-0`}>
-          <Download className="h-3.5 w-3.5" /> Download template
-        </button>
+      {/* What this import does — details behind the (i) */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {(
+          [
+            [
+              'price',
+              'Price list update',
+              <>
+                Reads <strong>Part Number → New Price</strong> only from the Excel / CSV file: matched parts get the new selling price (nothing else
+                changes). Title lines above the column names are skipped. You then review three lists — <strong>Matched</strong>,{' '}
+                <strong>Not in Inventory</strong> (skip or add as new parts) and <strong>Problems</strong> (skipped, never blocking) — and apply everything in one
+                confirmation.
+              </>,
+            ],
+            [
+              'full',
+              'Full import',
+              <>
+                Any columns, any order — only <strong>SKU</strong> is required. A file with <strong>SKU + Selling Price</strong> updates only prices;{' '}
+                <strong>SKU + Stock Qty</strong> only stock. Other details stay as they are. New SKUs are listed under New Items; fields the file doesn&apos;t
+                have get defaults (Category “Other”, prices Rs. 0, Stock 0, Min Stock 5).
+              </>,
+            ],
+          ] as const
+        ).map(([m, title, desc]) => (
+          <label
+            key={m}
+            className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs ${mode === m ? 'border-blue-400 bg-blue-50/60 ring-1 ring-blue-400' : 'border-slate-200 hover:bg-slate-50'}`}
+          >
+            <input type="radio" name="import-mode" checked={mode === m} disabled={pending} onChange={() => switchMode(m)} />
+            <span className="font-semibold text-slate-800">{title}</span>
+            <InfoTip width="max-w-sm">{desc}</InfoTip>
+            {m === 'full' && mode === 'full' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  downloadCsv('inventory-import-template.csv', TEMPLATE_ROWS);
+                }}
+                className="ml-auto inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                title="Download template"
+              >
+                <Download className="h-3.5 w-3.5" /> Template
+              </button>
+            )}
+          </label>
+        ))}
       </div>
 
       <div
@@ -213,7 +334,10 @@ function ImportForm({ onClose, parts }: { onClose: () => void; parts: Part[] }) 
       >
         <FileSpreadsheet className="h-7 w-7 text-slate-400" />
         <p className="text-sm font-medium text-slate-800">{reading ? 'Reading file…' : sheet ? `${sheet.fileName} — choose another file` : 'Drop a CSV or Excel file here, or click to browse'}</p>
-        <p className="text-xs text-slate-500">.csv or .xlsx • first sheet is used • up to {MAX_IMPORT_ROWS.toLocaleString()} rows</p>
+        <p className="text-xs text-slate-500">
+          .csv or .xlsx • first sheet is used • up to {MAX_IMPORT_ROWS.toLocaleString()} rows
+          {sheet && sheet.headerLine > 1 ? ` • column names found on row ${sheet.headerLine}` : ''}
+        </p>
         <input ref={inputRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={(e) => handleFile(e.target.files?.[0])} />
       </div>
 
@@ -226,7 +350,16 @@ function ImportForm({ onClose, parts }: { onClose: () => void; parts: Part[] }) 
             <span className="font-semibold text-slate-700">Match the file&apos;s columns</span>
             <span className="text-slate-500">
               {columnMap.sku === undefined ? (
-                <span className="font-semibold text-rose-700">Pick the column that holds the SKU.</span>
+                <span className="font-semibold text-rose-700">Pick the column that holds the {mode === 'price' ? 'Part Number' : 'SKU'}.</span>
+              ) : mode === 'price' ? (
+                columnMap.sellingPrice === undefined ? (
+                  <span className="font-semibold text-rose-700">Pick the column that holds the New Price (e.g. NEW MRP).</span>
+                ) : (
+                  <>
+                    Updates the <strong className="text-slate-800">Selling Price</strong> of matching parts — nothing else
+                    {columnMap.name !== undefined ? ' (Description only names new parts)' : ''}
+                  </>
+                )
               ) : updateFields.length ? (
                 <>
                   Updates <strong className="text-slate-800">{updateFields.map(labelOf).join(', ')}</strong> on matching SKUs
@@ -261,9 +394,9 @@ function ImportForm({ onClose, parts }: { onClose: () => void; parts: Part[] }) 
                           className={`rounded-md border px-2 py-1 text-xs ${key ? 'border-blue-300 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-500'}`}
                         >
                           <option value="">— Ignore —</option>
-                          {IMPORT_COLUMNS.map((c) => (
+                          {IMPORT_COLUMNS.filter((c) => mode === 'full' || PRICE_FIELDS.includes(c.key)).map((c) => (
                             <option key={c.key} value={c.key}>
-                              {c.label}
+                              {mode === 'price' ? PRICE_LABEL[c.key] : c.label}
                               {c.key === 'sku' ? ' (match by)' : ''}
                             </option>
                           ))}
@@ -278,122 +411,79 @@ function ImportForm({ onClose, parts }: { onClose: () => void; parts: Part[] }) 
         </div>
       )}
 
-      {/* Step 3: preview */}
-      {planned && stats && (
-        <>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Stat cls="bg-slate-100 text-slate-700">{stats.total.toLocaleString()} rows</Stat>
-            {stats.isNew > 0 && <Stat cls="bg-emerald-50 text-emerald-700">{stats.isNew.toLocaleString()} new</Stat>}
-            <Stat cls="bg-blue-50 text-blue-700">{stats.isExisting.toLocaleString()} to update</Stat>
-            {stats.notFound > 0 && <Stat cls="bg-amber-50 text-amber-700">{stats.notFound.toLocaleString()} not in inventory</Stat>}
-            {stats.unchanged > 0 && <Stat cls="bg-slate-100 text-slate-500">{stats.unchanged.toLocaleString()} no change</Stat>}
-            {stats.invalid > 0 && <Stat cls="bg-rose-50 text-rose-700">{stats.invalid.toLocaleString()} with errors</Stat>}
-            {stats.invalid > 0 && (
-              <label className="ml-auto flex items-center gap-1.5 text-slate-600">
-                <input type="checkbox" checked={showOnlyErrors} onChange={(e) => setShowOnlyErrors(e.target.checked)} /> Show only rows with errors
-              </label>
-            )}
-          </div>
-
-          <div className="max-h-80 overflow-auto rounded-lg border border-slate-200">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-slate-500">
-                <tr>
-                  <th className="px-2 py-2">Row</th>
-                  {fields.map((k) => (
-                    <th key={k} className={`px-2 py-2 ${NUMERIC.has(k) ? 'text-right' : ''}`}>
-                      {labelOf(k)}
-                    </th>
-                  ))}
-                  <th className="px-2 py-2">Result</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {visible.slice(0, 500).map(({ line, row, errors, action }) => (
-                  <tr key={line} className={errors.length ? 'bg-rose-50/60' : ''}>
-                    <td className="px-2 py-1.5 text-slate-400">{line}</td>
-                    {fields.map((k) => (
-                      <td
-                        key={k}
-                        className={`px-2 py-1.5 ${k === 'sku' ? 'font-mono' : ''} ${NUMERIC.has(k) ? 'text-right whitespace-nowrap' : 'max-w-64 truncate'}`}
-                        title={row[k] === null ? undefined : String(row[k])}
-                      >
-                        {row[k] === null || row[k] === '' ? (
-                          <span className="text-slate-300">{action === 'update' || action === 'unchanged' ? 'keep' : '—'}</span>
-                        ) : k === 'costPrice' || k === 'sellingPrice' ? (
-                          formatLKR(row[k])
-                        ) : (
-                          String(row[k])
-                        )}
-                      </td>
-                    ))}
-                    <td className="px-2 py-1.5">
-                      {errors.length ? (
-                        <span className="text-rose-700">{errors.join('; ')}</span>
-                      ) : action === 'update' && opts.existing === 'skip' ? (
-                        <span className="text-slate-500">Skip (already in inventory)</span>
-                      ) : (
-                        <span className={ACTION_LABEL[action].cls}>{ACTION_LABEL[action].text}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {visible.length > 500 && <p className="p-2 text-center text-[11px] text-slate-400">Showing first 500 of {visible.length.toLocaleString()} rows.</p>}
-          </div>
-
-          {/* Step 4: options */}
-          {stats.isExisting > 0 && (
-            <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 p-3 text-xs sm:grid-cols-2">
-              <fieldset>
-                <legend className="mb-1 font-semibold text-slate-700">SKUs already in inventory ({stats.isExisting.toLocaleString()})</legend>
-                <Radio
-                  checked={opts.existing === 'update'}
-                  onChange={() => setOpts({ ...opts, existing: 'update' })}
-                  label={`Update their ${updateFields.map(labelOf).join(', ') || 'mapped columns'} — nothing else changes`}
-                />
-                <Radio checked={opts.existing === 'skip'} onChange={() => setOpts({ ...opts, existing: 'skip' })} label="Skip them (only add new parts)" />
-              </fieldset>
-              {opts.existing === 'update' && fields.includes('stock') && (
-                <fieldset>
-                  <legend className="mb-1 font-semibold text-slate-700">Stock quantity for existing parts</legend>
-                  <Radio checked={opts.stockMode === 'replace'} onChange={() => setOpts({ ...opts, stockMode: 'replace' })} label="Replace with the file's quantity (stock count)" />
-                  <Radio checked={opts.stockMode === 'add'} onChange={() => setOpts({ ...opts, stockMode: 'add' })} label="Add the file's quantity to current stock (new delivery)" />
-                </fieldset>
-              )}
-            </div>
+      {(removed.size > 0 || editedCount > 0) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2 text-xs text-slate-700">
+          <span>
+            Changed in this preview:{' '}
+            {[removed.size && `${removed.size.toLocaleString()} row${removed.size === 1 ? '' : 's'} removed`, editedCount && `${editedCount.toLocaleString()} edited`]
+              .filter(Boolean)
+              .join(', ')}{' '}
+            — the file itself is not changed.
+          </span>
+          {removed.size > 0 && (
+            <button type="button" disabled={pending} onClick={() => setRemoved(new Set())} className="font-semibold text-blue-700 hover:underline">
+              Restore removed rows
+            </button>
           )}
-        </>
+          {editedCount > 0 && (
+            <button type="button" disabled={pending} onClick={() => setEdits({})} className="font-semibold text-blue-700 hover:underline">
+              Undo edits
+            </button>
+          )}
+        </div>
       )}
 
-      <div className="flex flex-col-reverse justify-between gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center">
-        <p className="text-xs text-slate-500">
-          {stats && stats.invalid > 0
-            ? 'Fix the highlighted rows in your file (or change the column matching) — nothing is imported until every row is valid.'
-            : willWrite > IMPORT_BATCH_ROWS
-              ? `Sent in batches of ${IMPORT_BATCH_ROWS.toLocaleString()} rows. If a batch fails, the batches before it stay imported and the message says which rows to import again.`
-              : 'The import is all-or-nothing: if anything fails, no parts are changed.'}
-        </p>
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={pending} className={btn('secondary')}>
-            Cancel
-          </button>
-          <button type="button" disabled={!canImport || pending} onClick={() => void runImport()} className={btn('primary')}>
-            <Upload className="h-4 w-4" />
-            {progress
-              ? `Importing… ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()}`
-              : canImport
-                ? `Import ${willWrite.toLocaleString()} part${willWrite === 1 ? '' : 's'}`
-                : 'Import'}
-          </button>
+      {/* Price list update: Matched / Not in Inventory / Problems, then one confirmation */}
+      {mode === 'price' && planned && columnMap.sellingPrice !== undefined && (
+        <PriceListPreview
+          key={`${sheet?.fileName}-${columnMap.sku}-${columnMap.sellingPrice}-${columnMap.name}`}
+          rows={planned}
+          hasDescription={columnMap.name !== undefined}
+          categories={categories}
+          pending={pending}
+          progress={progress}
+          onApply={(plan) => void applyPlan(plan)}
+          onCancel={onClose}
+          editing={editingProps(PRICE_LABEL)}
+        />
+      )}
+
+      {/* Full import: Existing parts / New Items / Problems, then one confirmation */}
+      {mode === 'full' && planned && (
+        <FullImportPreview
+          key={`${sheet?.fileName}-${fields.join(',')}`}
+          rows={planned}
+          fields={fields}
+          opts={opts}
+          setOpts={setOpts}
+          editing={editingProps(undefined)}
+          pending={pending}
+          progress={progress}
+          onApply={(plan) => void applyPlan(plan)}
+          onCancel={onClose}
+        />
+      )}
+
+      {/* Before there is anything to review */}
+      {!(planned && (mode === 'full' || columnMap.sellingPrice !== undefined)) && (
+        <div className="flex flex-col-reverse justify-between gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center">
+          <p className="text-xs text-slate-500">
+            {mode === 'price'
+              ? 'Choose the price list file, then match its Part Number and New Price columns.'
+              : 'Choose a CSV or Excel file, then match its columns (SKU is required).'}
+          </p>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} disabled={pending} className={btn('secondary')}>
+              Cancel
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
-const NUMERIC = new Set<ImportKey>(['costPrice', 'sellingPrice', 'stock', 'minStock']);
+
 
 function ErrorBox({ children }: { children: React.ReactNode }) {
   return (
@@ -404,15 +494,4 @@ function ErrorBox({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Stat({ cls, children }: { cls: string; children: React.ReactNode }) {
-  return <span className={`rounded-full px-2.5 py-1 font-semibold ${cls}`}>{children}</span>;
-}
 
-function Radio({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 py-0.5 text-slate-700">
-      <input type="radio" checked={checked} onChange={onChange} />
-      {label}
-    </label>
-  );
-}

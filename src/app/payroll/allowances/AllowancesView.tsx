@@ -15,6 +15,7 @@ import {
 import { useCan, useSessionUser } from '@/components/Permissions';
 import { usePaymentBanks } from '@/components/usePaymentBanks';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { formatLKR, isoDate, monthLabel } from '@/lib/format';
 import type { AllowanceCalc, AllowanceType, AllowancesPageData, PayrollAllowance, SalaryPayMethod } from '@/lib/types';
 
@@ -103,13 +104,15 @@ export function AllowancesView({ data }: { data: AllowancesPageData }) {
   return (
     <>
       <div className={`${cardCls} space-y-1 p-4`}>
-        <h2 className="text-sm font-semibold text-slate-900">Allowances</h2>
-        <p className="text-xs text-slate-500">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+          Allowances
+          <InfoTip width="max-w-sm">
           Add allowance types (e.g. Food, Fuel, Transport) with a default rate — a fixed amount, or a % of basic salary — and assign each one to the employees
           who get it. Assigned allowances are added to their monthly payslip. An allowance can also be paid on its own below: Cash goes to the Cash Ledger and
           Bank to the Bank Ledger, both under the <strong>Allowances</strong> category, and it is deducted from that month&apos;s salary so it is never paid
           twice.
-        </p>
+          </InfoTip>
+        </h2>
       </div>
 
       {canEdit && (
@@ -573,7 +576,14 @@ function PayForm({ target, month, customAmount, onClose }: { target: PayTarget; 
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-slate-700">Paid by</span>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
+            Paid by
+            <InfoTip>
+              {method === 'Cash'
+                ? 'Cash: recorded in the Cash Ledger under the Allowances category (cash in hand goes down).'
+                : 'Bank: recorded in the Bank Ledger as a withdrawal, category Allowances — cash in hand is not changed.'}
+            </InfoTip>
+          </span>
           {(['Cash', 'Bank'] as const).map((m) => (
             <button
               key={m}
@@ -602,11 +612,6 @@ function PayForm({ target, month, customAmount, onClose }: { target: PayTarget; 
           <label className={labelCls}>Note (optional)</label>
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={150} className={inputCls} />
         </div>
-        <p className="text-[11px] text-slate-500">
-          {method === 'Cash'
-            ? 'Cash: recorded in the Cash Ledger under the Allowances category (cash in hand goes down).'
-            : 'Bank: recorded in the Bank Ledger as a withdrawal, category Allowances — cash in hand is not changed.'}
-        </p>
       </div>
       <ModalFooter onCancel={onClose} submitLabel="Pay Allowance" variant="success" pending={pending} disabled={method === 'Bank' && !bank} />
     </form>

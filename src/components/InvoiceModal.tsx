@@ -11,6 +11,7 @@ import { PaymentGrid, sumPayments } from './PaymentLines';
 import { ServiceTypeSelect } from './ServiceTypeSelect';
 import { BillDiscountInput } from './BillDiscountInput';
 import { Modal, ModalFooter, btn, inputCls, labelCls, useAction } from './ui';
+import { InfoTip } from '@/components/InfoTip';
 
 /** POS invoice (free items) or invoice for a job card (items locked to the job). */
 type InvoiceModalProps = {
@@ -173,7 +174,11 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
         </div>
 
         <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems />
-        {job && <p className="-mt-1 text-[11px] text-slate-500">Changes to items here are also saved to {job.jobNumber}.</p>}
+        {job && (
+          <p className="-mt-1 flex items-center gap-1 text-[11px] text-slate-500">
+            Linked to {job.jobNumber} <InfoTip>Changes to items here are also saved to {job.jobNumber}.</InfoTip>
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 sm:grid-cols-[180px_1fr] lg:sticky lg:top-0 lg:grid-cols-1">

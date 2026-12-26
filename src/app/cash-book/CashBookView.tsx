@@ -27,6 +27,7 @@ import { downloadCsv } from '@/lib/csv';
 import { downloadTablePdf } from '@/lib/tablePdf';
 import { ALLOWANCES_CATEGORY, findCashCategory, type Bank, type CashCategory, type Expense, type PurchaseInvoice } from '@/lib/types';
 import { useCan } from '@/components/Permissions';
+import { InfoTip } from '@/components/InfoTip';
 import { AllowancePaymentForm } from '@/components/AllowancePaymentForm';
 import { SalaryAdvancePaymentForm } from '@/components/SalaryAdvancePaymentForm';
 
@@ -719,7 +720,26 @@ function EntryForm({
 
   const categoryField = (
     <div>
-      <label className={labelCls}>Category *</label>
+      <label className={labelCls}>
+        Category *{' '}
+        <InfoTip>
+            {toAllowance
+              ? "An employee's allowance — linked to their payroll month and deducted from that salary"
+              : toAdvance
+                ? "A salary advance paid in cash — recorded on the employee's payroll and taken off that month's salary"
+                : toBank
+                ? 'Cash out of the cash ledger into the bank below — the Bank Ledger goes up'
+                : cat.flow === 'in'
+                  ? 'Cash coming into the cash ledger'
+                  : cat.isExpense
+                    ? 'Cash out — counted as an expense'
+                    : 'Cash out — not an expense'}
+            <br />
+            <a href="/settings/cash-categories" className="font-semibold text-blue-300 hover:underline">
+              Manage categories
+            </a>
+        </InfoTip>
+      </label>
       <select
         value={category}
         onChange={(e) => {
@@ -740,23 +760,6 @@ function EntryForm({
         {can('payroll', 'add') && <option value={STAFF_ALLOWANCE}>Staff Allowance (pay an employee)</option>}
         {can('payroll', 'add') && <option value={STAFF_ADVANCE}>Salary Advance (pay an employee)</option>}
       </select>
-      <p className="mt-1 text-[11px] text-slate-500">
-        {toAllowance
-          ? "An employee's allowance — linked to their payroll month and deducted from that salary"
-          : toAdvance
-            ? "A salary advance paid in cash — recorded on the employee's payroll and taken off that month's salary"
-            : toBank
-            ? 'Cash out of the cash ledger into the bank below — the Bank Ledger goes up'
-            : cat.flow === 'in'
-              ? 'Cash coming into the cash ledger'
-              : cat.isExpense
-                ? 'Cash out — counted as an expense'
-                : 'Cash out — not an expense'}
-        {' · '}
-        <a href="/settings/cash-categories" className="text-blue-600 hover:underline">
-          Manage categories
-        </a>
-      </p>
     </div>
   );
 

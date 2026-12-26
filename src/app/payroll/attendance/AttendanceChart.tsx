@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { cardCls } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { isoDate, monthLabel } from '@/lib/format';
 import { ATTENDANCE_STATUSES, type AttendanceStatus, type AttendanceSummary } from '@/lib/types';
 
@@ -42,8 +43,10 @@ export function AttendanceChart({ date, dayCounts, notMarked, month }: { date: s
     <div className={`${cardCls} overflow-hidden`}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">Attendance Chart</h2>
-          <p className="text-xs text-slate-500">Hover a bar or a row for its numbers — the table below lists them all. The selected day is outlined.</p>
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+            Attendance Chart
+            <InfoTip>Hover a bar or a row for its numbers — the table below lists them all. The selected day is outlined.</InfoTip>
+          </h2>
         </div>
         <Legend />
       </div>

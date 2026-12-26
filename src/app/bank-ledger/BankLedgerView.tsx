@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { addBank, addBankEntry, deleteBank, deleteBankTransaction, updateBank } from '@/actions/bank';
 import { useCan } from '@/components/Permissions';
+import { InfoTip } from '@/components/InfoTip';
 import { AllowancePaymentForm } from '@/components/AllowancePaymentForm';
 import { SalaryAdvancePaymentForm } from '@/components/SalaryAdvancePaymentForm';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
@@ -546,7 +547,14 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
 
   const typeField = (
     <div>
-      <label className={labelCls}>Type *</label>
+      <label className={labelCls}>
+        Type *{' '}
+        <InfoTip>
+          {type === 'Deposit'
+            ? 'Money into the bank (cheque, transfer…). The Cash Ledger is not changed — to bank shop cash, use the Bank Ledger category in the Cash Ledger.'
+            : 'Money taken out of the bank. The Cash Ledger is not changed.'}
+        </InfoTip>
+      </label>
       <div className="grid grid-cols-2 gap-1.5">
         {ENTRY_TYPES.map((t) => (
           <button
@@ -562,11 +570,6 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
           </button>
         ))}
       </div>
-      <p className="mt-1 text-[11px] text-slate-500">
-        {type === 'Deposit'
-          ? 'Money into the bank (cheque, transfer…). The Cash Ledger is not changed — to bank shop cash, use the Bank Ledger category in the Cash Ledger.'
-          : 'Money taken out of the bank. The Cash Ledger is not changed.'}
-      </p>
     </div>
   );
 
@@ -576,6 +579,18 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
     <div>
       <label className={labelCls}>
         {type === 'Deposit' ? 'Income Category' : 'Category'} {type === 'Withdrawal' && (fitting.length > 0 || offerAllowance) && '*'}
+        {(toAllowance || toAdvance || (type === 'Withdrawal' && fitting.find((c) => c.name === category)?.kind === 'drawings')) && (
+          <>
+            {' '}
+            <InfoTip>
+              {toAllowance
+                ? 'Pick the employee and allowance below — the withdrawal is linked to their payroll month and deducted from that salary.'
+                : toAdvance
+                  ? 'Pick the employee and amount below — the advance is paid from this bank and taken off their salary for the month of the date.'
+                  : 'Owner drawings are not an expense — they don’t reduce net profit.'}
+            </InfoTip>
+          </>
+        )}
       </label>
       {fitting.length || offerAllowance ? (
         <select required={type === 'Withdrawal'} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
@@ -601,19 +616,6 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
       ) : (
         <p className="text-[11px] text-slate-500">
           No {type === 'Deposit' ? 'income' : 'expense / drawings'} categories yet — add them in Settings → Bank Categories.
-        </p>
-      )}
-      {type === 'Withdrawal' && fitting.find((c) => c.name === category)?.kind === 'drawings' && (
-        <p className="mt-1 text-[11px] text-amber-700">Owner drawings are not an expense — they don&apos;t reduce net profit.</p>
-      )}
-      {toAllowance && (
-        <p className="mt-1 text-[11px] text-violet-700">
-          Pick the employee and allowance below — the withdrawal is linked to their payroll month and deducted from that salary.
-        </p>
-      )}
-      {toAdvance && (
-        <p className="mt-1 text-[11px] text-violet-700">
-          Pick the employee and amount below — the advance is paid from this bank and taken off their salary for the month of the date.
         </p>
       )}
     </div>
@@ -722,9 +724,10 @@ function BankForm({ bank, onClose }: { bank: Bank | null; onClose: () => void })
         </div>
       </div>
       <div>
-        <label className={labelCls}>Opening Balance (LKR)</label>
+        <label className={labelCls}>
+          Opening Balance (LKR) <InfoTip>The money already in this account before you start using the Bank Ledger.</InfoTip>
+        </label>
         <input type="number" name="openingBalance" min={0} step="0.01" defaultValue={bank?.openingBalance ?? 0} className={inputCls} />
-        <p className="mt-1 text-[11px] text-slate-500">The money already in this account before you start using the Bank Ledger.</p>
       </div>
       <ModalFooter onCancel={onClose} submitLabel={bank ? 'Save Bank' : 'Add Bank'} pending={pending} />
     </form>

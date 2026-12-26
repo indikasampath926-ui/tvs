@@ -5,6 +5,7 @@ import { Undo2 } from 'lucide-react';
 import { reverseInvoicePaymentAction } from '@/actions/billing';
 import { useCan } from '@/components/Permissions';
 import { EmptyRow, Modal, theadRowCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { formatLKR } from '@/lib/format';
 import type { Invoice } from '@/lib/types';
 
@@ -31,7 +32,11 @@ export function InvoicePaymentsModal({ invoice, open, onClose }: { invoice: Invo
                 <th className="px-3 py-2">Method</th>
                 <th className="px-3 py-2">Note</th>
                 <th className="px-3 py-2 text-right">Amount</th>
-                {can('billing', 'edit') && <th className="w-24 px-3 py-2" />}
+                {can('billing', 'edit') && (
+                  <th className="w-24 px-3 py-2 text-right">
+                    <InfoTip>A payment taken by mistake can be reversed here. To change it, reverse it and take the payment again (Record Payment, or the invoice form).</InfoTip>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -89,9 +94,6 @@ export function InvoicePaymentsModal({ invoice, open, onClose }: { invoice: Invo
             )}
           </table>
         </div>
-        <p className="text-[11px] text-slate-500">
-          A payment taken by mistake can be reversed here. To change it, reverse it and take the payment again (Record Payment, or the invoice form).
-        </p>
       </div>
     </Modal>
   );

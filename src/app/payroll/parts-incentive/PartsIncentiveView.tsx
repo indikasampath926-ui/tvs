@@ -6,6 +6,7 @@ import { Check, FileText, ListChecks, Pencil, Trash2, X } from 'lucide-react';
 import { getIncentiveInvoice, savePartsIncentive, setPartLineEmployee } from '@/actions/parts-incentive';
 import { InvoicePrintModal } from '@/components/InvoicePrint';
 import { EmptyRow, Modal, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { useToast } from '@/components/Toast';
 import { useCan } from '@/components/Permissions';
 import { formatLKR, monthLabel } from '@/lib/format';
@@ -221,14 +222,21 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
             <thead>
               <tr className={theadRowCls}>
                 <th className="px-2.5 py-2">Date</th>
-                <th className="px-2.5 py-2">Invoice</th>
+                <th className="px-2.5 py-2">
+                  Invoice{' '}
+                  <InfoTip>
+                    Click an invoice number to see the invoice. Pencil: move a part to another employee (by Employee No.). Bin: remove the employee from it.
+                  </InfoTip>
+                </th>
                 <th className="px-2.5 py-2">Customer</th>
                 <th className="min-w-40 px-2.5 py-2">Part</th>
                 <th className="px-2.5 py-2 text-right">Qty</th>
                 <th className="px-2.5 py-2 text-right">Unit Price</th>
                 <th className="px-2.5 py-2 text-right">Discount</th>
                 <th className="px-2.5 py-2 text-right">Amount</th>
-                <th className="px-2.5 py-2 text-right">Cost</th>
+                <th className="px-2.5 py-2 text-right">
+                  Cost <InfoTip>Uses each part&apos;s current cost price.</InfoTip>
+                </th>
                 <th className="px-2.5 py-2 text-right">Net Income</th>
                 <th className="w-36 px-2.5 py-2 text-right">Action</th>
               </tr>
@@ -341,10 +349,6 @@ function PartsDetailsModal({ row, month, lines, onClose }: { row: PartsIncentive
               </tfoot>
             )}
           </table>
-          <p className="mt-3 text-[11px] text-slate-500">
-            Cost uses each part&apos;s current cost price. Click an invoice number to see the invoice. Pencil: move a part to another employee (by Employee
-            No.). Bin: remove the employee from it.
-          </p>
         </div>
       </Modal>
       <InvoicePrintModal invoice={invoice} onClose={() => setInvoice(null)} />

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { listAllowanceDues, recordAllowancePayment } from '@/actions/allowances';
 import { ModalFooter, inputCls, labelCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { formatLKR, isoDate, monthLabel } from '@/lib/format';
 import type { AllowanceDueEmployee, SalaryPayMethod } from '@/lib/types';
 
@@ -142,7 +143,9 @@ export function AllowancePaymentForm({
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className={labelCls}>Date *</label>
+          <label className={labelCls}>
+            Date * <InfoTip>Deducted from the {monthLabel(month)} salary.</InfoTip>
+          </label>
           <input
             type="date"
             required
@@ -161,7 +164,6 @@ export function AllowancePaymentForm({
             }}
             className={inputCls}
           />
-          <p className="mt-1 text-[11px] text-slate-500">Deducted from the {monthLabel(month)} salary.</p>
         </div>
         <div>
           <label className={labelCls}>Amount (LKR) *</label>

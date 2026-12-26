@@ -15,6 +15,7 @@ import {
 } from '@/actions/payroll';
 import { TotalRow } from '@/components/DocItemsTable';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { GARAGE } from '@/lib/config';
 import { formatDateTime, formatLKR, isoDate, monthLabel } from '@/lib/format';
 import { calcNetSalary } from '@/lib/payroll';
@@ -283,9 +284,12 @@ function Payslip({
       <LaborPctPanel key={`pct-${row.staffId}`} row={row} />
       <AdvancesPanel row={row} month={month} advances={advances} />
       <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-100 bg-rose-50/30 p-3">
-        <p className="text-xs text-slate-600">
-          Left the workshop? Mark as resigned to remove {row.name} from payroll and mechanic lists.{' '}
-          {row.employeeNo ? `Employee No. ${row.employeeNo} stays with them and is never reused.` : ''}
+        <p className="flex items-center gap-1.5 text-xs text-slate-600">
+          Left the workshop?
+          <InfoTip>
+            Mark as resigned to remove {row.name} from payroll and mechanic lists.{' '}
+            {row.employeeNo ? `Employee No. ${row.employeeNo} stays with them and is never reused.` : ''}
+          </InfoTip>
         </p>
         <button
           type="button"
@@ -451,9 +455,10 @@ function EmployeeNoPanel({ row }: { row: PayrollRow }) {
       className="no-print flex flex-wrap items-end gap-2 rounded-lg border border-slate-200 bg-slate-50/60 p-4"
     >
       <div className="min-w-40 flex-1">
-        <label className={labelCls}>Employee No.</label>
+        <label className={labelCls}>
+          Employee No. <InfoTip>Each number is used once — a changed or resigned employee&apos;s number is never given out again.</InfoTip>
+        </label>
         <input value={no} onChange={(e) => setNo(e.target.value.toUpperCase())} maxLength={20} placeholder="e.g. EMP-001" className={inputCls} />
-        <p className="mt-1 text-[11px] text-slate-500">Each number is used once - a changed or resigned employee's number is never given out again.</p>
       </div>
       <button type="submit" disabled={pending || no.trim() === saved} className={btn('primary', 'sm')}>
         Save No.
@@ -476,7 +481,10 @@ function LaborPctPanel({ row }: { row: PayrollRow }) {
       className="no-print flex flex-wrap items-end gap-2 rounded-lg border border-emerald-100 bg-emerald-50/40 p-4"
     >
       <div className="min-w-40 flex-1">
-        <label className={labelCls}>Fixed Labour %</label>
+        <label className={labelCls}>
+          Fixed Labour %{' '}
+          <InfoTip>{pct === '' ? 'Empty: the % is typed on each invoice.' : `On invoices this mechanic always gets ${pct}% of the labour charge (locked).`}</InfoTip>
+        </label>
         <div className="relative">
           <input
             type="number"
@@ -490,9 +498,6 @@ function LaborPctPanel({ row }: { row: PayrollRow }) {
           />
           <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-slate-400">%</span>
         </div>
-        <p className="mt-1 text-[11px] text-slate-500">
-          {pct === '' ? 'Empty: the % is typed on each invoice.' : `On invoices this mechanic always gets ${pct}% of the labour charge (locked).`}
-        </p>
       </div>
       <button type="submit" disabled={pending || pct === saved} className={btn('success', 'sm')}>
         Save %

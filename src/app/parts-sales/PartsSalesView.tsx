@@ -25,6 +25,7 @@ import { PartForm } from '@/app/inventory/InventoryView';
 import { downloadSalesPdf, downloadSoldPartsPdf, type PartRow } from './soldPartsPdf';
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
 import { LineDiscountInput } from '@/components/LineDiscountInput';
+import { InfoTip } from '@/components/InfoTip';
 import { Badge, EmptyRow, Modal, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Customer, Invoice, LineItem, Part, PaymentLine } from '@/lib/types';
@@ -833,7 +834,10 @@ function NewSaleForm({
                 />
               </div>
               <div className="ml-auto text-right">
-                <p className="text-xs text-slate-500">Net Total</p>
+                <p className="flex items-center justify-end gap-1 text-xs text-slate-500">
+                  Net Total
+                  {!customerId && <InfoTip>Walk-in sales are paid in full. Pick a registered customer to sell on credit.</InfoTip>}
+                </p>
                 <p className="text-xl leading-tight font-bold text-slate-900">{formatLKR(net)}</p>
               </div>
             </div>
@@ -842,7 +846,6 @@ function NewSaleForm({
             ) : (
               <PaymentGrid due={net} lines={paymentLines} onChange={setPaymentLines} />
             )}
-            {!customerId && <p className="text-[11px] text-slate-500">Walk-in sales are paid in full. Pick a registered customer to sell on credit.</p>}
             <div className="flex gap-2">
               <button type="button" onClick={onClear} disabled={pending} className={btn('secondary')}>
                 Clear

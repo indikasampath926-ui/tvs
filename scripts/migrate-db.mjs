@@ -587,6 +587,29 @@ const NEW_TABLES = {
     INDEX idx_change_requests_status (status, requested_at),
     INDEX idx_change_requests_user (requested_by_id, status)
   ) ENGINE=InnoDB`,
+  // Spare Parts → every CSV / Excel import (price list update) and the reference images attached to it.
+  price_list_imports: `CREATE TABLE IF NOT EXISTS price_list_imports (
+    id           INT AUTO_INCREMENT PRIMARY KEY,
+    file_name    VARCHAR(200) NOT NULL,
+    columns_text VARCHAR(255) NOT NULL DEFAULT '',
+    note         VARCHAR(255) NULL,
+    rows_added   INT NOT NULL DEFAULT 0,
+    rows_updated INT NOT NULL DEFAULT 0,
+    status       ENUM('In progress','Done','Incomplete') NOT NULL DEFAULT 'In progress',
+    imported_by  VARCHAR(100) NOT NULL,
+    imported_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
+  price_list_images: `CREATE TABLE IF NOT EXISTS price_list_images (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    import_id  INT NOT NULL,
+    file_name  VARCHAR(200) NOT NULL,
+    mime       VARCHAR(40)  NOT NULL,
+    size_bytes INT NOT NULL,
+    data       MEDIUMBLOB   NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_price_list_images_import (import_id),
+    CONSTRAINT fk_price_list_images_import FOREIGN KEY (import_id) REFERENCES price_list_imports(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`,
   service_categories: `CREATE TABLE IF NOT EXISTS service_categories (
     id         INT AUTO_INCREMENT PRIMARY KEY,
     name       VARCHAR(100) NOT NULL UNIQUE,

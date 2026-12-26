@@ -2,6 +2,8 @@
 -- WARNING: running this file DROPS and recreates every table.
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS price_list_images;
+DROP TABLE IF EXISTS price_list_imports;
 DROP TABLE IF EXISTS change_requests;
 DROP TABLE IF EXISTS approval_settings;
 DROP TABLE IF EXISTS bank_transactions;
@@ -417,6 +419,31 @@ CREATE TABLE change_requests (
   last_error        VARCHAR(500) NULL,
   INDEX idx_change_requests_status (status, requested_at),
   INDEX idx_change_requests_user (requested_by_id, status)
+) ENGINE=InnoDB;
+
+-- Spare Parts → every CSV / Excel import (price list update) and the reference images attached to it.
+CREATE TABLE price_list_imports (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  file_name    VARCHAR(200) NOT NULL,
+  columns_text VARCHAR(255) NOT NULL DEFAULT '',
+  note         VARCHAR(255) NULL,
+  rows_added   INT NOT NULL DEFAULT 0,
+  rows_updated INT NOT NULL DEFAULT 0,
+  status       ENUM('In progress','Done','Incomplete') NOT NULL DEFAULT 'In progress',
+  imported_by  VARCHAR(100) NOT NULL,
+  imported_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE price_list_images (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  import_id  INT NOT NULL,
+  file_name  VARCHAR(200) NOT NULL,
+  mime       VARCHAR(40)  NOT NULL,
+  size_bytes INT NOT NULL,
+  data       MEDIUMBLOB   NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_price_list_images_import (import_id),
+  CONSTRAINT fk_price_list_images_import FOREIGN KEY (import_id) REFERENCES price_list_imports(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- Settings → Suppliers (who spare parts are bought from).

@@ -1,14 +1,19 @@
 'use client';
 
-import { useDeferredValue, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Search, Upload } from 'lucide-react';
-import { addPart, restockPart, updatePart, type PartInput } from '@/actions/inventory';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { ChevronLeft, ChevronRight, Download, History, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { addPart, deletePart, deleteParts, updatePart, type PartInput } from '@/actions/inventory';
+import { useToast } from '@/components/Toast';
+import { useCan } from '@/components/Permissions';
+import { InfoTip } from '@/components/InfoTip';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { downloadCsv } from '@/lib/csv';
 import { formatLKR, isoDate } from '@/lib/format';
 import { IMPORT_COLUMNS } from '@/lib/inventory-import';
 import { PART_CATEGORIES, WARRANTY_SUGGESTIONS, type Part } from '@/lib/types';
 import { ImportPartsModal } from './ImportPartsModal';
+import { PriceListHistoryModal } from './PriceListHistoryModal';
 
 /** A part is on the warranty side when its Warranty is set and is not "No warranty". */
 /** Rows per page; 0 = all. A long catalogue (13,000+ parts) is paged so the screen stays quick — every part is still reachable. */
@@ -16,16 +21,25 @@ const PAGE_SIZES = [100, 500, 1000, 0] as const;
 
 const hasWarranty = (p: Part) => !!p.warranty?.trim() && !/^no\b/i.test(p.warranty.trim());
 
-export function InventoryView({ parts }: { parts: Part[] }) {
+export function InventoryView({ parts, isAdmin = false, canImport = true }: { parts: Part[]; isAdmin?: boolean; canImport?: boolean }) {
   const [q, setQ] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
   const [editing, setEditing] = useState<Part | 'new' | null>(null);
-  const [restock, setRestock] = useState<Part | null>(null);
   const [pageSize, setPageSize] = useState<number>(500);
   const [page, setPage] = useState(1);
   // Typing stays smooth on a big catalogue: the list filters a moment behind the search box.
   const query = useDeferredValue(q);
   const [importOpen, setImportOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const can = useCan();
+  const { pending: deleting, run } = useAction();
+  const canDelete = can('inventory', 'delete');
+  const toast = useToast();
+  const router = useRouter();
+  // Ticked rows (part ids) for "Delete selected"; parts that no longer exist drop out by themselves.
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [bulkPending, startBulk] = useTransition();
+  const [bulkProgress, setBulkProgress] = useState<string | null>(null);
   // Two sides of the stock: parts that carry a warranty and parts that don't.
   const [side, setSide] = useState<'all' | 'warranty' | 'none'>('all');
   const warrantyCount = parts.filter(hasWarranty).length;
@@ -39,6 +53,75 @@ export function InventoryView({ parts }: { parts: Part[] }) {
   const current = Math.min(page, pageCount);
   const shown = pageSize ? filtered.slice((current - 1) * pageSize, current * pageSize) : filtered;
   const firstShown = filtered.length ? (pageSize ? (current - 1) * pageSize + 1 : 1) : 0;
+
+  const partIds = useMemo(() => new Set(parts.map((p) => p.id)), [parts]);
+  const selected = useMemo(() => [...picked].filter((id) => partIds.has(id)), [picked, partIds]);
+  const selectedSet = new Set(selected);
+  const pageAll = shown.length > 0 && shown.every((p) => selectedSet.has(p.id));
+  const pageSome = shown.some((p) => selectedSet.has(p.id));
+  const allFiltered = filtered.length > 0 && filtered.every((p) => selectedSet.has(p.id));
+  const headerBox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (headerBox.current) headerBox.current.indeterminate = pageSome && !pageAll;
+  }, [pageSome, pageAll]);
+  const toggleOne = (id: number) =>
+    setPicked((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const togglePage = () =>
+    setPicked((s) => {
+      const next = new Set(s);
+      for (const p of shown) {
+        if (pageAll) next.delete(p.id);
+        else next.add(p.id);
+      }
+      return next;
+    });
+
+  /** Delete the ticked parts after one confirmation (sent 1,000 at a time). */
+  const deleteSelected = () => {
+    const ids = selected;
+    if (!ids.length) return;
+    const inStock = parts.filter((p) => selectedSet.has(p.id) && p.stock > 0).length;
+    const sample = parts
+      .filter((p) => selectedSet.has(p.id))
+      .slice(0, 5)
+      .map((p) => `• ${p.name} (${p.sku})`)
+      .join('\n');
+    if (
+      !confirm(
+        `Delete ${ids.length.toLocaleString()} selected part${ids.length === 1 ? '' : 's'}?\n\n${sample}${ids.length > 5 ? `\n… and ${(ids.length - 5).toLocaleString()} more` : ''}${
+          inStock ? `\n\n${inStock.toLocaleString()} of them still have stock.` : ''
+        }\n\nParts on open job cards are kept. Past invoices, job cards and supplier bills keep their lines. This cannot be undone.`,
+      )
+    )
+      return;
+    startBulk(async () => {
+      const messages: string[] = [];
+      try {
+        for (let i = 0; i < ids.length; i += 1000) {
+          if (ids.length > 1000) setBulkProgress(`${Math.min(i + 1000, ids.length).toLocaleString()} / ${ids.length.toLocaleString()}`);
+          const res = await deleteParts(ids.slice(i, i + 1000));
+          if (!res.ok) {
+            toast(messages.length ? `${messages.join(' ')} Then: ${res.error}` : res.error, 'error');
+            router.refresh();
+            return;
+          }
+          messages.push(res.message);
+        }
+        toast(messages.join(' '));
+        setPicked(new Set());
+        router.refresh();
+      } catch {
+        toast('Request failed. Is the server running?', 'error');
+      } finally {
+        setBulkProgress(null);
+      }
+    });
+  };
 
   const stockValue = sideParts.reduce((s, p) => s + p.costPrice * p.stock, 0);
   const lowCount = sideParts.filter((p) => p.stock <= p.minStock).length;
@@ -108,6 +191,9 @@ export function InventoryView({ parts }: { parts: Part[] }) {
           >
             <Download className="h-4 w-4" /> Export
           </button>
+          <button onClick={() => setHistoryOpen(true)} className={btn('secondary')} title="Earlier price list updates and imports">
+            <History className="h-4 w-4" /> Price list updates
+          </button>
           <button onClick={() => setImportOpen(true)} className={btn('secondary')}>
             <Upload className="h-4 w-4" /> Import CSV / Excel
           </button>
@@ -117,12 +203,51 @@ export function InventoryView({ parts }: { parts: Part[] }) {
         </div>
       </div>
       <ImportPartsModal open={importOpen} onClose={() => setImportOpen(false)} parts={parts} />
+      <PriceListHistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} isAdmin={isAdmin} />
 
       <div className={`${cardCls} overflow-hidden`}>
+        {canDelete && selected.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 border-b border-blue-100 bg-blue-50/70 px-4 py-2.5 text-xs text-slate-700">
+            <strong className="text-slate-900">
+              {selected.length.toLocaleString()} part{selected.length === 1 ? '' : 's'} selected
+            </strong>
+            {!allFiltered && filtered.length > shown.length && (
+              <button type="button" onClick={() => setPicked(new Set(filtered.map((p) => p.id)))} className="font-semibold text-blue-700 hover:underline">
+                Select all {filtered.length.toLocaleString()} matching parts
+              </button>
+            )}
+            <button type="button" onClick={() => setPicked(new Set())} className="font-semibold text-slate-500 hover:underline">
+              Clear selection
+            </button>
+            <button
+              type="button"
+              disabled={bulkPending}
+              onClick={deleteSelected}
+              className={`${btn('secondary', 'sm')} ml-auto text-rose-600 hover:bg-rose-50 hover:text-rose-700`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {bulkPending ? `Deleting…${bulkProgress ? ` ${bulkProgress}` : ''}` : `Delete selected (${selected.length.toLocaleString()})`}
+            </button>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className={theadRowCls}>
+                {canDelete && (
+                  <th className="w-10 py-3 pr-1 pl-4">
+                    <input
+                      ref={headerBox}
+                      type="checkbox"
+                      checked={pageAll}
+                      onChange={togglePage}
+                      disabled={shown.length === 0}
+                      className="rounded"
+                      title="Select all on this page"
+                      aria-label="Select all parts on this page"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3">SKU & Part Name</th>
                 <th className="px-4 py-3">Category / Warranty</th>
                 <th className="px-4 py-3">Cost Price</th>
@@ -133,7 +258,7 @@ export function InventoryView({ parts }: { parts: Part[] }) {
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {filtered.length === 0 && (
-                <EmptyRow colSpan={6}>
+                <EmptyRow colSpan={canDelete ? 7 : 6}>
                   {q || lowOnly
                     ? 'No parts match your search.'
                     : side === 'warranty'
@@ -144,7 +269,18 @@ export function InventoryView({ parts }: { parts: Part[] }) {
               {shown.map((p) => {
                 const low = p.stock <= p.minStock;
                 return (
-                  <tr key={p.id} className="hover:bg-slate-50/70">
+                  <tr key={p.id} className={selectedSet.has(p.id) ? 'bg-blue-50/50' : 'hover:bg-slate-50/70'}>
+                    {canDelete && (
+                      <td className="py-3.5 pr-1 pl-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedSet.has(p.id)}
+                          onChange={() => toggleOne(p.id)}
+                          className="rounded"
+                          aria-label={`Select ${p.name}`}
+                        />
+                      </td>
+                    )}
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900">{p.name}</div>
                       <div className="font-mono text-xs text-slate-400">{p.sku}</div>
@@ -165,9 +301,22 @@ export function InventoryView({ parts }: { parts: Part[] }) {
                       <button onClick={() => setEditing(p)} className={btn('secondary', 'sm')} title="Edit part">
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
-                      <button onClick={() => setRestock(p)} className={btn('secondary', 'sm')}>
-                        + Restock
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          disabled={deleting}
+                          onClick={() =>
+                            confirm(
+                              `Delete ${p.name} (${p.sku})${p.stock ? ` — ${p.stock} in stock` : ''}?\n\nPast invoices, job cards and supplier bills keep their lines. This cannot be undone.`,
+                            ) && run(() => deletePart(p.id))
+                          }
+                          className={`${btn('secondary', 'sm')} text-rose-600 hover:bg-rose-50 hover:text-rose-700`}
+                          title="Delete part"
+                          aria-label={`Delete ${p.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -220,9 +369,6 @@ export function InventoryView({ parts }: { parts: Part[] }) {
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing === 'new' ? 'Add New Spare Part' : 'Edit Spare Part'}>
         {editing && <PartForm part={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
-      </Modal>
-      <Modal open={!!restock} onClose={() => setRestock(null)} title={`Restock — ${restock?.name ?? ''}`} size="max-w-md">
-        {restock && <RestockForm part={restock} onClose={() => setRestock(null)} />}
       </Modal>
     </>
   );
@@ -278,7 +424,9 @@ export function PartForm({ part, onClose }: { part: Part | null; onClose: () => 
         </div>
       </div>
       <div>
-        <label className={labelCls}>Warranty</label>
+        <label className={labelCls}>
+          Warranty <InfoTip>Printed on the invoice under this part.</InfoTip>
+        </label>
         <input
           name="warranty"
           list="warranty-suggestions"
@@ -292,31 +440,8 @@ export function PartForm({ part, onClose }: { part: Part | null; onClose: () => 
             <option key={w} value={w} />
           ))}
         </datalist>
-        <p className="mt-1 text-[11px] text-slate-500">Printed on the invoice under this part.</p>
       </div>
       <ModalFooter onCancel={onClose} submitLabel={part ? 'Save Changes' : 'Add to Inventory'} pending={pending} />
-    </form>
-  );
-}
-
-function RestockForm({ part, onClose }: { part: Part; onClose: () => void }) {
-  const { pending, run } = useAction();
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        run(() => restockPart(part.id, String(new FormData(e.currentTarget).get('qty'))), onClose);
-      }}
-      className="space-y-4 p-6"
-    >
-      <p className="text-xs text-slate-600">
-        Current stock: <strong>{part.stock}</strong> units • Reorder level: {part.minStock}
-      </p>
-      <div>
-        <label className={labelCls}>Quantity Received *</label>
-        <input required autoFocus type="number" min={1} name="qty" defaultValue={Math.max(5, part.minStock * 2 - part.stock)} className={inputCls} />
-      </div>
-      <ModalFooter onCancel={onClose} submitLabel="Add Stock" pending={pending} />
     </form>
   );
 }

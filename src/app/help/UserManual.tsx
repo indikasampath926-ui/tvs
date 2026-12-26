@@ -143,6 +143,10 @@ export function UserManual() {
             If you open a page you are not allowed to see, the system shows a <B>No access</B> page. Buttons you lack privileges for (for example <B>Delete</B>)
             are hidden. The <B>?</B> icon at the top right opens this manual at any time.
           </P>
+          <P>
+            A small <B>ⓘ</B> icon next to a heading, field or column holds its explanation (what it does, where the money goes). Point at it to read it, or
+            click it to keep it open; click again, press Esc or click elsewhere to close it.
+          </P>
           <H3>Signing out</H3>
           <P>
             Your name, role and username show at the bottom of the menu. Press the <B>sign-out</B> icon next to them. Always sign out on a shared computer.
@@ -605,15 +609,41 @@ export function UserManual() {
                 <B>Edit part</B> changes its details and prices.
               </>,
               <>
-                <B>Restock</B> adds a quantity to stock quickly.
+                <B>Delete</B> (the red bin next to Edit) removes a part after you confirm. Past invoices, job cards, quotations and supplier bills
+                keep their lines. A part that is on a job card still open can&apos;t be deleted — remove it from the job (or finish the job) first.
+              </>,
+              <>
+                <B>Delete several parts:</B> tick the box at the start of each row (the box in the header ticks every part on the page; then{' '}
+                <B>Select all … matching parts</B> ticks every part in the current search) and press <B>Delete selected</B>. One confirmation lists
+                what will go. Parts on an open job card are kept and named in the message; the rest are deleted.
               </>,
               <>
                 <B>Import Spare Parts from CSV / Excel</B> adds or updates many parts at once — up to 50,000 rows per file, sent in batches of 2,000. The
                 file can have any columns: after choosing it, match each column to a field (or Ignore). Only <B>SKU</B> is required, and only the
                 matched columns change — a file of SKU + Selling Price updates prices only, SKU + Stock Qty stock only; an empty cell leaves that
-                value as it is. New SKUs are added only when the file also has Part Name, Cost Price and Selling Price; otherwise they are skipped. If a
+                value as it is. SKUs that are not in inventory are listed under <B>New Items</B>: tick the ones to add (or untick / remove them, one by one or all at once) — fields the file doesn&apos;t have get fixed defaults, shown in blue (category Other, selling and cost price Rs. 0, stock 0, min stock 5 — set the prices later in Spare Parts or edit the row first); a row with no Part Name must be edited first. Rows with problems are skipped, never blocking the rest, and <B>Review and confirm</B> shows everything before it is saved. If a
                 batch fails, the batches before it stay imported and the message says which rows to import again. The export button downloads the
                 current list in the same columns. The list shows 500 parts per page; change <B>Rows per page</B> (100, 500, 1,000 or All) at the bottom.
+              </>,
+              <>
+                <B>Price list update</B> (the first choice in the import screen) reads only two columns from the Excel / CSV file: the{' '}
+                <B>Part Number</B>, matched to the SKU, and the <B>New Price</B> (e.g. NEW MRP — chosen over OLD MRP), which becomes the selling
+                price. Title lines above the column names (company name, &quot;price list as at …&quot;) are skipped. The file is checked against Spare Parts
+                and split into three lists: <B>Matched</B> (current price, new price and the change — only the selling price is updated),{' '}
+                <B>Not in Inventory</B> (skip them, or tick them and add them as new parts: name from the Description column, selling price = the new
+                price, and the category, cost price as a % of the new price, opening stock and min stock you choose) and <B>Problems</B> (rows that
+                can&apos;t be read — skipped, they never stop the rest). <B>Review and confirm</B> shows everything that will happen; nothing is saved
+                until <B>Confirm and apply</B>. <B>Full import</B> is for other columns.
+              </>,
+              <>
+                <B>Fixing rows before importing:</B> every row in the preview (Full import, and the Matched / Not in Inventory / Problems lists) has
+                an <B>Edit</B> button (change the row&apos;s values, e.g. a mistyped part number or price, then <B>Apply</B> — the row is checked
+                again) and a red bin that takes the row out of this import. Only the import list changes — not the file and not your inventory.{' '}
+                <B>Restore removed rows</B> and <B>Undo edits</B> put everything back.
+              </>,
+              <>
+                <B>Price list updates</B> lists every import, newest first: the file, who imported it and when, how many parts were added and updated,
+                and which columns were used.
               </>,
             ]}
           />

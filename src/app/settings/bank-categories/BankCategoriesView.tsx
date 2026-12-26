@@ -5,6 +5,7 @@ import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { addBankCategory, deleteBankCategory, updateBankCategory } from '@/actions/bank-categories';
 import { useCan } from '@/components/Permissions';
 import { Badge, EmptyRow, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { BANK_CATEGORY_KINDS, BANK_CATEGORY_KIND_LABELS, affectsProfit, type BankCategory, type BankCategoryKind } from '@/lib/types';
 
 const KIND_CLS: Record<BankCategoryKind, string> = {
@@ -59,7 +60,7 @@ export function BankCategoriesView({ categories }: { categories: BankCategory[] 
                 () => setName(''),
               );
           }}
-          className={`${cardCls} space-y-2 p-4`}
+          className={`${cardCls} p-4`}
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <input
@@ -70,11 +71,11 @@ export function BankCategoriesView({ categories }: { categories: BankCategory[] 
               className={`${inputCls} sm:max-w-md`}
             />
             <KindSelect value={kind} onChange={setKind} />
+            <InfoTip>{KIND_HINT[kind]}.</InfoTip>
             <button type="submit" disabled={pending || !name.trim()} className={`${btn('primary')} shrink-0 sm:ml-auto`}>
               <Plus className="h-4 w-4" /> Add Category
             </button>
           </div>
-          <p className="text-[11px] text-slate-500">{KIND_HINT[kind]}.</p>
         </form>
       )}
 

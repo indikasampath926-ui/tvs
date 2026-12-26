@@ -54,6 +54,8 @@ export const APPROVAL_ACTIONS = {
   // Stock & suppliers
   'inventory.updatePart': { module: 'inventory', kind: 'edit', label: 'Edit spare part' },
   'inventory.restockPart': { module: 'inventory', kind: 'edit', label: 'Restock spare part' },
+  'inventory.deletePart': { module: 'inventory', kind: 'delete', label: 'Delete spare part' },
+  'inventory.deleteParts': { module: 'inventory', kind: 'delete', label: 'Delete spare parts (several)' },
   'purchases.updatePurchaseInvoice': { module: 'purchases', kind: 'edit', label: 'Edit supplier invoice' },
   'purchases.deletePurchaseInvoice': { module: 'purchases', kind: 'delete', label: 'Delete supplier invoice' },
   'purchases.deleteSupplierPayment': { module: 'purchases', kind: 'delete', label: 'Delete supplier payment' },

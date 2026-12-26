@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { FilePlus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { createPurchaseInvoice, deletePurchaseInvoice, setChequeStatus, updatePurchaseInvoice } from '@/actions/purchases';
 import { useCan } from '@/components/Permissions';
+import { InfoTip } from '@/components/InfoTip';
 import { SupplierPayCell } from '@/components/SupplierPayment';
 import { addSupplier } from '@/actions/suppliers';
 import { PartPicker } from '@/components/PartPicker';
@@ -648,16 +649,18 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
               <th className="w-8 px-2 py-2">No</th>
               <th className="w-24 px-2 py-2">Item No</th>
               <th className="px-2 py-2">Description</th>
-              <th className="w-24 px-2 py-2 text-right" title="The supplier's selling price — becomes the part's selling price">
-                Unit Price
+              <th className="w-24 px-2 py-2 text-right">
+                Unit Price <InfoTip>The supplier&apos;s selling price — saving makes it the part&apos;s selling price.</InfoTip>
               </th>
-              <th className="w-32 px-2 py-2" title="Tick % for a percentage of the unit price; untick for rupees">
-                Profit Margin
+              <th className="w-32 px-2 py-2">
+                Profit Margin <InfoTip>Tick % for a percentage of the unit price; untick for rupees.</InfoTip>
               </th>
-              <th className="w-24 px-2 py-2 text-right" title="Unit cost = unit price − profit margin (worked out; typing it changes the margin)">
-                Unit Cost
+              <th className="w-24 px-2 py-2 text-right">
+                Unit Cost <InfoTip>Unit price − profit margin (worked out; typing it changes the margin). Saving makes it the part&apos;s cost price.</InfoTip>
               </th>
-              <th className="w-16 px-2 py-2 text-center">Qty</th>
+              <th className="w-16 px-2 py-2 text-center">
+                Qty <InfoTip>Saving adds these quantities to stock.</InfoTip>
+              </th>
               <th className="w-28 px-2 py-2 text-right">Value</th>
               <th className="w-6" />
             </tr>
@@ -881,12 +884,11 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
         {payType === 'Credit' && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className={labelCls}>Pay By (optional)</label>
+              <label className={labelCls}>
+                Pay By (optional) <InfoTip>Saved as unpaid — use Pay (here or in the Cash Ledger) when you pay the supplier, in full or in parts.</InfoTip>
+              </label>
               <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} />
             </div>
-            <p className="self-end pb-2 text-[11px] text-slate-500">
-              Saved as unpaid — use Pay (here or in the Cash Ledger) when you pay the supplier, in full or in parts.
-            </p>
           </div>
         )}
         {payType === 'Cheque' && (
@@ -906,12 +908,11 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
               />
             </div>
             <div>
-              <label className={labelCls}>Cheque Date *</label>
+              <label className={labelCls}>
+                Cheque Date * <InfoTip>Saved as unpaid — use Pay (here or in the Cash Ledger) when you pay the supplier, in full or in parts.</InfoTip>
+              </label>
               <input type="date" required value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} className={inputCls} />
             </div>
-            <p className="self-end pb-2 text-[11px] text-slate-500">
-              Saved as unpaid — use Pay (here or in the Cash Ledger) when you pay the supplier, in full or in parts.
-            </p>
           </div>
         )}
         <div>
@@ -920,11 +921,6 @@ function PurchaseForm({ bill, suppliers, parts, onClose }: { bill?: PurchaseInvo
         </div>
       </div>
 
-      <p className="text-[11px] text-slate-500">
-        Enter each item&apos;s Unit Price (the supplier&apos;s selling price) and Profit Margin — the Unit Cost is worked out (unit price − margin; a %
-        margin is a share of the unit price). Saving adds these quantities to stock; each part&apos;s selling price becomes its Unit Price and its cost
-        price its Unit Cost.
-      </p>
       <ModalFooter
         onCancel={onClose}
         submitLabel={`${bill ? 'Update' : 'Save'} Invoice${total ? ` (${formatLKR(total)})` : ''}`}

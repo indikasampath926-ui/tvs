@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { addSalaryAdvance, listAdvanceStaff } from '@/actions/payroll';
 import { ModalFooter, inputCls, labelCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { formatLKR, isoDate, monthLabel } from '@/lib/format';
 import type { AdvanceStaffOption } from '@/lib/types';
 
@@ -78,7 +79,9 @@ export function SalaryAdvancePaymentForm({
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className={labelCls}>Date *</label>
+          <label className={labelCls}>
+            Date * <InfoTip>Deducted from the {monthLabel(month)} salary.</InfoTip>
+          </label>
           <input
             type="date"
             required
@@ -93,7 +96,6 @@ export function SalaryAdvancePaymentForm({
             }}
             className={inputCls}
           />
-          <p className="mt-1 text-[11px] text-slate-500">Deducted from the {monthLabel(month)} salary.</p>
         </div>
         <div>
           <label className={labelCls}>Advance Amount (LKR) *</label>

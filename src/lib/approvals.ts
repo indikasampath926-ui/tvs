@@ -15,6 +15,7 @@ export async function approvalModules(): Promise<Set<ModuleKey>> {
 const SUBJECT_SQL: Partial<Record<ApprovalKey, string>> = {
   'inventory.updatePart': "SELECT CONCAT(part_name, ' (', sku, ')') AS s FROM inventory_parts WHERE id = ?",
   'inventory.restockPart': "SELECT CONCAT(part_name, ' (', sku, ')') AS s FROM inventory_parts WHERE id = ?",
+  'inventory.deletePart': "SELECT CONCAT(part_name, ' (', sku, ')') AS s FROM inventory_parts WHERE id = ?",
   'customers.updateCustomer': "SELECT CONCAT(full_name, ' — ', phone) AS s FROM customers WHERE id = ?",
   'customers.deleteCustomer': "SELECT CONCAT(full_name, ' — ', phone) AS s FROM customers WHERE id = ?",
   'customers.updateBike': "SELECT CONCAT(plate_number, ' ', COALESCE(make_model, '')) AS s FROM bikes WHERE id = ?",
@@ -43,6 +44,17 @@ const SUBJECT_SQL: Partial<Record<ApprovalKey, string>> = {
 };
 
 async function subjectOf(key: ApprovalKey, args: unknown[]): Promise<string | null> {
+  // Several parts at once: how many, and the first few part numbers.
+  if (key === 'inventory.deleteParts' && Array.isArray(args[0])) {
+    const ids = args[0].filter((v): v is number => typeof v === 'number');
+    if (!ids.length) return null;
+    try {
+      const rows = await query<{ sku: string }>('SELECT sku FROM inventory_parts WHERE id IN (?) LIMIT 8', [ids]);
+      return `${ids.length} parts: ${rows.map((r) => r.sku).join(', ')}${ids.length > rows.length ? ' …' : ''}`.slice(0, 255);
+    } catch {
+      return `${ids.length} parts`;
+    }
+  }
   const sql = SUBJECT_SQL[key];
   if (!sql || typeof args[0] !== 'number') return null;
   try {

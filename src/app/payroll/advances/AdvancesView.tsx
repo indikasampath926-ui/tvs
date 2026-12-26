@@ -7,6 +7,7 @@ import { addSalaryAdvance, addSalaryDeduction, deleteSalaryAdvance, deleteSalary
 import { useCan } from '@/components/Permissions';
 import { usePaymentBanks } from '@/components/usePaymentBanks';
 import { EmptyRow, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
+import { InfoTip } from '@/components/InfoTip';
 import { downloadCsv } from '@/lib/csv';
 import { formatLKR, isoDate, monthLabel } from '@/lib/format';
 import { downloadTablePdf } from '@/lib/tablePdf';
@@ -421,7 +422,14 @@ function AdvanceForm({ month, staff }: { month: string; staff: OpenStaff }) {
         </div>
       </div>
       <div>
-        <label className={labelCls}>Paid From *</label>
+        <label className={labelCls}>
+          Paid From *{' '}
+          <InfoTip>
+            {method === 'Cash'
+              ? 'Shown in the Cash Ledger as a Salary Advance — cash in hand goes down.'
+              : 'A Bank Ledger withdrawal (category Salary Advance) from that bank — cash in hand is not changed.'}
+          </InfoTip>
+        </label>
         <div className="flex flex-wrap items-center gap-2">
           {(['Cash', 'Bank'] as const).map((m) => (
             <button
@@ -447,11 +455,6 @@ function AdvanceForm({ month, staff }: { month: string; staff: OpenStaff }) {
               <span className="text-[11px] text-rose-600">No banks yet — add one in the Bank Ledger.</span>
             ))}
         </div>
-        <p className="mt-1 text-[11px] text-slate-500">
-          {method === 'Cash'
-            ? 'Shown in the Cash Ledger as a Salary Advance — cash in hand goes down.'
-            : 'A Bank Ledger withdrawal (category Salary Advance) from that bank — cash in hand is not changed.'}
-        </p>
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-48 flex-1">
@@ -506,7 +509,9 @@ function DeductionForm({ month, staff }: { month: string; staff: OpenStaff }) {
       </div>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-48 flex-1">
-          <label className={labelCls}>Reason *</label>
+          <label className={labelCls}>
+            Reason * <InfoTip>Taken off the {monthLabel(month)} net pay — no money is paid out, so neither ledger changes.</InfoTip>
+          </label>
           <input
             required
             value={reason}
@@ -520,7 +525,6 @@ function DeductionForm({ month, staff }: { month: string; staff: OpenStaff }) {
           <Plus className="h-4 w-4" /> Add Deduction
         </button>
       </div>
-      <p className="text-[11px] text-slate-500">Taken off the {monthLabel(month)} net pay — no money is paid out, so neither ledger changes.</p>
     </form>
   );
 }
