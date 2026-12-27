@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { GARAGE } from '@/lib/config';
+import { useBusiness } from '@/components/BusinessProfile';
+import { businessContactLine, type BusinessProfile } from '@/lib/business';
 import { formatLKR, lineTotal } from '@/lib/format';
 import type { Invoice } from '@/lib/types';
 import { forCustomer } from './DocItemsTable';
@@ -22,14 +23,15 @@ export function paidByMethod(i: Invoice): [string, number][] {
 }
 
 /** The invoice as a WhatsApp message (same lines as the printed bill: parts, then one "Labour Charges" line). */
-export function invoiceMessage(inv: Invoice): string {
+export function invoiceMessage(inv: Invoice, biz: BusinessProfile): string {
   const lines = forCustomer(inv.items).map((i) => `• ${i.name}${i.qty > 1 ? ` × ${i.qty}` : ''} — ${formatLKR(lineTotal(i))}`);
   return [
-    `*${GARAGE.name}*`,
+    `*${biz.name}*`,
     `Invoice *${inv.invoiceNumber}* — ${inv.date}`,
     inv.plateNumber ? `Vehicle: ${inv.plateNumber}${inv.makeModel ? ` (${inv.makeModel})` : ''}` : 'Spare parts sale',
     '',
     ...lines,
+    ...(inv.warrantyParts ?? []).map((p) => `• ${p.partName}${p.qty > 1 ? ` × ${p.qty}` : ''} — 🛡 Warranty Replacement ${formatLKR(0)}`),
     '',
     `Subtotal: ${formatLKR(inv.subtotal)}`,
     ...(inv.discount ? [`Discount: - ${formatLKR(inv.discount)}`] : []),
@@ -38,8 +40,8 @@ export function invoiceMessage(inv: Invoice): string {
     ...(inv.totalAmount - inv.paidAmount > 0.005 ? [`Balance (Credit): ${formatLKR(inv.totalAmount - inv.paidAmount)}`] : []),
     ...(inv.nextServiceKm ? ['', `🔧 Next service at *${inv.nextServiceKm.toLocaleString()} km*`] : []),
     '',
-    `Thank you for servicing with ${GARAGE.shortName}! 🙏`,
-    `${GARAGE.address} • Tel: ${GARAGE.phone}`,
+    `Thank you for servicing with ${biz.name}! 🙏`,
+    businessContactLine(biz),
   ].join('\n');
 }
 
@@ -81,8 +83,9 @@ async function invoicePdf(inv: Invoice): Promise<File> {
  */
 export function WhatsAppShareButton({ invoice }: { invoice: Invoice }) {
   const [busy, setBusy] = useState(false);
+  const biz = useBusiness();
   const number = waNumber(invoice.customerPhone);
-  const shortText = `${GARAGE.name} — Invoice ${invoice.invoiceNumber} (${formatLKR(invoice.totalAmount)}). Thank you!`;
+  const shortText = `${biz.name} — Invoice ${invoice.invoiceNumber} (${formatLKR(invoice.totalAmount)}). Thank you!`;
 
   const send = async () => {
     setBusy(true);
@@ -99,7 +102,7 @@ export function WhatsAppShareButton({ invoice }: { invoice: Invoice }) {
       a.download = file.name;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      const text = `${invoiceMessage(invoice)}\n\n📎 Invoice PDF attached: ${file.name}`;
+      const text = `${invoiceMessage(invoice, biz)}\n\n📎 Invoice PDF attached: ${file.name}`;
       window.open(`https://wa.me/${number}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
       alert(`${file.name} was downloaded.\n\nWhatsApp is opening — attach the PDF (📎 → Document) and send.`);
     } catch (e) {

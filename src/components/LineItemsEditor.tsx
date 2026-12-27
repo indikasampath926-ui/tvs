@@ -1,14 +1,14 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { ShieldCheck, Trash2 } from 'lucide-react';
 import { calcItemsSubtotal, formatLKR, lineTotal } from '@/lib/format';
-import { WarrantyTag } from './WarrantyTag';
 import type { LineItem, Part } from '@/lib/types';
 import { PartPicker } from './PartPicker';
 import { LaborSplit } from './LaborSplit';
 import { LineDiscountInput } from './LineDiscountInput';
 import { useLaborStaff, type LaborStaff } from './useLaborStaff';
+import type { WarrantyOption } from '@/lib/warranty-options';
 
 const small = 'rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none';
 // Phones: each line is a 4-column card (name + remove, then Qty · Price · Discount · Amount). Tablet and up: a normal table row.
@@ -24,6 +24,7 @@ export function LineItemsEditor({
   editablePrices = false,
   showStockAfterItems = false,
   partsOnly = false,
+  warranty,
 }: {
   parts: Part[];
   items: LineItem[];
@@ -33,6 +34,9 @@ export function LineItemsEditor({
   showStockAfterItems?: boolean;
   /** Parts Sales: spare parts only, no labour section. */
   partsOnly?: boolean;
+  /** Invoices: Replacement Stock parts for the bike, searched / scanned together with retail stock. */
+  /** Picked ones show as Rs 0.00 "Warranty Replacement" lines and leave Replacement Stock when the invoice is confirmed. */
+  warranty?: { options: WarrantyOption[]; selected: number[]; onSelect: (id: number) => void; onRemove: (id: number) => void; prefer: boolean };
 }) {
   const [partId, setPartId] = useState<number | null>(null);
   const [partQty, setPartQty] = useState(1);
@@ -71,6 +75,8 @@ export function LineItemsEditor({
   };
 
   const laborLines = items.filter((i) => i.type === 'labor');
+  const warrantyLines = warranty ? warranty.options.filter((o) => warranty.selected.includes(o.id)) : [];
+  const lineCount = items.length + warrantyLines.length;
   const laborGross = laborLines.reduce((s, i) => s + i.qty * i.unitPrice, 0);
   const laborDiscount = laborLines.reduce((s, i) => s + (Number(i.discount) || 0), 0);
   const laborTotal = calcItemsSubtotal(laborLines);
@@ -93,6 +99,9 @@ export function LineItemsEditor({
           <PartPicker
             parts={pickerParts}
             blockOutOfStock={showStockAfterItems}
+            warranty={warranty?.options.filter((o) => !warranty.selected.includes(o.id))}
+            onPickWarranty={warranty ? (w) => warranty.onSelect(w.id) : undefined}
+            preferWarranty={warranty?.prefer}
             value={partId}
             onChange={(p) => {
               setPartId(p?.id ?? null);
@@ -133,7 +142,7 @@ export function LineItemsEditor({
       {/* A table on tablet / desktop; on phones each line becomes a small card (name, then Qty · Price · Discount · Amount). */}
       {/* More than 5 lines: the table scrolls inside (header and subtotal stay in view). */}
       <div
-        className={`rounded-lg border border-slate-200 ${items.filter((i) => i.type !== 'labor').length + (laborLines.length ? 1 : 0) > 5 ? 'max-h-[19rem] overflow-y-auto' : 'overflow-hidden'}`}
+        className={`rounded-lg border border-slate-200 ${items.filter((i) => i.type !== 'labor').length + warrantyLines.length + (laborLines.length ? 1 : 0) > 5 ? 'max-h-[19rem] overflow-y-auto' : 'overflow-hidden'}`}
       >
         <table className="block w-full text-left text-xs sm:table">
           <thead className="hidden border-b border-slate-200 bg-slate-50 text-slate-500 sm:sticky sm:top-0 sm:z-10 sm:table-header-group">
@@ -150,7 +159,7 @@ export function LineItemsEditor({
             </tr>
           </thead>
           <tbody className="block divide-y divide-slate-100 sm:table-row-group">
-            {items.length === 0 && (
+            {lineCount === 0 && (
               <tr className="block sm:table-row">
                 <td colSpan={7} className="block px-3 py-6 text-center text-slate-400 sm:table-cell">
                   No items yet — add a spare part or labor charge above.
@@ -167,8 +176,6 @@ export function LineItemsEditor({
                   <td className={`order-1 col-span-3 ${cellCls} text-slate-800 sm:py-2`}>
                     <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-blue-500" />
                     {item.name}
-                    {/* Warranty or "No warranty", so the two kinds of part are easy to tell apart. */}
-                    <WarrantyTag warranty={item.warranty ?? parts.find((p) => p.id === item.partId)?.warranty} className="ml-1.5" />
                   </td>
                   <td className={`order-3 ${cellCls}`}>
                     <span className={mLabel}>Qty</span>
@@ -217,6 +224,49 @@ export function LineItemsEditor({
               ),
             )}
 
+            {/* Warranty replacement parts (Replacement Stock): free of charge, taken out of that pool when the invoice is confirmed. */}
+            {warrantyLines.map((w) => (
+              <tr key={`w${w.id}`} className={`${rowCls} bg-violet-50/50`} title="Warranty replacement — from Replacement Stock, free of charge">
+                <td className={`order-7 col-span-2 ${cellCls} font-mono text-[11px] text-slate-500 sm:py-2`}>
+                  <span className={mLabel}>Ref</span>
+                  {w.refNumber}
+                </td>
+                <td className={`order-1 col-span-3 ${cellCls} text-slate-800 sm:py-2`}>
+                  <ShieldCheck className="mr-1 inline h-3.5 w-3.5 text-violet-600" />
+                  {w.partName} <span className="font-mono text-[11px] text-slate-500">{w.sku}</span>
+                  <span className="ml-1.5 rounded border border-violet-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">Warranty Replacement</span>
+                  {(w.claimNumber || w.warrantyNo) && (
+                    <span className="block text-[10px] text-slate-500">{[w.claimNumber, w.warrantyNo && `Warranty ${w.warrantyNo}`].filter(Boolean).join(' • ')}</span>
+                  )}
+                </td>
+                <td className={`order-3 ${cellCls} text-slate-600 sm:py-2`}>
+                  <span className={mLabel}>Qty</span>
+                  {w.qty}
+                </td>
+                <td className={`order-4 ${cellCls} text-slate-500 sm:py-2 sm:text-right`}>
+                  <span className={mLabel}>Unit Price</span>
+                  {formatLKR(0)}
+                </td>
+                <td className={`order-5 ${cellCls} text-slate-400 sm:py-2 sm:text-right`}>
+                  <span className={mLabel}>Discount</span>—
+                </td>
+                <td className={`order-6 ${cellCls} text-right font-semibold whitespace-nowrap text-violet-700 sm:py-2`}>
+                  <span className={mLabel}>Amount</span>
+                  {formatLKR(0)}
+                </td>
+                <td className={`order-2 ${cellCls} text-right sm:px-2 sm:py-2`}>
+                  <button
+                    type="button"
+                    title={w.onInvoice ? 'Take off this invoice — goes back to Replacement Stock' : 'Remove'}
+                    onClick={() => warranty!.onRemove(w.id)}
+                    className="text-rose-500 hover:text-rose-700"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+
             {/* All labour as one line (as on the bill); each mechanic's share is kept separately for payroll. */}
             {laborLines.length > 0 && (
               <tr className={`${rowCls} bg-emerald-50/40`}>
@@ -261,7 +311,7 @@ export function LineItemsEditor({
               </tr>
             )}
           </tbody>
-          {items.length > 0 && (
+          {lineCount > 0 && (
             <tfoot className="sticky bottom-0 z-10 block border-t border-slate-200 bg-slate-50 sm:table-footer-group">
               <tr className="flex items-center justify-between px-3 py-2 sm:table-row sm:p-0">
                 <td colSpan={5} className="font-semibold text-slate-600 sm:table-cell sm:px-3 sm:py-2 sm:text-right">

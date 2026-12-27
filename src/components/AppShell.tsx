@@ -70,12 +70,19 @@ const NAV: { section?: string; items: NavItem[] }[] = [
       { href: '/customers', label: 'Bike Registration', icon: Users, title: 'Customer & Bike Registration', subtitle: '' },
       {
         href: '/job-cards',
-        label: 'Job Cards & POS',
+        label: 'Job Cards',
         icon: ClipboardList,
-        title: 'Job Cards & POS',
+        title: 'Job Cards',
         subtitle: '',
         badge: 'activeJobs',
         badgeClass: 'bg-blue-500/20 text-blue-300',
+      },
+      {
+        href: '/job-cards/warranty',
+        label: 'Warranty Claims',
+        icon: ShieldCheck,
+        title: 'Warranty Claims',
+        subtitle: 'Warranty numbers, Send / Complete / Return dates, replacement parts and remarks',
       },
       {
         href: '/quotations',
@@ -100,7 +107,7 @@ const NAV: { section?: string; items: NavItem[] }[] = [
         badge: 'lowStock',
         badgeClass: 'bg-rose-500/20 text-rose-300',
       },
-      { href: '/inventory/purchases', label: 'Supplier Invoices', icon: FileText, title: 'Supplier Invoices', subtitle: '' },
+      { href: '/inventory/purchases', label: 'Purchases', icon: FileText, title: 'Purchases', subtitle: '' },
       { href: '/bank-ledger', label: 'Bank Ledger', icon: Landmark, title: 'Bank Ledger', subtitle: '' },
       { href: '/cash-book', label: 'Cash Ledger', icon: BookOpen, title: 'Cash Ledger', subtitle: '' },
       {
@@ -172,7 +179,7 @@ function matchesPath(pathname: string, href: string) {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/');
 }
 
-/** The menu item for this page: the longest matching link wins (/inventory/purchases is Supplier Invoices, not Spare Parts). */
+/** The menu item for this page: the longest matching link wins (/inventory/purchases is Purchases, not Spare Parts). */
 function activeHref(pathname: string) {
   return ALL_ITEMS.filter((i) => matchesPath(pathname, i.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
 }

@@ -148,6 +148,11 @@ export async function updateJobStatus(jobId: number, status: JobStatus) {
     if (held) return held;
     const job = await getJob(id(jobId, 'Job card'));
     const newStatus = oneOf(status, JOB_STATUSES, 'status');
+    // "Warranty" is set by opening a warranty claim (it captures the Bike No and orders the replacement parts).
+    if (newStatus === 'Warranty' && job.status !== 'Warranty') {
+      const [open] = await query("SELECT 1 FROM warranty_claims WHERE job_card_id = ? AND status NOT IN ('Returned','Rejected') LIMIT 1", [job.id]);
+      if (!open) throw new UserError(`Open a warranty claim to move ${job.jobNumber} to Warranty (choose Warranty in the status list).`);
+    }
     // Only an Admin may mark a job Completed, or move a Completed job back to another status.
     if ((newStatus === 'Completed' || job.status === 'Completed') && newStatus !== job.status && user.role !== 'Admin')
       throw new UserError(
@@ -312,6 +317,8 @@ export async function deleteJobCard(jobId: number) {
     if (held) return held;
     const job = await getJob(id(jobId, 'Job card'));
     if (job.invoiced) throw new UserError(`${job.jobNumber} is already invoiced and can't be deleted.`);
+    const [claim] = await query<{ no: string }>('SELECT claim_number AS no FROM warranty_claims WHERE job_card_id = ? LIMIT 1', [job.id]);
+    if (claim) throw new UserError(`${job.jobNumber} has warranty claim ${claim.no} — delete the claim first (Job Cards → Warranty Claims).`);
     await withTransaction(async (conn) => {
       await execute('DELETE FROM job_cards WHERE id = ?', [job.id], conn);
       await logActivity(conn, 'Job Cards', `Deleted ${job.jobNumber} (${job.plate})`);

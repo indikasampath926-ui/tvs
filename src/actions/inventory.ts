@@ -158,6 +158,7 @@ export interface PartInput {
   sellingPrice: number | string;
   stock: number | string;
   minStock: number | string;
+  /** Not on the Spare Part form any more: left out = keep the part's current warranty. */
   warranty?: string;
 }
 
@@ -195,10 +196,11 @@ export async function updatePart(partId: number, input: PartInput) {
     const held = await holdForApproval('inventory.updatePart', [partId, input]);
     if (held) return held;
     const p = cleanPart(input);
+    const keepWarranty = input.warranty === undefined;
     const res = await execute(
       `UPDATE inventory_parts SET sku = ?, part_name = ?, category = ?, cost_price = ?, selling_price = ?,
-              stock_qty = ?, min_stock_alert = ?, warranty = ? WHERE id = ?`,
-      [p.sku, p.name, p.category, p.costPrice, p.sellingPrice, p.stock, p.minStock, p.warranty, id(partId, 'Part')],
+              stock_qty = ?, min_stock_alert = ?${keepWarranty ? '' : ', warranty = ?'} WHERE id = ?`,
+      [p.sku, p.name, p.category, p.costPrice, p.sellingPrice, p.stock, p.minStock, ...(keepWarranty ? [] : [p.warranty]), id(partId, 'Part')],
     );
     if (res.affectedRows === 0) throw new UserError('Part not found.');
     await logActivity(undefined, 'Inventory', `Updated inventory item ${p.sku} — ${p.name} (stock ${p.stock}, price ${p.sellingPrice})`);

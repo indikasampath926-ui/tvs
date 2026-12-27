@@ -6,7 +6,8 @@ import { convertQuotationToJob, createQuotation, rejectQuotation, updateQuotatio
 import { DocItemsTable, TotalRow } from '@/components/DocItemsTable';
 import { LineItemsEditor } from '@/components/LineItemsEditor';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
-import { GARAGE } from '@/lib/config';
+import { BusinessLogo, useBusiness } from '@/components/BusinessProfile';
+import { businessContactLine } from '@/lib/business';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Bike, Customer, LineItem, Part, Quotation, Staff } from '@/lib/types';
 import { PlateInput } from '@/components/PlateInput';
@@ -396,6 +397,7 @@ function CreateQuotationForm({
 }
 
 function QuotationDocument({ q, isDraft = false }: { q: Quotation; isDraft?: boolean }) {
+  const biz = useBusiness();
   const subtotal = calcItemsSubtotal(q.items);
   return (
     <div id="printable-area" className="relative space-y-6 overflow-hidden p-8 text-slate-800">
@@ -405,11 +407,12 @@ function QuotationDocument({ q, isDraft = false }: { q: Quotation; isDraft?: boo
         </div>
       )}
       <div className="relative flex items-start justify-between border-b border-slate-200 pb-5">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">{GARAGE.name}</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {GARAGE.address} • Tel: {GARAGE.phone}
-          </p>
+        <div className="flex items-start gap-3">
+          <BusinessLogo biz={biz} />
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">{biz.name}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">{businessContactLine(biz)}</p>
+          </div>
         </div>
         <div className="text-right">
           <span className="rounded bg-blue-50 px-2.5 py-1 text-xs font-bold tracking-wider text-blue-700 uppercase">

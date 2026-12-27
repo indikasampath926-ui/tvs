@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { Printer } from 'lucide-react';
 import { Badge, EmptyRow, btn, cardCls, inputCls, theadRowCls } from '@/components/ui';
-import { GARAGE } from '@/lib/config';
+import { useBusiness } from '@/components/BusinessProfile';
 import { formatLKR, isoDate } from '@/lib/format';
 import { printDocument } from '@/lib/print';
 import type { SalesReport } from '@/lib/types';
@@ -31,6 +31,7 @@ export function presets() {
 }
 
 export function ReportsView({ report: r }: { report: SalesReport }) {
+  const biz = useBusiness();
   const router = useRouter();
   const go = (from: string, to: string) => router.push(`/reports?type=sales&from=${from}&to=${to}`);
 
@@ -67,7 +68,7 @@ export function ReportsView({ report: r }: { report: SalesReport }) {
 
       <div id="printable-area" className={`${cardCls} space-y-5 p-5`}>
         <div className="border-b border-slate-200 pb-3">
-          <h2 className="text-base font-bold text-slate-900">{GARAGE.name} — Sales &amp; Income Summary</h2>
+          <h2 className="text-base font-bold text-slate-900">{biz.name} — Sales &amp; Income Summary</h2>
           <p className="text-xs text-slate-500">
             {r.from === r.to ? r.from : `${r.from} to ${r.to}`} • printed {isoDate()}
           </p>

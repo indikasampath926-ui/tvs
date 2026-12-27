@@ -9,6 +9,8 @@ import { SupplierPayCell } from '@/components/SupplierPayment';
 import { addSupplier } from '@/actions/suppliers';
 import { PartPicker } from '@/components/PartPicker';
 import { SearchSelect } from '@/components/SearchSelect';
+import { SupplierLedger } from './SupplierLedger';
+import type { LedgerEntry, LedgerPending } from '@/lib/supplier-ledger';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { formatLKR, isoDate } from '@/lib/format';
 import { PART_CATEGORIES, type ChequeStatus, type Part, type PurchaseInvoice, type PurchasePayType, type Supplier } from '@/lib/types';
@@ -33,7 +35,18 @@ type Cheque = {
   status: ChequeStatus;
 };
 
-export function PurchasesView({ purchases, suppliers, parts }: { purchases: PurchaseInvoice[]; suppliers: Supplier[]; parts: Part[] }) {
+export function PurchasesView({
+  purchases,
+  suppliers,
+  parts,
+  ledger,
+}: {
+  purchases: PurchaseInvoice[];
+  suppliers: Supplier[];
+  parts: Part[];
+  /** Supplier Ledger tab: purchases, payments and warranty movements per supplier. */
+  ledger: { entries: LedgerEntry[]; pending: LedgerPending[] };
+}) {
   const [q, setQ] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<PurchaseInvoice | null>(null);
@@ -44,7 +57,7 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
   const { pending, run } = useAction();
 
   // Invoice tabs: all • credit still owed • fully settled (cash bills, and credit / cheque bills paid in full).
-  const [tab, setTab] = useState<'bills' | 'cheques' | 'credit' | 'paid'>('bills');
+  const [tab, setTab] = useState<'bills' | 'cheques' | 'credit' | 'paid' | 'ledger'>('bills');
   const creditDue = useMemo(() => purchases.filter((p) => p.paymentType === 'Credit' && p.status !== 'Done'), [purchases]);
   const settled = useMemo(() => purchases.filter((p) => p.status === 'Done'), [purchases]);
   const shown = useMemo(() => {
@@ -129,6 +142,7 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
             ['cheques', `Upcoming Cheques (${upcoming.length})`],
             ['credit', `Credit Payments (${creditDue.length})`],
             ['paid', `Paid Payments (${settled.length})`],
+            ['ledger', 'Supplier Ledger'],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -140,7 +154,8 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
           </button>
         ))}
       </div>
-      <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center`}>
+      {tab === 'ledger' && <SupplierLedger suppliers={suppliers} entries={ledger.entries} pending={ledger.pending} purchases={purchases} parts={parts} />}
+      <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center ${tab === 'ledger' ? 'hidden' : ''}`}>
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
             <Search className="absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -276,7 +291,7 @@ export function PurchasesView({ purchases, suppliers, parts }: { purchases: Purc
         </div>
       )}
 
-      {tab !== 'cheques' && (
+      {tab !== 'cheques' && tab !== 'ledger' && (
         <div className={`${cardCls} overflow-hidden`}>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">

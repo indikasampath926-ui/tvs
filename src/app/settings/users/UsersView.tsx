@@ -1,13 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Pencil, Search, ShieldCheck, UserPlus } from 'lucide-react';
+import Link from 'next/link';
+import { Building2, Eye, EyeOff, KeyRound, Pencil, Search, ShieldCheck, UserPlus } from 'lucide-react';
 import { createSystemUser, resetSystemUserPassword, saveUserPrivileges, setSystemUserActive, updateSystemUser } from '@/actions/users';
 import { useCan, useSessionUser } from '@/components/Permissions';
 import { MODULES, PERM_ACTIONS, PERM_ACTION_LABELS, ROLE_DEFAULTS, resolvePermissions, type PermAction, type Permissions } from '@/lib/permissions';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { InfoTip } from '@/components/InfoTip';
-import { GARAGE } from '@/lib/config';
+import { useBusiness } from '@/components/BusinessProfile';
 import { formatDateTime } from '@/lib/format';
 import { ROLE_DESCRIPTIONS, USER_ROLES, type SystemUser, type UserRole } from '@/lib/types';
 
@@ -36,6 +37,7 @@ export function UsersView({ users }: { users: SystemUser[] }) {
   const resetting = users.find((u) => u.id === resetId) ?? null;
   const privUser = users.find((u) => u.id === privId) ?? null;
   const activeCount = users.filter((u) => u.isActive).length;
+  const biz = useBusiness();
 
   return (
     <>
@@ -44,7 +46,7 @@ export function UsersView({ users }: { users: SystemUser[] }) {
           <div>
             <h2 className="text-sm font-semibold text-slate-900">System Users</h2>
             <p className="text-xs text-slate-500">
-              {activeCount} active of {users.length} users who can sign in to {GARAGE.shortName}
+              {activeCount} active of {users.length} users who can sign in to {biz.name}
             </p>
           </div>
           <div className="relative">
@@ -52,11 +54,18 @@ export function UsersView({ users }: { users: SystemUser[] }) {
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, username, role…" className={`${inputCls} w-56 py-1.5 pl-8 text-xs`} />
           </div>
         </div>
-        {can('users', 'add') && (
-          <button onClick={() => setCreateOpen(true)} className={`${btn('primary')} self-start sm:self-auto`}>
-            <UserPlus className="h-4 w-4" /> Create New User
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+          {can('settings') && (
+            <Link href="/settings/business" className={btn('secondary')}>
+              <Building2 className="h-4 w-4" /> Business Profile
+            </Link>
+          )}
+          {can('users', 'add') && (
+            <button onClick={() => setCreateOpen(true)} className={btn('primary')}>
+              <UserPlus className="h-4 w-4" /> Create New User
+            </button>
+          )}
+        </div>
       </div>
 
       <div className={`${cardCls} overflow-hidden`}>

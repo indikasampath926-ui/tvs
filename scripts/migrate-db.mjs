@@ -28,6 +28,27 @@ const { DB_HOST = 'localhost', DB_PORT = '3306', DB_USER = 'root', DB_PASSWORD =
  */
 const MIGRATIONS = [
   {
+    // Replacement Stock part fitted on an invoice ("Warranty Parts Included", free of charge).
+    name: 'warranty_stock.invoice_id',
+    table: 'warranty_stock',
+    column: 'invoice_id',
+    needed: (col) => !col,
+    // TiDB: the column, its index and its foreign key go in separate statements.
+    sql: 'ALTER TABLE warranty_stock ADD COLUMN invoice_id INT NULL',
+    then: [
+      'ALTER TABLE warranty_stock ADD INDEX idx_warranty_stock_invoice (invoice_id)',
+      'ALTER TABLE warranty_stock ADD CONSTRAINT fk_warranty_stock_invoice FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE SET NULL',
+    ],
+  },
+  {
+    // Job Cards → "Warranty" status (the job waits on a warranty claim).
+    name: "job_cards.status += 'Warranty'",
+    table: 'job_cards',
+    column: 'status',
+    needed: (col) => Boolean(col) && !String(col.type).includes("'Warranty'"),
+    sql: `ALTER TABLE job_cards MODIFY COLUMN status ENUM('Pending','In Progress','Waiting for Parts','Warranty','Ready for Pickup','Completed') NOT NULL DEFAULT 'Pending'`,
+  },
+  {
     // Salary advances paid in cash (Cash Ledger) or from a bank (Bank Ledger withdrawal). Earlier advances were all cash.
     name: 'salary_advances.pay_method',
     table: 'salary_advances',
@@ -610,6 +631,86 @@ const NEW_TABLES = {
     INDEX idx_price_list_images_import (import_id),
     CONSTRAINT fk_price_list_images_import FOREIGN KEY (import_id) REFERENCES price_list_imports(id) ON DELETE CASCADE
   ) ENGINE=InnoDB`,
+  // Settings → Business Profile: the shop details on invoices and quotations (one row, id = 1).
+  business_profile: `CREATE TABLE IF NOT EXISTS business_profile (
+    id         TINYINT PRIMARY KEY,
+    name       VARCHAR(120) NOT NULL,
+    address    VARCHAR(255) NOT NULL DEFAULT '',
+    phone      VARCHAR(60)  NOT NULL DEFAULT '',
+    email      VARCHAR(120) NULL,
+    logo            MEDIUMBLOB NULL,
+    logo_mime       VARCHAR(20) NULL,
+    logo_name       VARCHAR(200) NULL,
+    logo_updated_at DATETIME NULL,
+    updated_by VARCHAR(100) NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`,
+  // Job Cards → Warranty Claims: a job card moved to "Warranty" opens a claim (Bike No, warranty no, Send / Complete / Return dates).
+  warranty_claims: `CREATE TABLE IF NOT EXISTS warranty_claims (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    claim_number  VARCHAR(25)  NOT NULL UNIQUE,          -- WC-0001
+    job_card_id   INT NOT NULL,                          -- the job card moved to "Warranty"
+    bike_id       INT NOT NULL,
+    plate_number  VARCHAR(25)  NOT NULL,                 -- Bike No as captured when the claim was opened
+    warranty_no   VARCHAR(60)  NULL,                     -- manufacturer / dealer warranty (claim) number
+    fault         VARCHAR(255) NULL,
+    supplier_id   INT NULL,                              -- where the claim / replacement order goes
+    status        ENUM('Open','Sent','Completed','Returned','Rejected') NOT NULL DEFAULT 'Open',
+    send_date     DATE NULL,                             -- claim (and faulty part) sent to the supplier / manufacturer
+    complete_date DATE NULL,                             -- claim completed: replacement approved / received
+    return_date   DATE NULL,                             -- bike returned to the customer — claim closed
+    created_by    VARCHAR(100) NOT NULL,
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_warranty_claims_status (status),
+    INDEX idx_warranty_claims_job (job_card_id),
+    CONSTRAINT fk_warranty_claims_job FOREIGN KEY (job_card_id) REFERENCES job_cards(id),
+    CONSTRAINT fk_warranty_claims_bike FOREIGN KEY (bike_id) REFERENCES bikes(id),
+    CONSTRAINT fk_warranty_claims_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB`,
+  // Staff remarks on how a warranty claim is being resolved.
+  warranty_claim_remarks: `CREATE TABLE IF NOT EXISTS warranty_claim_remarks (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    claim_id   INT NOT NULL,
+    remark     VARCHAR(500) NOT NULL,
+    created_by VARCHAR(100) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_warranty_claim_remarks_claim (claim_id),
+    CONSTRAINT fk_warranty_claim_remarks_claim FOREIGN KEY (claim_id) REFERENCES warranty_claims(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`,
+  // Spare Parts → Replacement Stock: warranty replacement parts (ordered by a claim, or received for a bike's claim). Kept apart from
+  // retail stock — never sold, never in retail lists — and linked to the claim, bike and job card.
+  warranty_stock: `CREATE TABLE IF NOT EXISTS warranty_stock (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    ref_number    VARCHAR(25)  NOT NULL UNIQUE,          -- WR-0001
+    claim_id      INT NULL,                              -- the warranty claim that ordered it (NULL = received without a claim)
+    bike_id       INT NOT NULL,                          -- the bike the warranty claim is for
+    job_card_id   INT NULL,                              -- job card the claim came from / the part was fitted on
+    part_id       INT NULL,                              -- catalog part (for its SKU / name only — retail stock_qty is never touched)
+    sku           VARCHAR(40)  NOT NULL,
+    part_name     VARCHAR(150) NOT NULL,
+    qty           INT NOT NULL,
+    claim_no      VARCHAR(60)  NULL,                     -- manufacturer / dealer warranty claim number
+    fault         VARCHAR(255) NULL,
+    supplier_id   INT NULL,
+    ordered_date  DATE NULL,                             -- replacement ordered (from the claim)
+    received_date DATE NULL,                             -- arrived: routed into Replacement Stock
+    status        ENUM('Ordered','In Stock','Fitted','Returned') NOT NULL DEFAULT 'In Stock',
+    closed_date   DATE NULL,                             -- fitted on / returned on
+    invoice_id    INT NULL,                              -- invoice it was fitted on (shown free of charge as "Warranty Replacement")
+    note          VARCHAR(255) NULL,
+    created_by    VARCHAR(100) NOT NULL,
+    created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_warranty_stock_status (status, received_date),
+    INDEX idx_warranty_stock_bike (bike_id),
+    INDEX idx_warranty_stock_claim (claim_id),
+    INDEX idx_warranty_stock_invoice (invoice_id),
+    CONSTRAINT fk_warranty_stock_claim FOREIGN KEY (claim_id) REFERENCES warranty_claims(id) ON DELETE SET NULL,
+    CONSTRAINT fk_warranty_stock_bike FOREIGN KEY (bike_id) REFERENCES bikes(id),
+    CONSTRAINT fk_warranty_stock_job FOREIGN KEY (job_card_id) REFERENCES job_cards(id) ON DELETE SET NULL,
+    CONSTRAINT fk_warranty_stock_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL,
+    CONSTRAINT fk_warranty_stock_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL,
+    CONSTRAINT fk_warranty_stock_invoice FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB`,
   service_categories: `CREATE TABLE IF NOT EXISTS service_categories (
     id         INT AUTO_INCREMENT PRIMARY KEY,
     name       VARCHAR(100) NOT NULL UNIQUE,
@@ -672,7 +773,7 @@ async function migrate(DB_NAME) {
       );
       if (m.needed(rows[0])) {
         await conn.query(m.sql);
-        if (m.then) await conn.query(m.then);
+        for (const sql of [m.then ?? []].flat()) await conn.query(sql);
         console.log(`✔ Applied ${m.name}`);
       } else {
         console.log(`• ${m.name} — already applied`);

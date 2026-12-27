@@ -6,7 +6,8 @@ import { InvoicePaymentsModal } from './InvoicePayments';
 import { DocItemsTable, TotalRow } from './DocItemsTable';
 import { Modal, btn } from './ui';
 import { WhatsAppShareButton, paidByMethod } from './WhatsAppShare';
-import { GARAGE } from '@/lib/config';
+import { BusinessLogo, useBusiness } from '@/components/BusinessProfile';
+import { businessContactLine, type BusinessProfile } from '@/lib/business';
 import { formatLKR } from '@/lib/format';
 import { printDocument } from '@/lib/print';
 import type { Invoice } from '@/lib/types';
@@ -54,15 +55,17 @@ export function InvoicePrintModal({ invoice, onClose }: { invoice: Invoice | nul
 
 /** printable=false: shown in a list (several on one sheet), so it doesn't take the print area's id. */
 export function InvoiceDocument({ inv, printable = true }: { inv: Invoice; printable?: boolean }) {
+  const biz = useBusiness();
   return (
     // A5 = 148 × 210 mm. The preview uses the same width so what you see is what prints.
     <div id={printable ? 'printable-area' : undefined} className="invoice-a5 mx-auto w-full max-w-[148mm] space-y-5 px-6 py-6 text-slate-800">
       <div className="flex items-start justify-between border-b border-slate-200 pb-5">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">{GARAGE.name}</h2>
-          <p className="mt-0.5 text-xs text-slate-500">
-            {GARAGE.address} • Tel: {GARAGE.phone}
-          </p>
+        <div className="flex items-start gap-3">
+          <BusinessLogo biz={biz} />
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">{biz.name}</h2>
+            <p className="mt-0.5 text-xs text-slate-500">{businessContactLine(biz)}</p>
+          </div>
         </div>
         <div className="text-right">
           <span className="rounded bg-emerald-50 px-2.5 py-1 text-xs font-bold tracking-wider text-emerald-700 uppercase">Official Invoice</span>
@@ -92,7 +95,7 @@ export function InvoiceDocument({ inv, printable = true }: { inv: Invoice; print
           </div>
         )}
       </div>
-      <DocItemsTable items={inv.items} />
+      <DocItemsTable items={inv.items} warrantyParts={inv.warrantyParts ?? []} />
       <div className="flex justify-end">
         <div className="w-64 space-y-1.5 border-t border-slate-200 pt-3 text-xs">
           <TotalRow label="Subtotal:" value={formatLKR(inv.subtotal)} />
@@ -114,7 +117,7 @@ export function InvoiceDocument({ inv, printable = true }: { inv: Invoice; print
         <div className="border-t border-slate-300 pt-1">Authorized Signature</div>
       </div>
       {inv.cashierName && <p className="text-center text-[11px] text-slate-500">Cashier: {inv.cashierName}</p>}
-      <p className="text-center text-[11px] text-slate-400">Thank you for servicing with {GARAGE.shortName}!</p>
+      <p className="text-center text-[11px] text-slate-400">Thank you for servicing with {biz.name}!</p>
     </div>
   );
 }

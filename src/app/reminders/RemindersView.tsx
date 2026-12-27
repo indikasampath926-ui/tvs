@@ -10,15 +10,16 @@ import { isoDate } from '@/lib/format';
 import type { Bike, ServiceCategory, ServiceReminder } from '@/lib/types';
 import { RegisterForm } from '@/app/customers/CustomersView';
 import { ServiceTypeSelect } from '@/components/ServiceTypeSelect';
-import { GARAGE } from '@/lib/config';
+import { useBusiness } from '@/components/BusinessProfile';
+import { businessContactLine, type BusinessProfile } from '@/lib/business';
 import { useCan } from '@/components/Permissions';
 
 type Filter = 'due' | 'upcoming' | 'done' | 'all';
 
 /** The reminder as a WhatsApp message: service date, bike, then the note and details. */
-function reminderMessage(r: ServiceReminder): string {
+function reminderMessage(r: ServiceReminder, biz: BusinessProfile): string {
   return [
-    `*${GARAGE.name}*`,
+    `*${biz.name}*`,
     `Dear ${r.customerName || 'Customer'},`,
     '',
     `🔧 Service reminder for your bike *${r.plateNumber}*${r.makeModel ? ` (${r.makeModel})` : ''}`,
@@ -26,13 +27,13 @@ function reminderMessage(r: ServiceReminder): string {
     ...(r.note ? ['', `Note: ${r.note}`] : []),
     ...(r.details ? ['', r.details] : []),
     '',
-    `${GARAGE.address} • Tel: ${GARAGE.phone}`,
+    businessContactLine(biz),
   ].join('\n');
 }
 
 /** Opens the device's Share menu (WhatsApp, SMS, Viber, email…); where there is none, copies the message instead. */
-async function shareReminder(r: ServiceReminder) {
-  const text = reminderMessage(r);
+async function shareReminder(r: ServiceReminder, biz: BusinessProfile) {
+  const text = reminderMessage(r, biz);
   if (navigator.share) {
     try {
       await navigator.share({ title: `Service reminder — ${r.plateNumber}`, text });
@@ -63,6 +64,7 @@ function whenBadge(r: ServiceReminder, today: string) {
 
 export function RemindersView({ reminders, bikes, serviceCategories }: { reminders: ServiceReminder[]; bikes: Bike[]; serviceCategories: ServiceCategory[] }) {
   const today = isoDate();
+  const biz = useBusiness();
   const [filter, setFilter] = useState<Filter>('due');
   const [q, setQ] = useState('');
   const [addOpen, setAddOpen] = useState(false);
@@ -267,7 +269,7 @@ export function RemindersView({ reminders, bikes, serviceCategories }: { reminde
                       <button
                         type="button"
                         title="Share the reminder (WhatsApp, SMS, Viber…)"
-                        onClick={() => shareReminder(r)}
+                        onClick={() => shareReminder(r, biz)}
                         className={btn('secondary', 'sm')}
                       >
                         <Share2 className="h-3.5 w-3.5" /> Share

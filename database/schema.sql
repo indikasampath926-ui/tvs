@@ -2,6 +2,10 @@
 -- WARNING: running this file DROPS and recreates every table.
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS warranty_stock;
+DROP TABLE IF EXISTS warranty_claim_remarks;
+DROP TABLE IF EXISTS warranty_claims;
+DROP TABLE IF EXISTS business_profile;
 DROP TABLE IF EXISTS price_list_images;
 DROP TABLE IF EXISTS price_list_imports;
 DROP TABLE IF EXISTS change_requests;
@@ -154,7 +158,7 @@ CREATE TABLE job_cards (
   service_types   VARCHAR(255) NULL,                  -- selected service types, e.g. "Full Service, Oil Change"
   reported_issues TEXT NOT NULL,
   odometer_in     INT NOT NULL DEFAULT 0,
-  status          ENUM('Pending','In Progress','Waiting for Parts','Ready for Pickup','Completed') NOT NULL DEFAULT 'Pending',
+  status          ENUM('Pending','In Progress','Waiting for Parts','Warranty','Ready for Pickup','Completed') NOT NULL DEFAULT 'Pending',
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_job_status (status),
   CONSTRAINT fk_jobs_customer FOREIGN KEY (customer_id) REFERENCES customers(id),
@@ -320,6 +324,21 @@ CREATE TABLE users (
   last_login_at DATETIME NULL,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Settings → Business Profile: the shop details on invoices and quotations (one row, id = 1).
+CREATE TABLE business_profile (
+  id         TINYINT PRIMARY KEY,
+  name       VARCHAR(120) NOT NULL,
+  address    VARCHAR(255) NOT NULL DEFAULT '',
+  phone      VARCHAR(60)  NOT NULL DEFAULT '',
+  email      VARCHAR(120) NULL,
+  logo            MEDIUMBLOB NULL,
+  logo_mime       VARCHAR(20) NULL,
+  logo_name       VARCHAR(200) NULL,
+  logo_updated_at DATETIME NULL,
+  updated_by VARCHAR(100) NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
 -- Settings → Service Categories: quick picks that fill a job card's description.
@@ -507,6 +526,75 @@ CREATE TABLE purchase_payments (
 ) ENGINE=InnoDB;
 
 -- Petty Cash Book: cash in / out by category (expenses, bank deposits, ...) — paid now, or due later.
+-- Job Cards → Warranty Claims: a job card moved to "Warranty" opens a claim (Bike No, warranty no, Send / Complete / Return dates).
+CREATE TABLE warranty_claims (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  claim_number  VARCHAR(25)  NOT NULL UNIQUE,          -- WC-0001
+  job_card_id   INT NOT NULL,                          -- the job card moved to "Warranty"
+  bike_id       INT NOT NULL,
+  plate_number  VARCHAR(25)  NOT NULL,                 -- Bike No as captured when the claim was opened
+  warranty_no   VARCHAR(60)  NULL,                     -- manufacturer / dealer warranty (claim) number
+  fault         VARCHAR(255) NULL,
+  supplier_id   INT NULL,                              -- where the claim / replacement order goes
+  status        ENUM('Open','Sent','Completed','Returned','Rejected') NOT NULL DEFAULT 'Open',
+  send_date     DATE NULL,                             -- claim (and faulty part) sent to the supplier / manufacturer
+  complete_date DATE NULL,                             -- claim completed: replacement approved / received
+  return_date   DATE NULL,                             -- bike returned to the customer — claim closed
+  created_by    VARCHAR(100) NOT NULL,
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_warranty_claims_status (status),
+  INDEX idx_warranty_claims_job (job_card_id),
+  CONSTRAINT fk_warranty_claims_job FOREIGN KEY (job_card_id) REFERENCES job_cards(id),
+  CONSTRAINT fk_warranty_claims_bike FOREIGN KEY (bike_id) REFERENCES bikes(id),
+  CONSTRAINT fk_warranty_claims_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Staff remarks on how a warranty claim is being resolved.
+CREATE TABLE warranty_claim_remarks (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  claim_id   INT NOT NULL,
+  remark     VARCHAR(500) NOT NULL,
+  created_by VARCHAR(100) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_warranty_claim_remarks_claim (claim_id),
+  CONSTRAINT fk_warranty_claim_remarks_claim FOREIGN KEY (claim_id) REFERENCES warranty_claims(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Spare Parts → Replacement Stock: warranty replacement parts (ordered by a claim, or received for a bike's claim). Kept apart
+-- from retail stock (never sold, never in retail lists) and linked to the claim, bike and job card.
+CREATE TABLE warranty_stock (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  ref_number    VARCHAR(25)  NOT NULL UNIQUE,          -- WR-0001
+  claim_id      INT NULL,                              -- the warranty claim that ordered it (NULL = received without a claim)
+  bike_id       INT NOT NULL,                          -- the bike the warranty claim is for
+  job_card_id   INT NULL,                              -- job card the claim came from / the part was fitted on
+  part_id       INT NULL,                              -- catalog part (for its SKU / name only — retail stock_qty is never touched)
+  sku           VARCHAR(40)  NOT NULL,
+  part_name     VARCHAR(150) NOT NULL,
+  qty           INT NOT NULL,
+  claim_no      VARCHAR(60)  NULL,                     -- manufacturer / dealer warranty claim number
+  fault         VARCHAR(255) NULL,
+  supplier_id   INT NULL,
+  ordered_date  DATE NULL,                             -- replacement ordered (from the claim)
+  received_date DATE NULL,                             -- arrived: routed into Replacement Stock
+  status        ENUM('Ordered','In Stock','Fitted','Returned') NOT NULL DEFAULT 'In Stock',
+  closed_date   DATE NULL,                             -- fitted on / returned on
+  invoice_id    INT NULL,                              -- invoice it was fitted on (shown free of charge as "Warranty Replacement")
+  note          VARCHAR(255) NULL,
+  created_by    VARCHAR(100) NOT NULL,
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_warranty_stock_status (status, received_date),
+  INDEX idx_warranty_stock_bike (bike_id),
+  INDEX idx_warranty_stock_claim (claim_id),
+  INDEX idx_warranty_stock_invoice (invoice_id),
+  CONSTRAINT fk_warranty_stock_claim FOREIGN KEY (claim_id) REFERENCES warranty_claims(id) ON DELETE SET NULL,
+  CONSTRAINT fk_warranty_stock_bike FOREIGN KEY (bike_id) REFERENCES bikes(id),
+  CONSTRAINT fk_warranty_stock_job FOREIGN KEY (job_card_id) REFERENCES job_cards(id) ON DELETE SET NULL,
+  CONSTRAINT fk_warranty_stock_part FOREIGN KEY (part_id) REFERENCES inventory_parts(id) ON DELETE SET NULL,
+  CONSTRAINT fk_warranty_stock_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON DELETE SET NULL,
+  CONSTRAINT fk_warranty_stock_invoice FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
 CREATE TABLE expenses (
   id          INT AUTO_INCREMENT PRIMARY KEY,
   exp_date    DATE NOT NULL,

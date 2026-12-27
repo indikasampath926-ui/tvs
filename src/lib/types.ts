@@ -1,4 +1,4 @@
-export const JOB_STATUSES = ['Pending', 'In Progress', 'Waiting for Parts', 'Ready for Pickup', 'Completed'] as const;
+export const JOB_STATUSES = ['Pending', 'In Progress', 'Waiting for Parts', 'Warranty', 'Ready for Pickup', 'Completed'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
 /** Ways money is actually received. */
@@ -21,7 +21,6 @@ export interface PaymentLine {
 export const BANKED_METHODS: readonly SettlementMethod[] = ['Card', 'Bank Transfer'];
 
 /** Suggestions for the warranty field (free text is also allowed). */
-export const WARRANTY_SUGGESTIONS = ['No warranty', '1 month', '3 months', '6 months', '1 year', '2 years', '6 months / 10,000 km'] as const;
 
 export const PART_CATEGORIES = [
   'Engine Oil',
@@ -240,6 +239,20 @@ export interface Invoice {
   makeModel: string;
   items: LineItem[];
   payments: Payment[];
+  /** Replacement Stock parts fitted on this bill — printed free of charge as "Warranty Replacement". */
+  warrantyParts: InvoiceWarrantyPart[];
+}
+
+/** A warranty replacement part included on an invoice (taken out of Replacement Stock, never charged). */
+export interface InvoiceWarrantyPart {
+  id: number;
+  refNumber: string;
+  partId: number | null;
+  sku: string;
+  partName: string;
+  qty: number;
+  claimNumber: string | null;
+  warrantyNo: string | null;
 }
 
 export const ATTENDANCE_STATUSES = ['Present', 'Half Day', 'Absent', 'Leave'] as const;
@@ -657,6 +670,8 @@ export interface PurchaseInvoice {
   status: PayStatus;
   paidDate: string | null;
   note: string | null;
+  /** When the bill was entered (YYYY-MM-DD HH:MM:SS, Sri Lanka time) — shown as the Bill Time. */
+  createdAt: string;
   items: PurchaseItem[];
 }
 

@@ -7,6 +7,9 @@ import { ToastProvider } from '@/components/Toast';
 import { getNavCounts } from '@/lib/data';
 import type { NavCounts } from '@/lib/types';
 import { getSessionUser } from '@/lib/session';
+import { getBusinessProfile } from '@/lib/business-profile';
+import { DEFAULT_BUSINESS } from '@/lib/business';
+import { BusinessProfileProvider } from '@/components/BusinessProfile';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
@@ -21,9 +24,11 @@ export const dynamic = 'force-dynamic';
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   let counts: NavCounts | null = null;
   let user: Awaited<ReturnType<typeof getSessionUser>> = null;
+  let business = DEFAULT_BUSINESS;
   try {
     user = await getSessionUser();
     counts = await getNavCounts(user);
+    business = await getBusinessProfile();
   } catch {
     counts = null; // the page itself shows the connection error
   }
@@ -33,9 +38,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <body className="font-sans antialiased selection:bg-blue-100 selection:text-blue-900" suppressHydrationWarning>
         <ToastProvider>
+          <BusinessProfileProvider profile={business}>
           <AppShell counts={counts} user={user && { name: user.name, username: user.username, role: user.role, permissions: user.permissions }}>
             {children}
           </AppShell>
+          </BusinessProfileProvider>
         </ToastProvider>
       </body>
     </html>

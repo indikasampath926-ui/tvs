@@ -83,7 +83,7 @@ export function BankLedgerView({
         : t.allowancePaymentId && !can('payroll', 'delete')
           ? 'Allowance payment — deleting it needs the Payroll Delete privilege'
           : t.purchasePaymentId && !can('purchases', 'edit')
-            ? 'Supplier payment — deleting it needs the Supplier Invoices Edit privilege'
+            ? 'Supplier payment — deleting it needs the Purchases Edit privilege'
             : t.salaryAdvanceId && !can('payroll', 'delete')
               ? 'Salary advance — deleting it needs the Payroll Delete privilege'
               : null;
@@ -421,7 +421,7 @@ export function BankLedgerView({
                         {t.invoiceNumber && <div className="mt-0.5 text-[11px] text-slate-500">payment on {t.invoiceNumber}</div>}
                         {t.payrollRecordId && <div className="mt-0.5 text-[11px] text-slate-500">salary from Payroll</div>}
                         {t.allowancePaymentId && <div className="mt-0.5 text-[11px] text-slate-500">allowance from Payroll</div>}
-                        {t.purchasePaymentId && <div className="mt-0.5 text-[11px] text-slate-500">supplier payment from Supplier Invoices</div>}
+                        {t.purchasePaymentId && <div className="mt-0.5 text-[11px] text-slate-500">supplier payment from Purchases</div>}
                         {t.salaryAdvanceId && <div className="mt-0.5 text-[11px] text-slate-500">salary advance from Payroll</div>}
                         {t.category && (
                           <div className="mt-0.5 text-[11px] font-medium text-slate-600">

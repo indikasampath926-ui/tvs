@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Pencil, Plus, Printer, Receipt, Search, Trash2 } from 'lucide-react';
 import { addLaborToJob, addPartToJob, assignMechanic, deleteJobCard, removeJobItem, updateJobCard, updateJobStatus } from '@/actions/jobs';
 import { getJobInvoicePartLines, saveJobPartEmployees } from '@/actions/parts-incentive';
@@ -11,11 +12,12 @@ import { InvoiceModal } from '@/components/InvoiceModal';
 import { InvoicePrintModal } from '@/components/InvoicePrint';
 import { NewJobModal } from '@/components/NewJobModal';
 import { PartPicker } from '@/components/PartPicker';
-import { WarrantyTag } from '@/components/WarrantyTag';
 import { useLaborStaff } from '@/components/useLaborStaff';
 import { Badge, EmptyRow, Modal, ModalFooter, Plate, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatDateTime, formatLKR, lineTotal } from '@/lib/format';
-import { JOB_STATUSES, type Bike, type Customer, type Invoice, type JobCard, type JobStatus, type Part, type ServiceCategory, type Staff } from '@/lib/types';
+import { JOB_STATUSES, type Bike, type Customer, type Invoice, type JobCard, type JobStatus, type Part, type ServiceCategory, type Staff, type Supplier } from '@/lib/types';
+import { OpenWarrantyClaimForm } from './OpenWarrantyClaim';
+import type { WarrantyItem } from '@/lib/warranty-stock';
 import { useCan, useSessionUser } from '@/components/Permissions';
 
 type Props = {
@@ -31,17 +33,23 @@ type Props = {
   /** Unpaid credit per customer, warned about when opening a job card. */
   creditByCustomer: Record<number, { amount: number; bills: number }>;
   newJob: { customerId?: number; bikeId?: number } | null;
+  /** Each job card's warranty claim (if it has one). */
+  claims: Record<number, { id: number; claimNumber: string; status: string }>;
+  suppliers: Supplier[];
+  /** Replacement Stock parts In Stock (searched with retail stock when invoicing). */
+  warrantyStock: WarrantyItem[];
 };
 
 const STATUS_SELECT_CLS: Record<JobStatus, string> = {
   Pending: 'bg-slate-50 text-slate-700 border-slate-200',
   'In Progress': 'bg-blue-50 text-blue-700 border-blue-200',
   'Waiting for Parts': 'bg-amber-50 text-amber-700 border-amber-200',
+  Warranty: 'bg-violet-50 text-violet-700 border-violet-200',
   'Ready for Pickup': 'bg-emerald-50 text-emerald-700 border-emerald-200',
   Completed: 'bg-slate-100 text-slate-500 border-slate-200',
 };
 
-export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, serviceCategories, creditByCustomer, reminderNotes, newJob }: Props) {
+export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, serviceCategories, creditByCustomer, reminderNotes, newJob, claims, suppliers, warrantyStock }: Props) {
   const router = useRouter();
   const [filter, setFilter] = useState<'All' | JobStatus>('Pending');
   const [q, setQ] = useState('');
@@ -53,6 +61,8 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
   const [editId, setEditId] = useState<number | null>(null);
   // Invoiced + Completed job: only the Employee No. on its part lines can be changed.
   const [empJobId, setEmpJobId] = useState<number | null>(null);
+  // Job card being moved to "Warranty" (opens its warranty claim).
+  const [claimJobId, setClaimJobId] = useState<number | null>(null);
   const { pending, run } = useAction();
   const can = useCan();
   const isAdmin = useSessionUser()?.role === 'Admin';
@@ -85,6 +95,7 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
   const itemsJob = jobs.find((j) => j.id === itemsId) ?? null;
   const editJob = jobs.find((j) => j.id === editId) ?? null;
   const empJob = jobs.find((j) => j.id === empJobId) ?? null;
+  const claimJob = jobs.find((j) => j.id === claimJobId) ?? null;
 
   return (
     <>
@@ -171,7 +182,13 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                         value={job.status}
                         disabled={pending || !can('jobs', 'edit') || (job.status === 'Completed' && !isAdmin)}
                         title={job.status === 'Completed' && !isAdmin ? 'Only an Admin can change a Completed job' : undefined}
-                        onChange={(e) => run(() => updateJobStatus(job.id, e.target.value as JobStatus))}
+                        onChange={(e) => {
+                          const s = e.target.value as JobStatus;
+                          const claim = claims[job.id];
+                          // "Warranty" opens the warranty claim form (unless the job already has an open claim).
+                          if (s === 'Warranty' && (!claim || claim.status === 'Returned' || claim.status === 'Rejected')) setClaimJobId(job.id);
+                          else run(() => updateJobStatus(job.id, s));
+                        }}
                         className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:outline-none disabled:opacity-80 ${STATUS_SELECT_CLS[job.status]}`}
                       >
                         {JOB_STATUSES.map((s) => (
@@ -181,6 +198,15 @@ export function JobCardsView({ jobs, customers, bikes, staff, parts, invoices, s
                           </option>
                         ))}
                       </select>
+                      {claims[job.id] && (
+                        <Link
+                          href={`/job-cards/warranty?claim=${claims[job.id].id}`}
+                          className="mt-1 block text-[11px] font-semibold whitespace-nowrap text-violet-700 hover:underline"
+                          title={`Warranty claim — ${claims[job.id].status}`}
+                        >
+                          🛡 {claims[job.id].claimNumber} · {claims[job.id].status}
+                        </Link>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       {invoiced ? (
@@ -246,6 +272,9 @@ Its spare parts and labor lines are deleted too. This cannot be undone.`) && run
           />
         )}
       </Modal>
+      <Modal open={!!claimJob} onClose={() => setClaimJobId(null)} title={`Move ${claimJob?.jobNumber ?? ''} to Warranty — open a warranty claim`} size="max-w-3xl">
+        {claimJob && <OpenWarrantyClaimForm key={claimJob.id} job={claimJob} parts={parts} suppliers={suppliers} onClose={() => setClaimJobId(null)} />}
+      </Modal>
       <Modal open={!!editJob} onClose={() => setEditId(null)} title={`Edit Job Card ${editJob?.jobNumber ?? ''}`} size="max-w-lg">
         {editJob && <EditJobForm job={editJob} serviceCategories={serviceCategories} onClose={() => setEditId(null)} />}
       </Modal>
@@ -287,6 +316,11 @@ Its spare parts and labor lines are deleted too. This cannot be undone.`) && run
         bikes={bikes}
         parts={parts}
         serviceCategories={serviceCategories.map((c) => c.name)}
+        warrantyStock={warrantyStock}
+        warrantyActive={
+          !!invoiceFor &&
+          (invoiceFor.status === 'Warranty' || (!!claims[invoiceFor.id] && !['Returned', 'Rejected'].includes(claims[invoiceFor.id].status)))
+        }
       />
       <InvoicePrintModal invoice={printInvoice} onClose={() => setPrintJobId(null)} />
     </>
@@ -393,7 +427,6 @@ function JobDetails({
                 <td className="px-3 py-2 text-slate-700">
                   <span className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-full ${item.type === 'part' ? 'bg-blue-500' : 'bg-emerald-500'}`} />
                   {item.name}
-                  {item.type === 'part' && <WarrantyTag warranty={item.warranty ?? parts.find((p) => p.id === item.partId)?.warranty} className="ml-1.5" />}
                 </td>
                 <td className="px-3 py-2 text-center text-slate-500">×{item.qty}</td>
                 <td className="px-3 py-2 text-right font-medium whitespace-nowrap text-slate-900">

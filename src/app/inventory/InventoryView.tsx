@@ -6,20 +6,16 @@ import { ChevronLeft, ChevronRight, Download, History, Pencil, Plus, Search, Tra
 import { addPart, deletePart, deleteParts, updatePart, type PartInput } from '@/actions/inventory';
 import { useToast } from '@/components/Toast';
 import { useCan } from '@/components/Permissions';
-import { InfoTip } from '@/components/InfoTip';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { downloadCsv } from '@/lib/csv';
 import { formatLKR, isoDate } from '@/lib/format';
 import { IMPORT_COLUMNS } from '@/lib/inventory-import';
-import { PART_CATEGORIES, WARRANTY_SUGGESTIONS, type Part } from '@/lib/types';
+import { PART_CATEGORIES, type Part } from '@/lib/types';
 import { ImportPartsModal } from './ImportPartsModal';
 import { PriceListHistoryModal } from './PriceListHistoryModal';
 
-/** A part is on the warranty side when its Warranty is set and is not "No warranty". */
 /** Rows per page; 0 = all. A long catalogue (13,000+ parts) is paged so the screen stays quick — every part is still reachable. */
 const PAGE_SIZES = [100, 500, 1000, 0] as const;
-
-const hasWarranty = (p: Part) => !!p.warranty?.trim() && !/^no\b/i.test(p.warranty.trim());
 
 export function InventoryView({ parts, isAdmin = false, canImport = true }: { parts: Part[]; isAdmin?: boolean; canImport?: boolean }) {
   const [q, setQ] = useState('');
@@ -40,15 +36,11 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [bulkPending, startBulk] = useTransition();
   const [bulkProgress, setBulkProgress] = useState<string | null>(null);
-  // Two sides of the stock: parts that carry a warranty and parts that don't.
-  const [side, setSide] = useState<'all' | 'warranty' | 'none'>('all');
-  const warrantyCount = parts.filter(hasWarranty).length;
-  const sideParts = useMemo(() => (side === 'all' ? parts : parts.filter((p) => hasWarranty(p) === (side === 'warranty'))), [parts, side]);
 
   const filtered = useMemo(() => {
     const s = query.trim().toLowerCase();
-    return sideParts.filter((p) => (!lowOnly || p.stock <= p.minStock) && (!s || [p.name, p.sku, p.category].some((v) => v.toLowerCase().includes(s))));
-  }, [sideParts, query, lowOnly]);
+    return parts.filter((p) => (!lowOnly || p.stock <= p.minStock) && (!s || [p.name, p.sku, p.category].some((v) => v.toLowerCase().includes(s))));
+  }, [parts, query, lowOnly]);
   const pageCount = pageSize ? Math.max(1, Math.ceil(filtered.length / pageSize)) : 1;
   const current = Math.min(page, pageCount);
   const shown = pageSize ? filtered.slice((current - 1) * pageSize, current * pageSize) : filtered;
@@ -123,31 +115,11 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
     });
   };
 
-  const stockValue = sideParts.reduce((s, p) => s + p.costPrice * p.stock, 0);
-  const lowCount = sideParts.filter((p) => p.stock <= p.minStock).length;
-  const sides = [
-    { key: 'all', label: 'All Parts', count: parts.length },
-    { key: 'warranty', label: 'Warranty Parts', count: warrantyCount },
-    { key: 'none', label: 'Non-Warranty Parts', count: parts.length - warrantyCount },
-  ] as const;
+  const stockValue = parts.reduce((s, p) => s + p.costPrice * p.stock, 0);
+  const lowCount = parts.filter((p) => p.stock <= p.minStock).length;
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        {sides.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => {
-              setSide(t.key);
-              setPage(1);
-            }}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${side === t.key ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'}`}
-          >
-            {t.key === 'warranty' && '🛡 '}
-            {t.label} ({t.count})
-          </button>
-        ))}
-      </div>
       <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 lg:flex-row lg:items-center`}>
         <div className="flex flex-1 flex-wrap items-center gap-3">
           <div className="relative max-w-md min-w-60 flex-1">
@@ -181,9 +153,9 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
         <div className="flex flex-wrap gap-2 self-start lg:self-auto">
           <button
             onClick={() =>
-              downloadCsv(`inventory${side === 'warranty' ? '-warranty' : side === 'none' ? '-non-warranty' : ''}-${isoDate()}.csv`, [
+              downloadCsv(`inventory-${isoDate()}.csv`, [
                 IMPORT_COLUMNS.map((c) => c.label),
-                ...sideParts.map((p) => [p.sku, p.name, p.category, p.costPrice, p.sellingPrice, p.stock, p.minStock, p.warranty ?? '']),
+                ...parts.map((p) => [p.sku, p.name, p.category, p.costPrice, p.sellingPrice, p.stock, p.minStock, p.warranty ?? '']),
               ])
             }
             className={btn('secondary')}
@@ -249,7 +221,7 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
                   </th>
                 )}
                 <th className="px-4 py-3">SKU & Part Name</th>
-                <th className="px-4 py-3">Category / Warranty</th>
+                <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Cost Price</th>
                 <th className="px-4 py-3">Selling Price</th>
                 <th className="px-4 py-3">Stock Level</th>
@@ -259,11 +231,7 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
             <tbody className="divide-y divide-slate-100 text-sm">
               {filtered.length === 0 && (
                 <EmptyRow colSpan={canDelete ? 7 : 6}>
-                  {q || lowOnly
-                    ? 'No parts match your search.'
-                    : side === 'warranty'
-                      ? 'No parts with a warranty yet — set Warranty when adding or editing a part.'
-                      : 'No parts here.'}
+                  {q || lowOnly ? 'No parts match your search.' : 'No parts here.'}
                 </EmptyRow>
               )}
               {shown.map((p) => {
@@ -287,7 +255,6 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
                     </td>
                     <td className="px-4 py-3.5">
                       <span className="rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-slate-700">{p.category}</span>
-                      {p.warranty && <div className="mt-1 text-[11px] whitespace-nowrap text-violet-700">🛡 {p.warranty}</div>}
                     </td>
                     <td className="px-4 py-3.5 text-xs whitespace-nowrap text-slate-500">{formatLKR(p.costPrice)}</td>
                     <td className="px-4 py-3.5 font-semibold whitespace-nowrap text-slate-900">{formatLKR(p.sellingPrice)}</td>
@@ -422,24 +389,6 @@ export function PartForm({ part, onClose }: { part: Part | null; onClose: () => 
           <label className={labelCls}>Min Alert *</label>
           <input required type="number" min={0} name="minStock" defaultValue={part?.minStock ?? 4} className={inputCls} />
         </div>
-      </div>
-      <div>
-        <label className={labelCls}>
-          Warranty <InfoTip>Printed on the invoice under this part.</InfoTip>
-        </label>
-        <input
-          name="warranty"
-          list="warranty-suggestions"
-          maxLength={50}
-          defaultValue={part?.warranty ?? ''}
-          placeholder="e.g. 6 months — leave empty if none"
-          className={inputCls}
-        />
-        <datalist id="warranty-suggestions">
-          {WARRANTY_SUGGESTIONS.map((w) => (
-            <option key={w} value={w} />
-          ))}
-        </datalist>
       </div>
       <ModalFooter onCancel={onClose} submitLabel={part ? 'Save Changes' : 'Add to Inventory'} pending={pending} />
     </form>

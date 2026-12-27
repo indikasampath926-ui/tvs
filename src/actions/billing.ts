@@ -11,6 +11,7 @@ import { getInvoices } from '@/lib/data';
 import { addInvoicePayments, checkPaymentBanks, reverseInvoicePayment } from '@/lib/invoice-payments';
 import { BANKED_METHODS, SETTLEMENT_METHODS, type Invoice, type LineItem, type PaymentLine, type PaymentMethod } from '@/lib/types';
 import { holdForApproval } from '@/lib/approvals';
+import { applyInvoiceWarrantyParts, cleanWarrantyIds } from '@/lib/warranty-invoice';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -200,6 +201,8 @@ export interface InvoiceInput {
   reminderServices?: string;
   /** Optional odometer reading (km) for the next service — printed on the bill. */
   nextServiceKm?: number | string;
+  /** Replacement Stock parts (warranty_stock ids) fitted on this bill free of charge — they leave Replacement Stock. */
+  warrantyItemIds?: number[];
 }
 
 export async function createInvoice(input: InvoiceInput) {
@@ -211,6 +214,7 @@ export async function createInvoice(input: InvoiceInput) {
     const reminderDate = input.reminderDate ? dateStr(input.reminderDate, 'Service reminder date') : null;
     const nextServiceKm = input.nextServiceKm ? num(input.nextServiceKm, 'Next service km', { min: 1, int: true }) : null;
     const reminderServices = text(input.reminderServices, 'Next service types', { max: 200 });
+    const warrantyIds = cleanWarrantyIds(input.warrantyItemIds);
 
     return withTransaction(async (conn) => {
       let items: LineItem[];
@@ -231,7 +235,7 @@ export async function createInvoice(input: InvoiceInput) {
         bikeId = job.bikeId;
         if (input.items !== undefined) {
           // Items edited on the invoice form: save them to the job card too, so both stay identical.
-          items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
+          items = await sanitizeItems(input.items, conn, { allowPriceOverride: true, allowEmpty: warrantyIds.length > 0 });
           const current = await query<LineItem>(
             `SELECT item_type AS type, part_id AS partId, staff_id AS staffId, description AS name, quantity AS qty, unit_price AS unitPrice, discount
              FROM job_card_items WHERE job_card_id = ? ORDER BY id`,
@@ -257,11 +261,11 @@ export async function createInvoice(input: InvoiceInput) {
             conn,
           );
         }
-        if (items.length === 0) throw new UserError(`${job.num} has no parts or labor to bill.`);
+        if (items.length === 0 && !warrantyIds.length) throw new UserError(`${job.num} has no parts or labor to bill.`);
       } else {
         const [ok] = await query<{ n: number }>('SELECT 1 AS n FROM bikes WHERE id = ? AND customer_id = ?', [bikeId, customerId], conn);
         if (!ok) throw new UserError('Selected motorcycle does not belong to this customer.');
-        items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
+        items = await sanitizeItems(input.items, conn, { allowPriceOverride: true, allowEmpty: warrantyIds.length > 0 });
       }
 
       const { invoiceId, invoiceNumber, total, status, payments, balance } = await issueBill(conn, {
@@ -274,6 +278,8 @@ export async function createInvoice(input: InvoiceInput) {
         dueDate: input.dueDate,
         nextServiceKm,
       });
+      // Warranty replacement lines: fitted free of charge, taken out of Replacement Stock.
+      const fitted = await applyInvoiceWarrantyParts(conn, { id: invoiceId, number: invoiceNumber, bikeId, jobCardId }, warrantyIds);
 
       if (jobCardId) {
         await execute(`UPDATE job_cards SET status = 'Completed' WHERE id = ?`, [jobCardId], conn);
@@ -286,9 +292,9 @@ export async function createInvoice(input: InvoiceInput) {
       await logActivity(
         conn,
         'Billing & Credit',
-        `Issued ${invoiceNumber}${jobNumber ? ` for ${jobNumber}` : ''} to ${cust?.name ?? 'customer'} (${formatLKR(total)} • ${status}${payments.length ? ` • Paid ${describe(payments)}` : ''}${balance > 0 ? ` • Balance ${formatLKR(balance)}` : ''})`,
+        `Issued ${invoiceNumber}${jobNumber ? ` for ${jobNumber}` : ''} to ${cust?.name ?? 'customer'} (${formatLKR(total)} • ${status}${payments.length ? ` • Paid ${describe(payments)}` : ''}${balance > 0 ? ` • Balance ${formatLKR(balance)}` : ''}${fitted ? ` • ${fitted} warranty part(s) included` : ''})`,
       );
-      return `Invoice ${invoiceNumber} issued`;
+      return `Invoice ${invoiceNumber} issued${fitted ? ` — ${fitted} warranty part(s) taken from Replacement Stock` : ''}`;
     });
   });
 }
@@ -349,6 +355,8 @@ export interface UpdateJobInvoiceInput {
   /** Service types planned for the next service (e.g. "Full Service, Oil Change") — saved as the reminder note. */
   reminderServices?: string;
   nextServiceKm?: number | string;
+  /** The bill's warranty parts after the update (ones left out go back into Replacement Stock). */
+  warrantyItemIds?: number[];
 }
 
 /**
@@ -366,6 +374,7 @@ export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
     const reminderDate = input.reminderDate ? dateStr(input.reminderDate, 'Service reminder date') : null;
     const nextServiceKm = input.nextServiceKm ? num(input.nextServiceKm, 'Next service km', { min: 1, int: true }) : null;
     const reminderServices = text(input.reminderServices, 'Next service types', { max: 200 });
+    const warrantyIds = cleanWarrantyIds(input.warrantyItemIds);
 
     return withTransaction(async (conn) => {
       const [job] = await query<{ num: string; bikeId: number; status: string; invoiced: number | null }>(
@@ -378,12 +387,13 @@ export async function updateJobInvoice(input: UpdateJobInvoiceInput) {
       if (!job.invoiced) throw new UserError(`${job.num} has no invoice yet — use Generate Invoice.`);
       if (job.status === 'Completed') throw new UserError(`${job.num} is Completed — change its status (e.g. to In Progress) to update the invoice.`);
 
-      const items = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
-      if (items.length === 0) throw new UserError(`${job.num} has no parts or labor to bill.`);
+      const items = await sanitizeItems(input.items, conn, { allowPriceOverride: true, allowEmpty: warrantyIds.length > 0 });
+      if (items.length === 0 && !warrantyIds.length) throw new UserError(`${job.num} has no parts or labor to bill.`);
       await execute('DELETE FROM job_card_items WHERE job_card_id = ?', [jobCardId], conn);
       await insertItems(conn, 'job_card_items', 'job_card_id', jobCardId, items);
 
       const inv = (await syncJobInvoice(conn, jobCardId, { discount }))!;
+      await applyInvoiceWarrantyParts(conn, { id: inv.id, number: inv.num, bikeId: job.bikeId, jobCardId }, warrantyIds);
       const [cur] = await query<{ total: number; paid: number }>(
         'SELECT total_amount AS total, paid_amount AS paid FROM invoices WHERE id = ?',
         [inv.id],

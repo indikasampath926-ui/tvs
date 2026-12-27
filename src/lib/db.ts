@@ -78,8 +78,8 @@ export async function withTransaction<T>(fn: (conn: mysql.PoolConnection) => Pro
  */
 export async function nextDocNumber(
   conn: Db,
-  table: 'customers' | 'job_cards' | 'quotations' | 'invoices',
-  column: 'customer_code' | 'job_number' | 'quote_number' | 'invoice_number',
+  table: 'customers' | 'job_cards' | 'quotations' | 'invoices' | 'warranty_stock' | 'warranty_claims',
+  column: 'customer_code' | 'job_number' | 'quote_number' | 'invoice_number' | 'ref_number' | 'claim_number',
   prefix: string,
   pad = 3,
   start = 1,

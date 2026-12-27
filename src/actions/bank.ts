@@ -205,7 +205,7 @@ export async function deleteBankTransaction(txnId: number) {
     if (t.purchasePaymentId) {
       // A supplier bill paid from this bank: the payment goes too (the bill's balance is owed again).
       if (!hasPerm(user.permissions, 'purchases', 'edit'))
-        throw new UserError('This is a supplier payment — deleting it also removes it from the supplier invoice, which needs the Supplier Invoices Edit privilege.');
+        throw new UserError('This is a supplier payment — deleting it also removes it from the supplier invoice, which needs the Purchases Edit privilege.');
       const r = await withTransaction((conn) => removeSupplierPayment(conn, t.purchasePaymentId!));
       return `${r.method} payment of ${formatLKR(r.amount)} to ${r.supplier} deleted — it is owed on the supplier invoice again`;
     }

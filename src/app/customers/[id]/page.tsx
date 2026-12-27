@@ -5,15 +5,20 @@ import { calcItemsSubtotal, formatDateTime, formatLKR, isoDate } from '@/lib/for
 import { Badge, EmptyRow, JobStatusBadge, Plate, cardCls, theadRowCls } from '@/components/ui';
 import { EditCustomerButton } from './EditCustomerButton';
 import { requirePage } from '@/lib/session';
+import { hasPerm } from '@/lib/permissions';
+import { getWarrantyStock } from '@/lib/warranty-data';
 
 export default async function CustomerHistoryPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePage('customers');
+  const user = await requirePage('customers');
   const customerId = Number((await params).id);
   if (!Number.isInteger(customerId) || customerId < 1) notFound();
   const customer = await getCustomer(customerId);
   if (!customer) notFound();
 
   const [bikes, jobs, invoices] = await Promise.all([getBikes(customerId), getJobCards({ customerId }), getInvoices({ customerId })]);
+  // Warranty claim parts kept for this customer's bikes (Spare Parts → Warranty Replacement Stock).
+  const warranty = await getWarrantyStock({ bikeIds: bikes.map((b) => b.id) });
+  const canSeeStock = hasPerm(user.permissions, 'inventory');
   const outstanding = invoices.reduce((s, i) => s + Math.max(0, i.totalAmount - i.paidAmount), 0);
   const lifetime = invoices.reduce((s, i) => s + i.totalAmount, 0);
 
@@ -101,6 +106,69 @@ export default async function CustomerHistoryPage({ params }: { params: Promise<
           </table>
         </div>
       </section>
+
+      {warranty.length > 0 && (
+        <section className={`${cardCls} overflow-hidden`}>
+          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+            <h3 className="text-sm font-semibold text-slate-900">🛡 Warranty Replacement Parts ({warranty.length})</h3>
+            {canSeeStock && (
+              <Link href="/inventory/warranty" className="text-xs font-medium text-blue-600 hover:underline">
+                Open Warranty Stock
+              </Link>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className={theadRowCls}>
+                  <th className="px-4 py-3">Received</th>
+                  <th className="px-4 py-3">Ref</th>
+                  <th className="px-4 py-3">Bike</th>
+                  <th className="px-4 py-3">Part</th>
+                  <th className="px-4 py-3 text-right">Qty</th>
+                  <th className="px-4 py-3">Claim / Job</th>
+                  <th className="px-4 py-3">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {warranty.map((w) => (
+                  <tr key={w.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3 text-xs whitespace-nowrap text-slate-500">{w.receivedDate}</td>
+                    <td className="px-4 py-3 font-mono text-xs font-semibold whitespace-nowrap text-slate-900">{w.refNumber}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <Plate>{w.plateNumber}</Plate>
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <div className="font-semibold text-slate-900">{w.partName}</div>
+                      <div className="font-mono text-[11px] text-slate-500">{w.sku}</div>
+                      {w.fault && <div className="text-[11px] text-slate-500">Fault: {w.fault}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold">{w.qty}</td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {w.claimNo ? `Claim ${w.claimNo}` : '—'}
+                      {w.jobNumber && <div className="text-slate-500">{w.jobNumber}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-xs whitespace-nowrap">
+                      <Badge
+                        cls={
+                          w.status === 'In Stock'
+                            ? 'border-violet-200 bg-violet-50 text-violet-700'
+                            : w.status === 'Fitted'
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-slate-200 bg-slate-100 text-slate-600'
+                        }
+                      >
+                        {w.status}
+                      </Badge>
+                      {w.closedDate && <div className="mt-0.5 text-[11px] text-slate-500">{w.closedDate}</div>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className={`${cardCls} overflow-hidden`}>
         <div className="border-b border-slate-200 px-5 py-3">

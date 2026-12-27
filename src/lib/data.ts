@@ -1,4 +1,5 @@
 // Server-side read queries. Only import from Server Components / Server Actions.
+import { warrantyPartsByInvoice } from './warranty-invoice';
 import { query } from './db';
 import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from './allowances';
 import { ADVANCES_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL } from './payroll';
@@ -288,7 +289,7 @@ export async function getInvoices(opts: { id?: number; customerId?: number; jobO
   }
   if (opts.jobOnly) where.push('inv.job_card_id IS NOT NULL');
   if (opts.partsSales) where.push('inv.is_parts_sale = 1');
-  const rows = await query<Omit<Invoice, 'items' | 'payments'>>(
+  const rows = await query<Omit<Invoice, 'items' | 'payments' | 'warrantyParts'>>(
     `SELECT inv.id, inv.invoice_number AS invoiceNumber, inv.job_card_id AS jobCardId, j.job_number AS jobNumber,
             inv.customer_id AS customerId, inv.bike_id AS bikeId, inv.invoice_date AS date, inv.due_date AS dueDate,
             inv.payment_method AS paymentMethod, inv.status, inv.subtotal, inv.discount,
@@ -320,7 +321,14 @@ export async function getInvoices(opts: { id?: number; customerId?: number; jobO
       payments.get(invoiceId)!.push(p);
     }
   }
-  return rows.map((r) => ({ ...r, isPartsSale: Boolean(r.isPartsSale), items: items.get(r.id) ?? [], payments: payments.get(r.id) ?? [] }));
+  const warranty = await warrantyPartsByInvoice(ids);
+  return rows.map((r) => ({
+    ...r,
+    isPartsSale: Boolean(r.isPartsSale),
+    items: items.get(r.id) ?? [],
+    payments: payments.get(r.id) ?? [],
+    warrantyParts: warranty.get(r.id) ?? [],
+  }));
 }
 
 // ---------------------------------------------------------------- attendance
@@ -561,7 +569,8 @@ export async function getPurchaseInvoices({ month, creditOnly = false }: { month
   const rows = await query<Omit<PurchaseInvoice, 'items' | 'payments'>>(
     `SELECT pi.id, pi.supplier_id AS supplierId, s.name AS supplierName, s.phone AS supplierPhone, pi.bill_no AS billNo,
             pi.bill_date AS billDate, pi.credit_days AS creditDays, pi.delivery_date AS deliveryDate, pi.order_no AS orderNo, pi.total, pi.paid_amount AS paidAmount, pi.payment_type AS paymentType, pi.due_date AS dueDate,
-            pi.cheque_no AS chequeNo, pi.cheque_bank AS chequeBank, pi.cheque_status AS chequeStatus, pi.status, pi.paid_date AS paidDate, pi.note
+            pi.cheque_no AS chequeNo, pi.cheque_bank AS chequeBank, pi.cheque_status AS chequeStatus, pi.status, pi.paid_date AS paidDate, pi.note,
+            pi.created_at AS createdAt
      FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id
      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
      ORDER BY pi.bill_date DESC, pi.id DESC`,

@@ -16,7 +16,7 @@ import {
 import { TotalRow } from '@/components/DocItemsTable';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { InfoTip } from '@/components/InfoTip';
-import { GARAGE } from '@/lib/config';
+import { useBusiness } from '@/components/BusinessProfile';
 import { formatDateTime, formatLKR, isoDate, monthLabel } from '@/lib/format';
 import { calcNetSalary } from '@/lib/payroll';
 import { STAFF_DESIGNATIONS, type PayrollRow, type SalaryAdvance, type SalaryDeduction, type SalaryPayMethod } from '@/lib/types';
@@ -205,6 +205,7 @@ function Payslip({
   deductions: SalaryDeduction[];
   onClose: () => void;
 }) {
+  const biz = useBusiness();
   const { pending, run } = useAction();
   const { otPay, gross, net } = calcNetSalary(row);
   // Allowance amounts typed on the payslip (start at this month's amounts).
@@ -308,7 +309,7 @@ function Payslip({
       <div id="printable-area" className="space-y-4">
         <div className="flex items-center justify-between border-b border-slate-200 pb-3">
           <div>
-            <h4 className="font-bold text-slate-900">{GARAGE.shortName} — Employee Payslip</h4>
+            <h4 className="font-bold text-slate-900">{biz.name} — Employee Payslip</h4>
             <p className="text-xs text-slate-500">
               {row.employeeNo ? `${row.employeeNo} • ` : ''}
               {row.name} • {row.role} • Period: {monthLabel(month)}

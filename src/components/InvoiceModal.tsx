@@ -12,6 +12,8 @@ import { ServiceTypeSelect } from './ServiceTypeSelect';
 import { BillDiscountInput } from './BillDiscountInput';
 import { Modal, ModalFooter, btn, inputCls, labelCls, useAction } from './ui';
 import { InfoTip } from '@/components/InfoTip';
+import { warrantyOptions } from '@/lib/warranty-options';
+import type { WarrantyItem } from '@/lib/warranty-stock';
 
 /** POS invoice (free items) or invoice for a job card (items locked to the job). */
 type InvoiceModalProps = {
@@ -27,9 +29,13 @@ type InvoiceModalProps = {
   parts: Part[];
   /** Service type names offered in the "Select next service" dropdown. */
   serviceCategories?: string[];
+  /** Replacement Stock parts In Stock — searched with retail stock; picked ones become Rs 0.00 warranty lines. */
+  warrantyStock?: WarrantyItem[];
+  /** A warranty job card (status Warranty / open claim): scanned items in both pools come from Replacement Stock. */
+  warrantyActive?: boolean;
 };
 
-export function InvoiceModal({ open, onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories = [] }: InvoiceModalProps) {
+export function InvoiceModal({ open, onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories = [], warrantyStock = [], warrantyActive = false }: InvoiceModalProps) {
   if (!open) return null;
   const title = job
     ? existing
@@ -38,13 +44,21 @@ export function InvoiceModal({ open, onClose, onCreated, job, existing, customer
     : 'New POS / Credit Invoice';
   return (
     <Modal open onClose={onClose} title={title} size="max-w-6xl">
-      <InvoiceForm {...{ onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories }} />
+      <InvoiceForm {...{ onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories, warrantyStock, warrantyActive }} />
     </Modal>
   );
 }
 
-function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories = [] }: Omit<InvoiceModalProps, 'open'>) {
+function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, parts, serviceCategories = [], warrantyStock = [], warrantyActive = false }: Omit<InvoiceModalProps, 'open'>) {
   const [sel, setSel] = useState(() => defaultSelection(bikes, customers, job?.customerId, job?.bikeId));
+  // Warranty lines: the bill's own replacement parts, plus parts received for this job's claim, start on the item list.
+  const [warrantySel, setWarrantySel] = useState<number[]>(() => [
+    ...(existing?.warrantyParts ?? []).map((p) => p.id),
+    ...(job && !existing ? warrantyStock.filter((w) => w.jobCardId === job.id && w.bikeId === job.bikeId).map((w) => w.id) : []),
+  ]);
+  const warrantyOpts = warrantyOptions(warrantyStock, sel.bikeId || null, existing?.warrantyParts);
+  // Only parts of the bike currently chosen are sent.
+  const warrantyItemIds = warrantySel.filter((id) => warrantyOpts.some((o) => o.id === id));
   const [items, setItems] = useState<LineItem[]>(job ? job.items : []);
   const [discount, setDiscount] = useState(existing ? Number(existing.discount) : (job?.suggestedDiscount ?? 0));
   // Every amount box (Cash, Card, Bank Transfer, Credit) starts empty; the cashier splits the total across them.
@@ -76,6 +90,7 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
       reminderDate: wantReminder && reminderDate ? reminderDate : undefined,
       reminderServices: wantReminder ? nextServices.join(', ') : undefined,
       nextServiceKm: nextServiceKm || undefined,
+      warrantyItemIds,
     };
     if (existing && job) {
       run(
@@ -99,6 +114,7 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
           reminderDate: wantReminder && reminderDate ? reminderDate : undefined,
           reminderServices: wantReminder ? nextServices.join(', ') : undefined,
           nextServiceKm: nextServiceKm || undefined,
+          warrantyItemIds,
         }),
       () => {
         onClose();
@@ -173,7 +189,20 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
           </div>
         </div>
 
-        <LineItemsEditor parts={parts} items={items} onChange={setItems} editablePrices showStockAfterItems />
+        <LineItemsEditor
+          parts={parts}
+          items={items}
+          onChange={setItems}
+          editablePrices
+          showStockAfterItems
+          warranty={{
+            options: warrantyOpts,
+            selected: warrantyItemIds,
+            onSelect: (id) => setWarrantySel((s) => (s.includes(id) ? s : [...s, id])),
+            onRemove: (id) => setWarrantySel((s) => s.filter((x) => x !== id)),
+            prefer: warrantyActive || job?.status === 'Warranty',
+          }}
+        />
         {job && (
           <p className="-mt-1 flex items-center gap-1 text-[11px] text-slate-500">
             Linked to {job.jobNumber} <InfoTip>Changes to items here are also saved to {job.jobNumber}.</InfoTip>
@@ -212,7 +241,7 @@ function InvoiceForm({ onClose, onCreated, job, existing, customers, bikes, part
           onCancel={onClose}
           submitLabel={existing ? `Confirm & Update ${existing.invoiceNumber}` : 'Confirm & Issue Invoice'}
           pending={pending}
-          disabled={items.length === 0 || !sel.bikeId || !allocated}
+          disabled={(items.length === 0 && warrantyItemIds.length === 0) || !sel.bikeId || !allocated}
           variant="success"
           extra={
             job && (

@@ -26,6 +26,8 @@ import * as quotations from './quotations';
 import * as reminders from './reminders';
 import * as serviceCategories from './service-categories';
 import * as suppliers from './suppliers';
+import * as warrantyStock from './warranty-stock';
+import * as warrantyClaims from './warranty-claims';
 
 /** The action behind each key — run again, with the same arguments, when an Admin approves. */
 const FILES: Record<string, Record<string, unknown>> = {
@@ -48,6 +50,8 @@ const FILES: Record<string, Record<string, unknown>> = {
   reminders,
   'service-categories': serviceCategories,
   suppliers,
+  'warranty-stock': warrantyStock,
+  'warranty-claims': warrantyClaims,
 };
 
 function actionFor(key: ApprovalKey): (...args: unknown[]) => Promise<ActionResult> {

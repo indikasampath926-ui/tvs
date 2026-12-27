@@ -127,7 +127,7 @@ export function UserManual() {
               ['Dashboard', "Today's work, money and alerts at a glance"],
               ['Service Reminders', 'Bikes due for service and follow-up calls'],
               ['Bike Registration', 'Customers and their bikes'],
-              ['Job Cards & POS', 'Repair jobs, parts, labour and invoicing'],
+              ['Job Cards', 'Repair jobs, parts, labour and invoicing'],
               ['Quotations & Estimates', 'Price estimates before work starts'],
               ['Parts Sales', 'Selling parts over the counter'],
               ['Bank Ledger', 'Bank accounts, cash deposits, other deposits and withdrawals'],
@@ -251,7 +251,7 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                In <B>Job Cards &amp; POS</B>, press the new job card button.
+                In <B>Job Cards</B>, press the new job card button.
               </>,
               'Pick an existing customer and bike, or enter a new walk-in customer and bike on the spot.',
               <>
@@ -268,9 +268,8 @@ export function UserManual() {
           <Bullets
             items={[
               <>
-                <B>Parts:</B> search by part name or item no., set the quantity and add. The part&apos;s selling price is used. Every part is tagged in the
-                search list and on the line, on job cards, quotations and invoices: <B>🛡 6 months</B> (its warranty) or a grey <B>No warranty</B>. The warranty
-                is also printed on the invoice.
+                <B>Parts:</B> search by part name or item no., set the quantity and add. The part&apos;s selling price is used. A warranty period that came
+                in with the part (e.g. from an Excel import) is printed on the invoice under the part.
               </>,
               <>
                 <B>Emp. No.:</B> the first column of the items table. Type the Employee No. of the staff member who handled a part; their name shows below the
@@ -301,6 +300,9 @@ export function UserManual() {
               </>,
               <>
                 <B>Waiting for Parts</B> — paused for a part
+              </>,
+              <>
+                <B>Warranty</B> — the fault is covered by warranty. Choosing it opens a <B>warranty claim</B> (see “Warranty Claims” below)
               </>,
               <>
                 <B>Ready for Pickup</B> — work finished, customer not yet collected
@@ -400,7 +402,7 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                In <B>Job Cards &amp; POS</B>, an Admin changes the job&apos;s status from <B>Completed</B> to <B>In Progress</B> (only an Admin can change a
+                In <B>Job Cards</B>, an Admin changes the job&apos;s status from <B>Completed</B> to <B>In Progress</B> (only an Admin can change a
                 Completed job).
               </>,
               <>
@@ -596,14 +598,82 @@ export function UserManual() {
         <Section id="spare-parts">
           <H3>Parts list</H3>
           <P>
-            <B>Spare Parts Stock</B> lists every part with its SKU, category, warranty, cost price, selling price and stock level. The buttons at the top split the
-            stock into two sides: <B>Warranty Parts</B> (a warranty is set) and <B>Non-Warranty Parts</B> (blank or "No warranty"); <B>All Parts</B> shows both.
-            Parts at or below their minimum stock are flagged and also appear on the Dashboard.
+            <B>Spare Parts Stock</B> has two tabs: <B>Retail Stock</B> (the parts you sell) and <B>Replacement Stock</B> (warranty parts, see below). Retail Stock lists
+            every part with its SKU, category, cost price, selling price and stock level. Parts at or below their minimum stock are
+            flagged and also appear on the Dashboard.
+          </P>
+          <H3>Warranty Claims</H3>
+          <P>
+            When a fault is covered by warranty, change the job card&apos;s status to <B>Warranty</B>. A form opens with the job&apos;s <B>Bike No</B> already
+            filled in: enter the <B>warranty no.</B>, supplier and fault, add the <B>replacement parts</B> to order and an optional first remark. Saving opens
+            claim <B>WC-0001</B>, <B>WC-0002</B>…, orders the parts (status <B>On Order</B>) and moves the job to Warranty. A job can have one open claim at a
+            time; its claim number shows under the status on the job card list.
+          </P>
+          <Steps
+            items={[
+              <>
+                Open <B>Warranty Claims</B> in the menu (or click the claim number on the job card) and click a claim.
+              </>,
+              <>
+                Record the lifecycle dates as they happen: <B>Send Date</B> (claim sent to the supplier / manufacturer → <B>Sent</B>), <B>Complete Date</B>{' '}
+                (claim approved → <B>Completed</B>) and <B>Return Date</B> (closed and returned → <B>Returned</B>). Tick <B>Claim rejected</B> if it was
+                refused. Dates can&apos;t be in the future or earlier than the date before them.
+              </>,
+              <>
+                When a part arrives press <B>Receive</B>. It goes straight into <B>Replacement Stock</B> (below), never into Retail Stock. Use{' '}
+                <B>Order more replacement parts</B> to add parts to an open claim.
+              </>,
+              <>
+                When you <B>Generate Invoice</B> for the job, the received parts for that job&apos;s claim are already in the item list as violet{' '}
+                <B>Warranty Replacement</B> lines at <B>Rs 0.00</B>. Scan or search to add another one. When you confirm, they are taken out of
+                Replacement Stock (status <B>Fitted</B>, linked to the invoice) and print on the bill at Rs 0.00. Remove a line (🗑) when updating a
+                reopened invoice to put that part back in stock.
+              </>,
+              <>
+                The part search on the invoice looks in <B>Retail Stock and Replacement Stock together</B> — the bike&apos;s reserved warranty parts are
+                listed first in violet at Rs 0.00. When you scan (or type the SKU and press Enter) an item that is in <B>both</B> pools, it is taken from
+                Replacement Stock automatically if the job is a warranty job (status Warranty or an open claim); otherwise you are asked which pool to
+                use. Clicking a row in the list always uses that row&apos;s pool.
+              </>,
+              <>
+                Log every step of the resolution under <B>Remarks</B> — each remark keeps who added it and when.
+              </>,
+            ]}
+          />
+          <P>
+            Editing or deleting a claim follows the Job Cards approval setting. Deleting a claim cancels its parts still on order (received parts stay in
+            Replacement Stock) and moves a job still in Warranty back to In Progress. A job card with a claim can&apos;t be deleted.
+          </P>
+          <H3>Replacement Stock</H3>
+          <P>
+            Parts received from the supplier or manufacturer for a bike&apos;s <B>warranty claim</B> are kept apart from retail stock. They are never sold, never
+            appear on job cards, invoices or Parts Sales, and are not counted or listed in Retail Stock. Parts ordered by a claim show here as <B>On Order</B>{' '}
+            until you press <B>Receive</B>.
+          </P>
+          <Steps
+            items={[
+              <>
+                To log a part that arrived without a claim, open <B>Spare Parts Stock → Replacement Stock</B> and press <B>Receive Warranty Part</B>.
+              </>,
+              <>
+                Pick the <B>bike</B> of the claim (required) and, if there is one, its <B>job card</B>. Pick a catalog part or type the Part No. and name, then
+                the quantity, claim number, supplier, fault and received date. It is saved as <B>WR-0001</B>, <B>WR-0002</B>… with status <B>In Stock</B>.
+              </>,
+              <>
+                When the part goes on the bike press <B>Fit</B> (date, and optionally the job card — only that bike&apos;s job cards can be chosen). Fitting is
+                free of charge and changes no stock. Press <B>Return</B> if it goes back to the supplier. The undo button puts it back In Stock. A part fitted on an
+                invoice shows <B>on INV-…</B> and is changed from that invoice instead.
+              </>,
+            ]}
+          />
+          <P>
+            Every warranty part also shows on the customer&apos;s page (<B>Bike Registration</B> → the customer) under <B>Warranty Replacement Parts</B>. A bike
+            or customer with warranty parts can&apos;t be deleted until those are deleted. Edits and deletes follow the Spare Parts approval setting.
           </P>
           <Bullets
             items={[
               <>
-                <B>Add</B> a part with its name, category, prices, warranty and minimum stock. The warranty text is printed on the invoice under the part.
+                <B>Add</B> a part with its name, category, prices and minimum stock.
               </>,
               <>
                 <B>Edit part</B> changes its details and prices.
@@ -651,7 +721,7 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                Open <B>Supplier Invoices</B> in the menu and press <B>Add Supplier Invoice</B>.
+                Open <B>Purchases</B> in the menu and press <B>Add Supplier Invoice</B>.
               </>,
               <>
                 Pick the supplier (or <B>Add a new supplier</B>), the invoice no and bill date.
@@ -685,9 +755,19 @@ export function UserManual() {
             Pending cheques, and a Pending cheque whose date has passed is marked <B>Date passed</B>. Tick <B>Show past cleared cheques</B> to see older Done
             ones too.
           </P>
+          <H3>Supplier Ledger</H3>
+          <P>
+            The <B>Supplier Ledger</B> tab lists every supplier with their purchases, payments, <B>balance due</B>, pending settlements and warranty parts
+            out / in. Click a supplier (or pick one) to open their statement: every <B>Purchase</B> (credit — what you owe), <B>Payment</B> (debit),{' '}
+            <B>Warranty Sent</B> (a claim sent to the supplier — faulty parts out), <B>Warranty Returned</B> (a replacement part sent back — out) and{' '}
+            <B>Warranty Received</B> (a replacement part in), oldest first with the running balance. Click an <B>Invoice No.</B> to see that bill's line items (Part No., name, qty, unit cost, discount, line total), its totals and payments. Warranty rows are free of charge: they show the
+            quantity and the value at catalog cost but never change the balance. Set <B>From</B> / <B>To</B> for a period (older entries become the
+            opening balance), show only money or only warranty rows, and export to <B>Excel</B>. <B>Pending Settlements</B> lists credit still owed (and
+            overdue), cheques not cleared yet and warranty replacement parts still on order.
+          </P>
           <H3>Paying a supplier</H3>
           <P>
-            Press <B>Pay</B> on the bill in <B>Supplier Invoices</B>.
+            Press <B>Pay</B> on the bill in <B>Purchases</B>.
           </P>
           <Steps
             items={[
@@ -871,6 +951,13 @@ export function UserManual() {
 
         <Section id="settings">
           <P>Settings holds the users and the lists used across the system. Its tabs show only what you may open.</P>
+          <H3>Business Profile</H3>
+          <P>
+            <B>Settings → Business Profile</B> (also the <B>Business Profile</B> button on System Users) holds the Business Name, Address, Contact Number and
+            Email. They are printed at the top of every invoice and quotation (and their PDFs), in WhatsApp invoice and reminder messages, on reports and
+            payslips. <B>Logo</B>: upload a PNG or JPG (up to 1 MB) — it shows at the top left of invoices and quotations and their PDFs; Replace or Remove it there. A preview shows the invoice header as you type. Only an Admin can save changes; they show on every invoice opened from then on,
+            including old invoices printed again.
+          </P>
           <H3>System Users and privileges</H3>
           <Bullets
             items={[
@@ -963,7 +1050,7 @@ export function UserManual() {
               ['Bank Ledger', 'All', 'All', '—', '—'],
               ['Cash Ledger', 'All', 'All', 'View, Add', '—'],
               ['Spare Parts Stock', 'All', 'All', 'View', 'View'],
-              ['Supplier Invoices, Payments & Cheques', 'All', 'All', 'View', 'View'],
+              ['Purchases (Supplier Invoices, Payments & Cheques)', 'All', 'All', 'View', 'View'],
               ['Staff & Payroll', 'All', 'All', '—', '—'],
               ['Staff Attendance', 'All', 'All', '—', '—'],
               ['Parts Incentive', 'All', 'All', '—', '—'],

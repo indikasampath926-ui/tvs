@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Printer } from 'lucide-react';
 import { EmptyRow, btn, cardCls, inputCls, theadRowCls } from '@/components/ui';
-import { GARAGE } from '@/lib/config';
+import { useBusiness } from '@/components/BusinessProfile';
 import { formatLKR, isoDate } from '@/lib/format';
 import { printDocument } from '@/lib/print';
 import type { CategoryReport } from '@/lib/reports';
@@ -12,6 +12,7 @@ import { presets } from './ReportsView';
 
 /** Any category-wise report: summary per category, then the details — optionally for one category only. */
 export function CategoryReportView({ report: r }: { report: CategoryReport }) {
+  const biz = useBusiness();
   const router = useRouter();
   const [group, setGroup] = useState('');
   const go = (from: string, to: string) => router.push(`/reports?type=${r.kind}&from=${from}&to=${to}`);
@@ -55,7 +56,7 @@ export function CategoryReportView({ report: r }: { report: CategoryReport }) {
       <div id="printable-area" className={`${cardCls} space-y-5 p-5`}>
         <div className="border-b border-slate-200 pb-3">
           <h2 className="text-base font-bold text-slate-900">
-            {GARAGE.name} — {r.title}
+            {biz.name} — {r.title}
             {group && <span className="text-blue-700"> — {group}</span>}
           </h2>
           <p className="text-xs text-slate-500">

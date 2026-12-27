@@ -115,14 +115,18 @@ export async function deleteBike(bikeId: number) {
     const held = await holdForApproval('customers.deleteBike', [bikeId]);
     if (held) return held;
     const bid = id(bikeId, 'Motorcycle');
-    const [bike] = await query<{ plate: string; jobs: number; invoices: number }>(
+    const [bike] = await query<{ plate: string; jobs: number; invoices: number; warranty: number }>(
       `SELECT plate_number AS plate,
               (SELECT COUNT(*) FROM job_cards WHERE bike_id = bikes.id) AS jobs,
-              (SELECT COUNT(*) FROM invoices WHERE bike_id = bikes.id) AS invoices
+              (SELECT COUNT(*) FROM invoices WHERE bike_id = bikes.id) AS invoices,
+              (SELECT COUNT(*) FROM warranty_stock WHERE bike_id = bikes.id)
+            + (SELECT COUNT(*) FROM warranty_claims WHERE bike_id = bikes.id) AS warranty
        FROM bikes WHERE id = ?`,
       [bid],
     );
     if (!bike) throw new UserError('Motorcycle not found.');
+    if (Number(bike.warranty))
+      throw new UserError(`${bike.plate} has ${Number(bike.warranty)} warranty claim(s) / replacement part(s) — delete those first.`);
     if (Number(bike.jobs) || Number(bike.invoices))
       throw new UserError(`${bike.plate} has ${Number(bike.jobs)} job card(s) and ${Number(bike.invoices)} invoice(s) — delete those first.`);
     return withTransaction(async (conn) => {
@@ -146,12 +150,13 @@ export async function deleteCustomer(customerId: number) {
       `SELECT full_name AS name,
               (SELECT COUNT(*) FROM job_cards WHERE customer_id = customers.id)
             + (SELECT COUNT(*) FROM invoices WHERE customer_id = customers.id)
-            + (SELECT COUNT(*) FROM quotations WHERE customer_id = customers.id) AS used
+            + (SELECT COUNT(*) FROM quotations WHERE customer_id = customers.id)
+            + (SELECT COUNT(*) FROM warranty_stock w JOIN bikes b ON b.id = w.bike_id WHERE b.customer_id = customers.id) AS used
        FROM customers WHERE id = ?`,
       [cid],
     );
     if (!c) throw new UserError('Customer not found.');
-    if (Number(c.used)) throw new UserError(`${c.name} has job cards, invoices or quotations and can't be deleted.`);
+    if (Number(c.used)) throw new UserError(`${c.name} has job cards, invoices, quotations or warranty stock items and can't be deleted.`);
     await execute('DELETE FROM customers WHERE id = ?', [cid]);
     await logActivity(pool, 'Customers', `Deleted customer ${c.name}`);
     return `Deleted ${c.name}`;

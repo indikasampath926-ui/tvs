@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bike, History, Landmark, Tags, Truck, UserCog, Wallet } from 'lucide-react';
+import { Bike, Building2, History, Landmark, Tags, Truck, UserCog, Wallet } from 'lucide-react';
 import { useCan } from '@/components/Permissions';
 
 const TABS = [
@@ -13,6 +13,7 @@ const TABS = [
   { href: '/settings/cash-categories', label: 'Cash Categories', icon: Wallet },
   { href: '/settings/bank-categories', label: 'Bank Categories', icon: Landmark },
   { href: '/settings/activity-log', label: 'Activity History', icon: History },
+  { href: '/settings/business', label: 'Business Profile', icon: Building2 },
 ];
 
 export function SettingsTabs() {

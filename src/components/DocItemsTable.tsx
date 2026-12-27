@@ -1,5 +1,5 @@
 import { formatLKR, lineTotal, warrantyOf } from '@/lib/format';
-import type { LineItem } from '@/lib/types';
+import type { InvoiceWarrantyPart, LineItem } from '@/lib/types';
 
 /**
  * The customer sees each spare part, but all labour as one "Labour Charges" line with the total.
@@ -15,7 +15,7 @@ export function forCustomer(items: LineItem[]): LineItem[] {
 }
 
 /** Item table used on printable quotations and invoices. */
-export function DocItemsTable({ items: allItems }: { items: LineItem[] }) {
+export function DocItemsTable({ items: allItems, warrantyParts = [] }: { items: LineItem[]; warrantyParts?: InvoiceWarrantyPart[] }) {
   const items = forCustomer(allItems);
   return (
     <table className="w-full border-collapse text-left text-xs">
@@ -43,6 +43,20 @@ export function DocItemsTable({ items: allItems }: { items: LineItem[] }) {
             <td className="py-2.5 pl-2 text-right whitespace-nowrap">{formatLKR(item.unitPrice)}</td>
             <td className="py-2.5 pl-2 text-right whitespace-nowrap text-rose-600">{item.discount ? `- ${formatLKR(item.discount)}` : '-'}</td>
             <td className="py-2.5 pl-2 text-right font-semibold whitespace-nowrap">{formatLKR(lineTotal(item))}</td>
+          </tr>
+        ))}
+        {/* Warranty replacement parts: on the bill free of charge. */}
+        {warrantyParts.map((p, i) => (
+          <tr key={`w${p.id}`}>
+            <td className="py-2.5 pr-1 text-slate-400">{items.length + i + 1}</td>
+            <td className="py-2.5 pr-2 font-medium text-slate-900">
+              {p.partName}
+              <span className="block text-[10px] font-normal text-violet-700">Warranty Replacement{p.warrantyNo ? ` • No. ${p.warrantyNo}` : ''}</span>
+            </td>
+            <td className="py-2.5 text-center">{p.qty}</td>
+            <td className="py-2.5 pl-2 text-right whitespace-nowrap">{formatLKR(0)}</td>
+            <td className="py-2.5 pl-2 text-right whitespace-nowrap text-slate-400">-</td>
+            <td className="py-2.5 pl-2 text-right font-semibold whitespace-nowrap">{formatLKR(0)}</td>
           </tr>
         ))}
       </tbody>
