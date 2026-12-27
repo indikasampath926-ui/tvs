@@ -136,23 +136,6 @@ export default async function DashboardPage() {
           </table>
         </div>
       </div>
-
-      {lowStock.length > 0 && (
-        <div className="flex flex-col justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/70 p-4 sm:flex-row sm:items-center">
-          <div className="flex items-start gap-3 sm:items-center">
-            <div className="shrink-0 rounded-lg bg-rose-100 p-2 text-rose-600">
-              <PackageOpen className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-rose-900">Inventory Reorder Attention Needed</h3>
-              <p className="mt-0.5 text-xs text-rose-700">{lowStock.map((i) => `${i.name} (${i.stock} left)`).join(' • ')}</p>
-            </div>
-          </div>
-          <Link href="/inventory" className="shrink-0 self-start rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-700 sm:self-center">
-            Restock Parts
-          </Link>
-        </div>
-      )}
     </>
   );
 }

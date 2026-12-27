@@ -18,7 +18,7 @@ import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputC
 import { InfoTip } from '@/components/InfoTip';
 import { useBusiness } from '@/components/BusinessProfile';
 import { formatDateTime, formatLKR, isoDate, monthLabel } from '@/lib/format';
-import { calcNetSalary } from '@/lib/payroll';
+import { PAY_BASES, calcNetSalary, type PayBasis } from '@/lib/payroll';
 import { STAFF_DESIGNATIONS, type PayrollRow, type SalaryAdvance, type SalaryDeduction, type SalaryPayMethod } from '@/lib/types';
 import { usePaymentBanks } from '@/components/usePaymentBanks';
 
@@ -101,6 +101,9 @@ export function PayrollView({
                       <div className="font-semibold text-slate-900">{s.name}</div>
                       <div className="text-xs text-slate-500">
                         {s.role} • {s.workingDays} days
+                        {s.payBasis === 'Daily' && (
+                          <span className="ml-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">Daily paid</span>
+                        )}
                         {s.laborPct !== null && (
                           <span className="ml-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Labour {s.laborPct}%</span>
                         )}
@@ -114,7 +117,14 @@ export function PayrollView({
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3.5 whitespace-nowrap text-slate-700">{formatLKR(s.baseSalary)}</td>
+                    <td className="px-4 py-3.5 whitespace-nowrap text-slate-700">
+                      {formatLKR(s.baseSalary)}
+                      {s.payBasis === 'Daily' && (
+                        <div className="text-[11px] text-slate-500">
+                          {formatLKR(s.rate)}/day × {s.workingDays}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3.5 text-xs whitespace-nowrap text-slate-600">
                       {formatLKR(otPay)} <span className="text-slate-400">({s.overtimeHours}h)</span>
                     </td>
@@ -232,7 +242,8 @@ function Payslip({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelCls}>Working Days</label>
-              <input type="number" min={0} max={31} name="workingDays" defaultValue={row.workingDays} className={inputCls} />
+              <input type="number" min={0} max={31} step="0.5" name="workingDays" defaultValue={row.workingDays} className={inputCls} />
+              {row.payBasis === 'Daily' && <p className="mt-1 text-[11px] text-slate-500">Paid {formatLKR(row.rate)} for each day — save to update the pay.</p>}
             </div>
             <div>
               <label className={labelCls}>Overtime Hours</label>
@@ -324,7 +335,15 @@ function Payslip({
           <span className="text-sm font-bold text-emerald-700">Net Pay: {formatLKR(net)}</span>
         </div>
         <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs">
-          <TotalRow label={`Basic Monthly Salary (${row.workingDays} working days):`} value={formatLKR(row.baseSalary)} className="" />
+          <TotalRow
+            label={
+              row.payBasis === 'Daily'
+                ? `Daily Salary (${row.workingDays} days @ ${formatLKR(row.rate)}/day):`
+                : `Basic Monthly Salary (${row.workingDays} working days):`
+            }
+            value={formatLKR(row.baseSalary)}
+            className=""
+          />
           <TotalRow label={`Overtime (${row.overtimeHours} hrs @ ${formatLKR(row.overtimeRate)}/hr):`} value={formatLKR(otPay)} className="" />
           {row.allowances.map((a) => (
             <TotalRow key={a.allowanceId} label={`${a.name} Allowance:`} value={`+ ${formatLKR(a.amount)}`} className="text-emerald-700" />
@@ -635,10 +654,25 @@ function AdvancesPanel({ row, month, advances }: { row: PayrollRow; month: strin
 
 const OTHER = '__other__';
 
+/** The salary box for each pay basis: its label, starting amount and what the amount means. */
+const SALARY_FIELD: Record<PayBasis, { label: string; start: string; hint: string }> = {
+  Monthly: { label: 'Base Monthly Salary (LKR) *', start: '50000', hint: 'Paid in full each month.' },
+  Daily: { label: 'Daily Salary (LKR per day) *', start: '2000', hint: 'Paid for each day worked — × the working days on the payslip (from Attendance, Half Day = ½).' },
+};
+
 function AddStaffForm({ onClose }: { onClose: () => void }) {
   const { pending, run } = useAction();
   const [designation, setDesignation] = useState<string>('Mechanic');
   const isOther = designation === OTHER;
+  const [basis, setBasis] = useState<PayBasis>('Monthly');
+  const [salary, setSalary] = useState(SALARY_FIELD.Monthly.start);
+  const field = SALARY_FIELD[basis];
+  const amount = Number(salary) || 0;
+  const changeBasis = (next: PayBasis) => {
+    // An amount still at the starting figure follows the basis; a typed amount is kept for the user to adjust.
+    if (salary === SALARY_FIELD[basis].start || !salary) setSalary(SALARY_FIELD[next].start);
+    setBasis(next);
+  };
   return (
     <form
       onSubmit={(e) => {
@@ -652,7 +686,8 @@ function AddStaffForm({ onClose }: { onClose: () => void }) {
               name: f.name,
               role,
               phone: f.phone,
-              baseSalary: f.baseSalary,
+              baseSalary: salary,
+              payBasis: basis,
               overtimeRate: f.overtimeRate,
               laborPct: f.laborPct,
             }),
@@ -690,9 +725,45 @@ function AddStaffForm({ onClose }: { onClose: () => void }) {
           <label className={labelCls}>Phone</label>
           <input name="phone" placeholder="e.g. 077 000 0000" className={inputCls} />
         </div>
+        <div className="sm:col-span-2">
+          <span className={labelCls}>Pay Basis *</span>
+          <div role="radiogroup" aria-label="Pay basis" className="grid grid-cols-2 gap-2">
+            {PAY_BASES.map((b) => (
+              <button
+                key={b}
+                type="button"
+                role="radio"
+                aria-checked={basis === b}
+                onClick={() => changeBasis(b)}
+                className={`rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                  basis === b ? 'border-blue-500 bg-blue-50 text-blue-800 ring-1 ring-blue-500' : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span className="block font-semibold">{b === 'Monthly' ? 'Monthly Salary' : 'Daily Salary'}</span>
+                <span className="block text-[11px] text-slate-500">{b === 'Monthly' ? 'Fixed amount per month' : 'Rate per day worked'}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <div>
-          <label className={labelCls}>Base Monthly Salary (LKR) *</label>
-          <input required type="number" min={0} name="baseSalary" defaultValue={50000} className={inputCls} />
+          <label htmlFor="staff-salary" className={labelCls}>
+            {field.label}
+          </label>
+          <input
+            id="staff-salary"
+            required
+            type="number"
+            min={0}
+            step="0.01"
+            value={salary}
+            onChange={(e) => setSalary(e.target.value)}
+            placeholder={basis === 'Daily' ? 'e.g. 2000' : 'e.g. 50000'}
+            className={inputCls}
+          />
+          <p className="mt-1 text-[11px] text-slate-500">
+            {field.hint}
+            {basis === 'Daily' && amount > 0 && <> About {formatLKR(amount * 26)} for a 26-day month.</>}
+          </p>
         </div>
         <div>
           <label className={labelCls}>Overtime Hourly Rate (LKR)</label>

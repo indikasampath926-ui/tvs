@@ -156,8 +156,8 @@ export function UserManual() {
         <Section id="dashboard">
           <P>
             The Dashboard is the first page after sign-in. It shows four figures: <B>Active Job Cards</B>, <B>Collected Revenue</B>,{' '}
-            <B>Unpaid Credit Balance</B> and <B>Low Stock Alerts</B>. Below them it lists today&apos;s jobs and the parts that need reordering (
-            <B>Inventory Reorder Attention Needed</B>).
+            <B>Unpaid Credit Balance</B> and <B>Low Stock Alerts</B>. Below them it lists today&apos;s jobs. The parts that need reordering are listed in Spare Parts (tick{' '}
+            <B>Low stock only</B>).
           </P>
         </Section>
 
@@ -466,8 +466,8 @@ export function UserManual() {
                 Open Parts Sales. The <B>New Sale</B> form is already showing.
               </>,
               <>
-                Start typing in <B>Customer Name</B>. Registered customers with that name or phone number appear below; pick one to link the sale (and allow
-                credit). If the customer is not listed, just type the name. Leave it empty for a walk-in. Credit is only allowed for a registered customer.
+                Start typing in <B>Customer Name</B>. Registered customers with that name, phone number, customer code or <B>ID (NIC) number</B> appear below; pick one to link the sale (and allow
+                credit). A full ID number or customer code is listed first; press Enter (or just move on to the next box) to use that customer — the phone fills in and their code, ID No and address show under the box. If the customer is not listed, just type the name. Leave it empty for a walk-in. Credit is only allowed for a registered customer.
               </>,
               <>
                 Add parts by tapping them in the product grid on the right (pick a <B>Category</B> to narrow it down), or type a name or SKU in the search box
@@ -894,8 +894,8 @@ export function UserManual() {
           <Steps
             items={[
               <>
-                Add staff with <B>Add New Workshop Staff / Mechanic</B>: Employee No. (optional, each number used once), name, phone, base salary and overtime
-                hourly rate. The Employee No. shows in the first column of the payroll table; to set or change it later, open <B>Adjust / Payslip</B> and press{' '}
+                Add staff with <B>Add New Workshop Staff / Mechanic</B>: Employee No. (optional, each number used once), name, phone, <B>Pay Basis</B> and salary, and overtime
+                hourly rate. Choose <B>Monthly Salary</B> (a fixed amount each month) or <B>Daily Salary</B> (a rate per day worked) — the salary box changes to match. A daily-paid person&apos;s basic pay is the daily rate × the <B>Working Days</B> on the payslip (counted from Attendance, Half Day = ½; type a different number to change it). The Employee No. shows in the first column of the payroll table; to set or change it later, open <B>Adjust / Payslip</B> and press{' '}
                 <B>Save No.</B> An Employee No. is never given out twice: once a number has been used, nobody else can have it, even after that person resigns
                 or their number is changed.
               </>,

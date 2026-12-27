@@ -77,7 +77,8 @@ CREATE TABLE staff (
   full_name     VARCHAR(120) NOT NULL,
   role          VARCHAR(60)  NOT NULL,
   phone         VARCHAR(20),
-  base_salary   DECIMAL(12,2) NOT NULL,
+  base_salary   DECIMAL(12,2) NOT NULL,          -- Rs per month, or Rs per day when pay_basis = 'Daily'
+  pay_basis     ENUM('Monthly','Daily') NOT NULL DEFAULT 'Monthly',
   overtime_rate DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   labor_share_pct DECIMAL(5,2) NULL,                 -- fixed % of a job's labour charge (NULL = typed per invoice)
   is_active     TINYINT(1) NOT NULL DEFAULT 1,
@@ -238,7 +239,7 @@ CREATE TABLE payroll_records (
   id                INT AUTO_INCREMENT PRIMARY KEY,
   staff_id          INT NOT NULL,
   payroll_month     CHAR(7) NOT NULL,                  -- YYYY-MM
-  working_days      INT NOT NULL DEFAULT 26,
+  working_days      DECIMAL(4,1) NOT NULL DEFAULT 26,
   overtime_hours    DECIMAL(6,2) NOT NULL DEFAULT 0,
   commission_bonus  DECIMAL(12,2) NOT NULL DEFAULT 0,
   advances_deducted DECIMAL(12,2) NOT NULL DEFAULT 0,

@@ -75,6 +75,22 @@ const MIGRATIONS = [
     then: `ALTER TABLE bank_transactions ADD UNIQUE INDEX uq_bank_txn_purchase_payment (purchase_payment_id)`,
   },
   {
+    // Staff paid a monthly salary, or a daily rate × the days worked in the month (base_salary is then the daily rate).
+    name: 'staff.pay_basis',
+    table: 'staff',
+    column: 'pay_basis',
+    needed: (col) => !col,
+    sql: `ALTER TABLE staff ADD COLUMN pay_basis ENUM('Monthly','Daily') NOT NULL DEFAULT 'Monthly' AFTER base_salary`,
+  },
+  {
+    // Working days on a payslip may include a half day (Attendance: Half Day = ½) — daily-paid staff are paid per day.
+    name: 'payroll_records.working_days DECIMAL(4,1)',
+    table: 'payroll_records',
+    column: 'working_days',
+    needed: (col) => Boolean(col) && !String(col.type).toLowerCase().startsWith('decimal'),
+    sql: `ALTER TABLE payroll_records MODIFY COLUMN working_days DECIMAL(4,1) NOT NULL DEFAULT 26`,
+  },
+  {
     // Allowances per working day: the rate × the days worked that month in Attendance.
     name: "allowance_types.calc 'daily'",
     table: 'allowance_types',

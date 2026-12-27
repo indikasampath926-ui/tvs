@@ -5,7 +5,7 @@ import { hasPerm } from '@/lib/permissions';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, monthStr, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
-import { ADVANCES_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, calcNetSalary } from '@/lib/payroll';
+import { ADVANCES_SQL, BASIC_PAY_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, PAY_BASES, calcNetSalary, type PayBasis } from '@/lib/payroll';
 import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from '@/lib/allowances';
 import { assertAdvanceMonthOpen, removeSalaryAdvance } from '@/lib/salary-advances';
 import type { AdvanceStaffOption, SalaryPayMethod } from '@/lib/types';
@@ -34,7 +34,9 @@ export interface StaffInput {
   name: string;
   role: string;
   phone?: string;
+  /** Rs per month, or Rs per day when payBasis is Daily. */
   baseSalary: number | string;
+  payBasis?: PayBasis;
   overtimeRate: number | string;
   /** Fixed share (%) of a job's labour charge; empty = typed on each invoice. */
   laborPct?: number | string | null;
@@ -62,20 +64,22 @@ export async function addStaff(input: StaffInput) {
     const name = text(input.name, 'Full name', { required: true, max: 120 });
     const role = text(input.role, 'Role', { required: true, max: 60 });
     const employeeNo = await cleanEmployeeNo(input.employeeNo);
+    const basis = oneOf(input.payBasis ?? 'Monthly', PAY_BASES, 'pay basis');
     const res = await execute(
-      'INSERT INTO staff (employee_no, full_name, role, phone, base_salary, overtime_rate, labor_share_pct) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO staff (employee_no, full_name, role, phone, base_salary, pay_basis, overtime_rate, labor_share_pct) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [
         employeeNo,
         name,
         role,
         text(input.phone, 'Phone', { max: 20 }) || null,
-        num(input.baseSalary, 'Base salary', { min: 0 }),
+        num(input.baseSalary, basis === 'Daily' ? 'Daily salary' : 'Monthly salary', { min: 0 }),
+        basis,
         num(input.overtimeRate || 0, 'Overtime rate', { min: 0 }),
         cleanPct(input.laborPct),
       ],
     );
     await reserveEmployeeNo(employeeNo, res.insertId);
-    await logActivity(undefined, 'Payroll', `Added new staff member ${name} (${role})`);
+    await logActivity(undefined, 'Payroll', `Added new staff member ${name} (${role}, ${basis === 'Daily' ? 'daily' : 'monthly'} salary)`);
     return `Added ${name} to staff payroll`;
   });
 }
@@ -185,7 +189,7 @@ export async function savePayroll(staffId: number, month: string, input: Payroll
       [
         s.id,
         m,
-        num(input.workingDays || 0, 'Working days', { min: 0, max: 31, int: true }),
+        Math.round(num(input.workingDays || 0, 'Working days', { min: 0, max: 31 }) * 2) / 2, // whole or half days
         num(input.overtimeHours || 0, 'Overtime hours', { min: 0, max: 744 }),
         num(input.commissionBonus || 0, 'Commission / bonus', { min: 0 }),
         0, // new record: no earlier typed advance; dated advances are added separately
@@ -193,7 +197,10 @@ export async function savePayroll(staffId: number, month: string, input: Payroll
     );
     // Allowances: store only amounts changed from the default (so a default change still follows on this payslip).
     if (input.allowances?.length) {
-      const [st] = await query<{ base: number }>('SELECT base_salary AS base FROM staff WHERE id = ?', [s.id]);
+      const [st] = await query<{ base: number }>(
+        `SELECT ${BASIC_PAY_SQL} AS base FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ? WHERE s.id = ?`,
+        [m, m, s.id],
+      );
       const current = (await resolveAllowances(m, [{ staffId: s.id, baseSalary: Number(st.base), isPaid: false }])).get(s.id) ?? [];
       for (const a of input.allowances) {
         const type = current.find((c) => c.allowanceId === Number(a.allowanceId));
@@ -243,13 +250,13 @@ export async function markSalaryPaid(staffId: number, month: string, payment: Sa
         laborEarnings: number;
         isPaid: number | null;
       }>(
-        `SELECT s.id, s.full_name AS name, s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate,
+        `SELECT s.id, s.full_name AS name, ${BASIC_PAY_SQL} AS baseSalary, s.overtime_rate AS overtimeRate,
                 p.overtime_hours AS overtimeHours, p.commission_bonus AS commissionBonus,
                 ${ADVANCES_SQL} AS advances, ${DEDUCTIONS_SQL} AS deductions, p.is_paid AS isPaid,
                 ${LABOR_EARNINGS_SQL} AS laborEarnings
          FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
          WHERE s.id = ? FOR UPDATE`,
-        [m, m, m, m, m, id(staffId, 'Staff member')],
+        [m, m, m, m, m, m, id(staffId, 'Staff member')],
         conn,
       );
       if (!row) throw new UserError('Staff member not found.');
@@ -260,7 +267,7 @@ export async function markSalaryPaid(staffId: number, month: string, payment: Sa
       const { net } = calcNetSalary({
         allowanceTotal: allowanceTotal(allowances),
         allowancesPaid: allowancesPaidTotal(allowances),
-        baseSalary: row.baseSalary,
+        baseSalary: Number(row.baseSalary),
         overtimeRate: row.overtimeRate,
         overtimeHours: row.overtimeHours ?? 0,
         commissionBonus: row.commissionBonus ?? 0,

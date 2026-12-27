@@ -5,6 +5,7 @@ import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, monthStr, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
 import { removeAllowancePayment, resolveAllowances } from '@/lib/allowances';
+import { BASIC_PAY_SQL } from '@/lib/payroll';
 import { hasPerm } from '@/lib/permissions';
 import type { AllowanceCalc, AllowanceDueEmployee, SalaryPayMethod } from '@/lib/types';
 import { holdForApproval } from '@/lib/approvals';
@@ -169,10 +170,10 @@ export async function listAllowanceDues(month: string): Promise<{ employees: All
   const customAmount = user.role === 'Admin';
   const m = monthStr(month);
   const staff = await query<{ id: number; name: string; employeeNo: string | null; baseSalary: number }>(
-    `SELECT s.id, s.full_name AS name, s.employee_no AS employeeNo, s.base_salary AS baseSalary
+    `SELECT s.id, s.full_name AS name, s.employee_no AS employeeNo, ${BASIC_PAY_SQL} AS baseSalary
      FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
      WHERE s.is_active = 1 AND COALESCE(p.is_paid, 0) = 0 ORDER BY s.full_name`,
-    [m],
+    [m, m],
   );
   const allow = await resolveAllowances(
     m,
@@ -228,10 +229,10 @@ export async function recordAllowancePayment(input: AllowancePaymentInput) {
     const allowanceId = id(input.allowanceId, 'Allowance');
     return withTransaction(async (conn) => {
       const [s] = await query<{ id: number; name: string; baseSalary: number; isPaid: number | null }>(
-        `SELECT s.id, s.full_name AS name, s.base_salary AS baseSalary, p.is_paid AS isPaid
+        `SELECT s.id, s.full_name AS name, ${BASIC_PAY_SQL} AS baseSalary, p.is_paid AS isPaid
          FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
          WHERE s.id = ? AND s.is_active = 1 FOR UPDATE`,
-        [m, id(input.staffId, 'Employee')],
+        [m, m, id(input.staffId, 'Employee')],
         conn,
       );
       if (!s) throw new UserError('Employee not found.');

@@ -1,3 +1,26 @@
+/** How a staff member's basic pay is set: a fixed monthly salary, or a daily rate × the days worked in the month. */
+export type PayBasis = 'Monthly' | 'Daily';
+export const PAY_BASES: PayBasis[] = ['Monthly', 'Daily'];
+
+/**
+ * SQL: working days for staff `s` in a month, with `p` = that month's payroll_records row (one ? parameter, the month):
+ * typed on the payslip, else days worked in Staff Attendance (Present = 1, Half Day = ½), else 26.
+ */
+export const WORKING_DAYS_SQL = `COALESCE(p.working_days, (
+  SELECT SUM(a.status = 'Present') + SUM(a.status = 'Half Day') / 2
+  FROM staff_attendance a WHERE a.staff_id = s.id AND DATE_FORMAT(a.att_date, '%Y-%m') = ?
+  HAVING COUNT(*) > 0
+), 26)`;
+
+/** SQL: the month's basic pay for staff `s` (one ? parameter, the month) — the monthly salary, or daily rate × working days. */
+export const BASIC_PAY_SQL = `IF(s.pay_basis = 'Daily', ROUND(s.base_salary * ${WORKING_DAYS_SQL}, 2), s.base_salary)`;
+
+/** The month's basic pay (same as BASIC_PAY_SQL). */
+export function basicPay(basis: PayBasis, rate: number, workingDays: number): number {
+  const r = Number(rate) || 0;
+  return basis === 'Daily' ? Math.round(r * Math.max(0, Number(workingDays) || 0) * 100) / 100 : r;
+}
+
 export interface SalaryInput {
   baseSalary: number;
   overtimeHours: number;

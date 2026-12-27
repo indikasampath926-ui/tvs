@@ -138,7 +138,9 @@ export interface Staff {
   name: string;
   role: string;
   phone: string | null;
+  /** Monthly salary, or the daily rate when payBasis is Daily. */
   baseSalary: number;
+  payBasis: 'Monthly' | 'Daily';
   overtimeRate: number;
   /** Fixed share (%) of a job's labour charge; null = typed on each invoice. */
   laborPct: number | null;
@@ -439,8 +441,13 @@ export interface PayrollRow {
   /** Fixed share (%) of a job's labour charge; null = typed on each invoice. */
   laborPct: number | null;
   phone: string | null;
+  /** The month's basic pay: the monthly salary, or the daily rate × workingDays. */
   baseSalary: number;
+  payBasis: 'Monthly' | 'Daily';
+  /** The staff member's salary as set: Rs per month, or Rs per day (Daily). */
+  rate: number;
   overtimeRate: number;
+  /** Days worked in the month (halves allowed): typed on the payslip, else from Attendance, else 26. */
   workingDays: number;
   overtimeHours: number;
   commissionBonus: number;

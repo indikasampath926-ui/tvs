@@ -2,7 +2,7 @@
 import { warrantyPartsByInvoice } from './warranty-invoice';
 import { query } from './db';
 import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from './allowances';
-import { ADVANCES_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL } from './payroll';
+import { ADVANCES_SQL, BASIC_PAY_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, WORKING_DAYS_SQL } from './payroll';
 import type {
   Bank,
   BankTransaction,
@@ -203,7 +203,8 @@ export async function getServiceCategories(): Promise<ServiceCategory[]> {
 
 export async function getStaff(): Promise<Staff[]> {
   return query<Staff>(`
-    SELECT id, employee_no AS employeeNo, full_name AS name, role, phone, base_salary AS baseSalary, overtime_rate AS overtimeRate, labor_share_pct AS laborPct
+    SELECT id, employee_no AS employeeNo, full_name AS name, role, phone, base_salary AS baseSalary, pay_basis AS payBasis, overtime_rate AS overtimeRate,
+           labor_share_pct AS laborPct
     FROM staff WHERE is_active = 1 ORDER BY id`);
 }
 
@@ -433,13 +434,9 @@ export async function getPartsIncentiveLines(month: string): Promise<PartsIncent
 export async function getPayroll(month: string): Promise<PayrollRow[]> {
   const rows = await query<Omit<PayrollRow, 'isPaid' | 'allowances' | 'allowanceTotal' | 'allowancesPaid'> & { isPaid: number }>(
     `SELECT s.id AS staffId, s.employee_no AS employeeNo, s.full_name AS name, s.role, s.phone,
-            s.base_salary AS baseSalary, s.overtime_rate AS overtimeRate, s.labor_share_pct AS laborPct,
-            -- Typed on the payslip, else days worked from Staff Attendance (Present + ½ Half Day), else 26.
-            COALESCE(p.working_days, (
-              SELECT ROUND(SUM(a.status = 'Present') + SUM(a.status = 'Half Day') / 2)
-              FROM staff_attendance a WHERE a.staff_id = s.id AND DATE_FORMAT(a.att_date, '%Y-%m') = ?
-              HAVING COUNT(*) > 0
-            ), 26) AS workingDays,
+            s.pay_basis AS payBasis, s.base_salary AS rate, ${BASIC_PAY_SQL} AS baseSalary,
+            s.overtime_rate AS overtimeRate, s.labor_share_pct AS laborPct,
+            ${WORKING_DAYS_SQL} AS workingDays,
             COALESCE(p.overtime_hours, 0) AS overtimeHours,
             COALESCE(p.commission_bonus, 0) AS commissionBonus,
             ${ADVANCES_SQL} AS advances, COALESCE(p.advances_deducted, 0) AS typedAdvance, ${DEDUCTIONS_SQL} AS deductions,
@@ -460,7 +457,7 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
      LEFT JOIN banks bk ON bk.id = p.bank_id
      WHERE s.is_active = 1
      ORDER BY s.id`,
-    [month, month, month, month, month, month, month, month, month],
+    [month, month, month, month, month, month, month, month, month, month],
   );
   // Allowances assigned in Staff & Payroll → Allowances (as paid, for paid payslips).
   const allow = await resolveAllowances(
@@ -469,6 +466,9 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
   );
   return rows.map((r) => ({
     ...r,
+    baseSalary: Number(r.baseSalary),
+    rate: Number(r.rate),
+    workingDays: Number(r.workingDays),
     allowances: allow.get(r.staffId) ?? [],
     allowanceTotal: allowanceTotal(allow.get(r.staffId) ?? []),
     allowancesPaid: allowancesPaidTotal(allow.get(r.staffId) ?? []),
@@ -860,10 +860,10 @@ export async function getAllowancesPage(month: string): Promise<AllowancesPageDa
   const [types, staffRows, assignments, payments] = await Promise.all([
     getAllowanceTypes(),
     query<{ id: number; name: string; employeeNo: string | null; role: string; baseSalary: number; isPaid: number }>(
-      `SELECT s.id, s.full_name AS name, s.employee_no AS employeeNo, s.role, s.base_salary AS baseSalary, COALESCE(p.is_paid, 0) AS isPaid
+      `SELECT s.id, s.full_name AS name, s.employee_no AS employeeNo, s.role, ${BASIC_PAY_SQL} AS baseSalary, COALESCE(p.is_paid, 0) AS isPaid
        FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
        WHERE s.is_active = 1 ORDER BY s.full_name`,
-      [month],
+      [month, month],
     ),
     query<AllowanceAssignment>(
       `SELECT sa.staff_id AS staffId, sa.allowance_id AS allowanceId, sa.rate FROM staff_allowances sa JOIN staff s ON s.id = sa.staff_id WHERE s.is_active = 1`,

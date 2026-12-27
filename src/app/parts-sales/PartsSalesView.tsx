@@ -469,6 +469,7 @@ function NewSaleForm({
   onSaved: () => void;
 }) {
   const [customerId, setCustomerId] = useState(0);
+  const picked = customerId ? customers.find((c) => c.id === customerId) : undefined;
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   // Last cashier picked on this computer is selected again (if they are still a cashier).
@@ -615,6 +616,15 @@ function NewSaleForm({
                 </option>
               ))}
             </select>
+            {picked && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-1.5 text-xs text-emerald-900 md:col-span-3">
+                <strong className="text-emerald-800">Registered customer</strong>
+                <span className="font-mono">{picked.code}</span>
+                {picked.nic && <span>ID No: <span className="font-mono">{picked.nic}</span></span>}
+                <span>{picked.phone}</span>
+                {picked.address && <span className="truncate">{picked.address}</span>}
+              </div>
+            )}
             <div className="flex flex-col gap-2 sm:flex-row md:col-span-3">
               <div className="relative min-w-0 flex-1">
                 <ScanSearch className="absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -870,7 +880,21 @@ function NewSaleForm({
   );
 }
 
-/** One name box: typing lists matching registered customers (by name, phone or code); anything else is kept as a walk-in name. */
+/** Letters and digits only, lower-case: "1990 1234 567v" finds NIC 199012345 67V, "cus0001" finds CUS-0001. */
+const idKey = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** The one registered customer whose ID (NIC) number or customer code is exactly what was typed, if any. */
+function exactIdMatch(customers: Customer[], typed: string): Customer | undefined {
+  const k = idKey(typed);
+  if (k.length < 3) return undefined;
+  const hits = customers.filter((c) => idKey(c.nic) === k || idKey(c.code) === k);
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
+/**
+ * One name box: typing lists matching registered customers (by name, phone, customer code or ID (NIC) number); anything
+ * else is kept as a walk-in name. An exact ID number or code is picked even if the list is not used (Enter, Tab, scan).
+ */
 function CustomerNameInput({
   customers,
   name,
@@ -890,11 +914,23 @@ function CustomerNameInput({
     const s = name.trim().toLowerCase();
     if (!s || customerId) return [];
     const digits = s.replace(/\D/g, '');
+    const key = idKey(s);
+    const exact = (c: Customer) => !!key && (idKey(c.nic) === key || idKey(c.code) === key);
     return customers
       .filter(
-        (c) => c.name.toLowerCase().includes(s) || c.code.toLowerCase().includes(s) || (digits.length >= 3 && c.phone.replace(/\D/g, '').includes(digits)),
+        (c) =>
+          c.name.toLowerCase().includes(s) ||
+          (key && idKey(c.code).includes(key)) ||
+          (key.length >= 3 && idKey(c.nic).includes(key)) ||
+          (digits.length >= 3 && c.phone.replace(/\D/g, '').includes(digits)),
       )
-      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(s)) - Number(!b.name.toLowerCase().startsWith(s)) || a.name.localeCompare(b.name))
+      // Exact ID number / code first, then names starting with what was typed.
+      .sort(
+        (a, b) =>
+          Number(!exact(a)) - Number(!exact(b)) ||
+          Number(!a.name.toLowerCase().startsWith(s)) - Number(!b.name.toLowerCase().startsWith(s)) ||
+          a.name.localeCompare(b.name),
+      )
       .slice(0, 8);
   }, [customers, name, customerId]);
   const show = open && matches.length > 0;
@@ -913,7 +949,12 @@ function CustomerNameInput({
           setActive(0);
         }}
         onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={() => {
+          setOpen(false);
+          // Left the box with a full ID number / code typed: use that customer instead of a walk-in named "1990…".
+          const hit = !customerId && exactIdMatch(customers, name);
+          if (hit) onPick(hit);
+        }}
         onKeyDown={(e) => {
           if (!show) return;
           if (e.key === 'ArrowDown') {
@@ -929,7 +970,7 @@ function CustomerNameInput({
         }}
         maxLength={120}
         autoComplete="off"
-        placeholder="Type a name — walk-in if left empty"
+        placeholder="Name, phone or ID number — walk-in if left empty"
         className={`${inputCls} ${customerId ? 'border-emerald-300 bg-emerald-50/40' : ''}`}
       />
       {show && (
@@ -947,7 +988,13 @@ function CustomerNameInput({
                 onMouseEnter={() => setActive(i)}
                 className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm ${i === active ? 'bg-blue-50' : ''}`}
               >
-                <span className="truncate font-medium text-slate-900">{c.name}</span>
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-slate-900">{c.name}</span>
+                  <span className="block truncate text-[11px] text-slate-500">
+                    {c.code}
+                    {c.nic && <> · ID {c.nic}</>}
+                  </span>
+                </span>
                 <span className="shrink-0 text-xs text-slate-500">{c.phone}</span>
               </button>
             </li>
