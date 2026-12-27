@@ -488,6 +488,31 @@ export function UserManual() {
             Earlier sales are in the <B>Sold Parts</B> tab, where you can search them, filter by date, part, paid or credit and cashier, and <B>Print</B> a
             receipt again. Stock is deducted immediately, and the cash part of the payment goes into the Cash Ledger.
           </P>
+          <H3>Manage Bill</H3>
+          <P>
+            The <B>Manage Bill</B> tab lists every parts sale bill with its total, paid amount, balance and status; search by bill no., customer, phone,
+            cashier or part, or filter by balance and dates. Click a bill to open it: its parts, totals and payments, and <B>Print</B>.
+          </P>
+          <Steps
+            items={[
+              <>
+                <B>Edit Bill</B> (Parts Sales Edit privilege): change quantities, prices and discounts, remove parts or add new ones, the bill discount, the
+                cashier and a walk-in&apos;s name / phone. The bill keeps its number. Stock moves by the difference only. Payments already taken stay; if
+                the total goes up you can take the extra now (a walk-in bill must be paid in full; a registered customer&apos;s can go on credit). The total
+                can&apos;t go below what was paid — reverse a payment first.
+              </>,
+              <>
+                <B>Take Payment</B> (Invoices Add privilege): collect the balance in cash, card or bank, as in the Credit Ledger.
+              </>,
+              <>
+                Reverse a payment (Invoices Edit privilege) with the arrow beside it: it goes back on credit and leaves the Cash Ledger or Bank Ledger.
+              </>,
+              <>
+                <B>Cancel Bill</B> (Parts Sales Delete privilege): the parts go back into stock, every payment is reversed and the bill is removed.
+              </>,
+            ]}
+          />
+          <P>Staff edits and cancellations wait for an Admin&apos;s approval when Approvals are turned on for Parts Sales.</P>
           <P>
             For stock taking, choose <B>By part (qty)</B> in the dropdown after the date filter (instead of <B>By sale</B>). The same filters apply (pick{' '}
             <B>Today</B> for today&apos;s sales). Each part shows how many bills it was on, the quantity sold, its value and the stock on hand now. Press{' '}

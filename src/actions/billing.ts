@@ -457,3 +457,155 @@ async function assertInStock(conn: Parameters<typeof query>[2], items: LineItem[
       );
   }
 }
+
+// ---------------------------------------------------------------- Parts Sales → Manage Bill
+
+export interface UpdatePartsSaleInput {
+  items: LineItem[];
+  discount: number | string;
+  cashierName?: string;
+  /** Walk-in bills only (a registered customer's bill keeps the customer). */
+  name?: string;
+  phone?: string;
+  /** Money taken now towards the balance after the change. Empty = it stays on credit. */
+  payments?: PaymentLine[];
+}
+
+/** A parts sale bill, locked for a change. */
+async function lockPartsSale(conn: Parameters<typeof query>[2], invoiceId: number) {
+  const [inv] = await query<{ id: number; num: string; customerId: number | null; paid: number; total: number; customer: string }>(
+    `SELECT i.id, i.invoice_number AS num, i.customer_id AS customerId, i.paid_amount AS paid, i.total_amount AS total,
+            COALESCE(c.full_name, NULLIF(i.guest_name, ''), 'walk-in customer') AS customer
+     FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id WHERE i.id = ? AND i.is_parts_sale = 1 FOR UPDATE`,
+    [id(invoiceId, 'Bill')],
+    conn,
+  );
+  if (!inv) throw new UserError('Parts sale bill not found — it may have been cancelled.');
+  return inv;
+}
+
+/** Quantity of each part on a bill's lines. */
+const partQty = (items: { partId: number | null; qty: number; type?: string }[]) => {
+  const m = new Map<number, number>();
+  for (const i of items) if ((i.type ?? 'part') === 'part' && i.partId) m.set(i.partId, (m.get(i.partId) ?? 0) + Number(i.qty));
+  return m;
+};
+
+/**
+ * Edit a parts sale bill (same bill number): its parts, quantities, prices and discounts, the bill discount, the cashier and
+ * a walk-in's name / phone. Stock moves by the difference only; payments already taken stay as they are, and any new money
+ * for the balance can be taken in the same step. The bill total may not drop below what has been paid — reverse a payment first.
+ */
+export async function updatePartsSale(invoiceId: number, input: UpdatePartsSaleInput) {
+  return runAction(async () => {
+    await requirePermission('parts_sales', 'edit');
+    // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
+    const held = await holdForApproval('billing.updatePartsSale', [invoiceId, input]);
+    if (held) return held;
+    const discount = num(input.discount || 0, 'Discount', { min: 0 });
+    const cashierName = text(input.cashierName, 'Cashier name', { max: 80 });
+    const guestName = text(input.name, 'Customer name', { max: 120 });
+    const guestPhone = text(input.phone, 'Phone', { max: 20 });
+
+    return withTransaction(async (conn) => {
+      const inv = await lockPartsSale(conn, invoiceId);
+      const sold = await sanitizeItems(input.items, conn, { allowPriceOverride: true });
+      if (sold.some((i) => i.type !== 'part')) throw new UserError('A parts sale can only contain spare parts.');
+      const cashierStaff = cashierName ? await staffForCashier(conn, cashierName) : null;
+      const old = await query<{ partId: number | null; qty: number; warranty: string | null }>(
+        'SELECT part_id AS partId, quantity AS qty, warranty FROM invoice_items WHERE invoice_id = ?',
+        [inv.id],
+        conn,
+      );
+      // Lines already on the bill keep the warranty printed on it; new parts take the part's current one.
+      const oldWarranty = new Map(old.filter((o) => o.partId).map((o) => [o.partId!, o.warranty]));
+      const newIds = sold.filter((i) => i.partId && !oldWarranty.has(i.partId)).map((i) => i.partId!);
+      const cur = newIds.length
+        ? new Map((await query<{ id: number; w: string | null }>('SELECT id, warranty AS w FROM inventory_parts WHERE id IN (?)', [newIds], conn)).map((r) => [r.id, r.w]))
+        : new Map<number, string | null>();
+      const items = sold.map((i) => ({
+        ...i,
+        staffId: cashierStaff ?? i.staffId ?? null,
+        warranty: i.partId ? (oldWarranty.has(i.partId) ? oldWarranty.get(i.partId)! : (cur.get(i.partId) ?? null)) : null,
+      }));
+
+      const subtotal = calcItemsSubtotal(items);
+      if (discount > subtotal) throw new UserError('Discount cannot exceed the subtotal.');
+      const total = round2(subtotal - discount);
+      const paid = round2(Number(inv.paid));
+      if (total < paid)
+        throw new UserError(`The new total (${formatLKR(total)}) is less than what was already paid (${formatLKR(paid)}) — reverse a payment first, then edit the bill.`);
+      const payments = await checkPaymentBanks(conn, cleanPayments(input.payments ?? [], round2(total - paid)));
+      const taken = round2(payments.reduce((s, p) => s + p.amount, 0));
+      if (round2(total - paid - taken) > 0 && !inv.customerId)
+        throw new UserError(`A walk-in bill can't be left on credit — take the remaining ${formatLKR(round2(total - paid - taken))} now.`);
+
+      // Stock: put back what the bill had, take what it has now (only the difference moves).
+      const before = partQty(old);
+      const after = partQty(items);
+      const ids = [...new Set([...before.keys(), ...after.keys()])];
+      if (ids.length) {
+        const stock = await query<{ id: number; name: string; stock: number }>(
+          'SELECT id, part_name AS name, stock_qty AS stock FROM inventory_parts WHERE id IN (?) FOR UPDATE',
+          [ids],
+          conn,
+        );
+        for (const s of stock) {
+          const more = (after.get(s.id) ?? 0) - (before.get(s.id) ?? 0);
+          if (more > Number(s.stock))
+            throw new UserError(Number(s.stock) <= 0 ? `${s.name} is out of stock — it can't be added.` : `Only ${s.stock} more of ${s.name} in stock (the change needs ${more}).`);
+        }
+        for (const pid of ids) {
+          const more = (after.get(pid) ?? 0) - (before.get(pid) ?? 0);
+          if (more) await execute('UPDATE inventory_parts SET stock_qty = GREATEST(stock_qty - ?, 0) WHERE id = ?', [more, pid], conn);
+        }
+      }
+
+      await execute('DELETE FROM invoice_items WHERE invoice_id = ?', [inv.id], conn);
+      await insertItems(conn, 'invoice_items', 'invoice_id', inv.id, items);
+      await execute(
+        `UPDATE invoices SET subtotal = ?, discount = ?, total_amount = ?, cashier_name = ?,
+                guest_name = IF(customer_id IS NULL, ?, guest_name), guest_phone = IF(customer_id IS NULL, ?, guest_phone) WHERE id = ?`,
+        [subtotal, discount, total, cashierName || null, guestName || null, guestPhone || null, inv.id],
+        conn,
+      );
+      if (payments.length) {
+        await addInvoicePayments(conn, inv.id, isoDate(), payments, 'Payment on edited bill');
+        await execute('UPDATE invoices SET paid_amount = paid_amount + ? WHERE id = ?', [taken, inv.id], conn);
+      }
+      const status = await settleInvoice(conn, inv.id);
+      await logActivity(
+        conn,
+        'Parts Sales',
+        `Edited ${inv.num} (${inv.customer}): ${formatLKR(Number(inv.total))} → ${formatLKR(total)} • ${status}${payments.length ? ` • Paid ${describe(payments)}` : ''}`,
+      );
+      return `Bill ${inv.num} updated — ${formatLKR(total)} (${status})`;
+    });
+  });
+}
+
+/**
+ * Cancel a parts sale bill: its parts go back into stock, every payment is reversed (cash leaves the Cash Ledger, bank
+ * payments their Bank Ledger deposit), and the bill is removed.
+ */
+export async function deletePartsSale(invoiceId: number) {
+  return runAction(async () => {
+    await requirePermission('parts_sales', 'delete');
+    const held = await holdForApproval('billing.deletePartsSale', [invoiceId]);
+    if (held) return held;
+    return withTransaction(async (conn) => {
+      const inv = await lockPartsSale(conn, invoiceId);
+      const pays = await query<{ id: number }>('SELECT id FROM invoice_payments WHERE invoice_id = ?', [inv.id], conn);
+      for (const p of pays) await reverseInvoicePayment(conn, p.id);
+      const lines = await query<{ partId: number | null; qty: number }>('SELECT part_id AS partId, quantity AS qty FROM invoice_items WHERE invoice_id = ?', [inv.id], conn);
+      for (const [pid, qty] of partQty(lines)) await execute('UPDATE inventory_parts SET stock_qty = stock_qty + ? WHERE id = ?', [qty, pid], conn);
+      await execute('DELETE FROM invoices WHERE id = ?', [inv.id], conn);
+      await logActivity(
+        conn,
+        'Parts Sales',
+        `Cancelled ${inv.num} (${inv.customer}, ${formatLKR(Number(inv.total))}) — parts back in stock${pays.length ? `, ${pays.length} payment(s) reversed` : ''}`,
+      );
+      return `Bill ${inv.num} cancelled — parts back in stock${pays.length ? ' and payments reversed' : ''}`;
+    });
+  });
+}

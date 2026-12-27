@@ -44,6 +44,8 @@ export const APPROVAL_ACTIONS = {
   // Billing, quotations
   'billing.reverseInvoicePaymentAction': { module: 'billing', kind: 'edit', label: 'Reverse an invoice payment' },
   'billing.updateJobInvoice': { module: 'billing', kind: 'edit', label: 'Edit invoice' },
+  'billing.updatePartsSale': { module: 'parts_sales', kind: 'edit', label: 'Edit parts sale bill' },
+  'billing.deletePartsSale': { module: 'parts_sales', kind: 'delete', label: 'Cancel parts sale bill' },
   'quotations.updateQuotation': { module: 'quotations', kind: 'edit', label: 'Edit quotation' },
   'quotations.rejectQuotation': { module: 'quotations', kind: 'edit', label: 'Reject quotation' },
   // Customers & bikes
@@ -94,6 +96,7 @@ export const APPROVAL_MODULES: ModuleKey[] = [
   'jobs',
   'quotations',
   'billing',
+  'parts_sales',
   'bank',
   'cashbook',
   'inventory',

@@ -12,6 +12,7 @@ import {
   PackageOpen,
   Plus,
   Printer,
+  ReceiptText,
   ScanSearch,
   Search,
   ShoppingCart,
@@ -26,6 +27,7 @@ import { downloadSalesPdf, downloadSoldPartsPdf, type PartRow } from './soldPart
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
 import { LineDiscountInput } from '@/components/LineDiscountInput';
 import { InfoTip } from '@/components/InfoTip';
+import { ManageBills } from './ManageBills';
 import { Badge, EmptyRow, Modal, btn, cardCls, inputCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate } from '@/lib/format';
 import type { Customer, Invoice, LineItem, Part, PaymentLine } from '@/lib/types';
@@ -43,7 +45,7 @@ const B = ({ children }: { children: React.ReactNode }) => <span className="font
 export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: Invoice[]; customers: Customer[]; parts: Part[]; cashiers: string[] }) {
   const [q, setQ] = useState('');
   // The page opens on the New Sale form; the second tab lists the sales already made.
-  const [tab, setTab] = useState<'new' | 'sold'>('new');
+  const [tab, setTab] = useState<'new' | 'sold' | 'manage'>('new');
   // Bumped after each sale (or "Clear") to give the cashier a fresh, empty form.
   const [formKey, setFormKey] = useState(0);
   const [receipt, setReceipt] = useState<Invoice | null>(null);
@@ -209,6 +211,7 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
             [
               ['new', 'New Sale', ShoppingCart],
               ['sold', `Sold Parts (${sales.length})`, ListChecks],
+              ['manage', 'Manage Bill', ReceiptText],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
@@ -442,6 +445,8 @@ export function PartsSalesView({ sales, customers, parts, cashiers }: { sales: I
           </div>
         </>
       )}
+
+      {tab === 'manage' && <ManageBills sales={sales} parts={parts} cashiers={cashiers} onPrint={setReceipt} />}
 
       <InvoicePrintModal invoice={receipt} onClose={() => setReceipt(null)} />
     </>
