@@ -21,6 +21,9 @@ import { useCan } from '@/components/Permissions';
 import { InfoTip } from '@/components/InfoTip';
 import { AllowancePaymentForm } from '@/components/AllowancePaymentForm';
 import { SalaryAdvancePaymentForm } from '@/components/SalaryAdvancePaymentForm';
+import { SupplierPaymentEntryForm } from '@/components/SupplierPaymentEntryForm';
+import { SupplierBreakdownModal, SupplierChip, SupplierSubLedgerModal } from '@/components/SupplierSubLedger';
+import { SUPPLIER_PAYMENT_CATEGORY, groupBySupplier } from '@/lib/supplier-accounts';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { downloadCsv } from '@/lib/csv';
 import { formatLKR, isoDate } from '@/lib/format';
@@ -73,6 +76,9 @@ export function BankLedgerView({
   const [to, setTo] = useState(today);
   const [bankForm, setBankForm] = useState<Bank | 'new' | null>(null);
   const [entryKey, setEntryKey] = useState(0);
+  // Supplier breakdown (payments in the period, per supplier) and one supplier's sub-ledger.
+  const [byOpen, setByOpen] = useState(false);
+  const [subSupplier, setSubSupplier] = useState<number | null>(null);
 
   // Entries made elsewhere need that module's Edit privilege to reverse.
   const lockedReason = (t: BankTransaction) =>
@@ -367,6 +373,14 @@ export function BankLedgerView({
                 <option value="lastmonth">Last month</option>
               </select>
             </div>
+            <button
+              type="button"
+              onClick={() => setByOpen(true)}
+              title="Supplier payments in this period, per supplier — click one for their sub-ledger"
+              className={exportBtnCls}
+            >
+              By Supplier
+            </button>
             {(bankF > 0 || typeF) && (
               <button
                 type="button"
@@ -414,7 +428,15 @@ export function BankLedgerView({
                     <tr key={t.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{t.date}</td>
                       <td className="px-4 py-2.5 text-slate-700">{bankById.get(t.bankId)?.name ?? '—'}</td>
-                      <td className="px-4 py-2.5 font-medium text-slate-900">{t.description}</td>
+                      <td className="px-4 py-2.5 font-medium text-slate-900">
+                        {t.description}
+                        {t.supplierId && t.supplierName && (
+                          <div>
+                            <SupplierChip name={t.supplierName} onOpen={() => setSubSupplier(t.supplierId)} />
+                            {t.billNo && <span className="ml-1.5 text-[11px] font-normal text-slate-500">invoice {t.billNo}</span>}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-2.5">
                         <Badge cls={TYPE_CLS[t.type]}>{t.type}</Badge>
                         {t.expenseId && <div className="mt-0.5 text-[11px] text-slate-500">from Cash Ledger</div>}
@@ -504,6 +526,21 @@ export function BankLedgerView({
       >
         {bankForm && <BankForm bank={bankForm === 'new' ? null : bankForm} onClose={() => setBankForm(null)} />}
       </Modal>
+      <SupplierBreakdownModal
+        open={byOpen}
+        onClose={() => setByOpen(false)}
+        ledger="bank"
+        period={`${period}${bankF ? ` • ${bankById.get(bankF)?.name ?? ''}` : ''}`}
+        groups={groupBySupplier(
+          inRange.filter((t) => !isIn(t)),
+          (t) => ({ supplierId: t.supplierId, supplierName: t.supplierName, amount: t.amount }),
+        )}
+        onPick={(id) => {
+          setByOpen(false);
+          setSubSupplier(id);
+        }}
+      />
+      <SupplierSubLedgerModal supplierId={subSupplier} ledger="bank" onClose={() => setSubSupplier(null)} />
     </>
   );
 }
@@ -573,8 +610,13 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
     </div>
   );
 
-  // "Allowances" and "Salary Advance" are added below as their own options, so they are never saved as a plain withdrawal with no employee.
-  const fitting = categories.filter((c) => kindFitsType(c.kind, type) && c.name !== ALLOWANCES_CATEGORY && c.name !== SALARY_ADVANCE_CATEGORY);
+  // "Allowances", "Salary Advance" and "Supplier Payment" are added below as their own options, so they are never saved as a
+  // plain withdrawal with no employee / supplier.
+  const fitting = categories.filter(
+    (c) => kindFitsType(c.kind, type) && c.name !== ALLOWANCES_CATEGORY && c.name !== SALARY_ADVANCE_CATEGORY && c.name !== SUPPLIER_PAYMENT_CATEGORY,
+  );
+  const offerSupplier = type === 'Withdrawal' && can('purchases', 'edit');
+  const toSupplier = offerSupplier && category === SUPPLIER_PAYMENT_CATEGORY;
   const categoryField = (
     <div>
       <label className={labelCls}>
@@ -592,14 +634,15 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
           </>
         )}
       </label>
-      {fitting.length || offerAllowance ? (
+      {fitting.length || offerAllowance || offerSupplier ? (
         <select required={type === 'Withdrawal'} value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
           <option value="">{type === 'Deposit' ? '— Not income (transfer, loan…) —' : '— Select category —'}</option>
           {(['income', 'expense', 'drawings'] as const).map((k) => {
             const list = fitting.filter((c) => c.kind === k);
             const withAllowance = k === 'expense' && offerAllowance;
+            const withSupplier = k === 'expense' && offerSupplier;
             return (
-              (list.length > 0 || withAllowance) && (
+              (list.length > 0 || withAllowance || withSupplier) && (
                 <optgroup key={k} label={BANK_CATEGORY_KIND_LABELS[k]}>
                   {list.map((c) => (
                     <option key={c.name} value={c.name}>
@@ -608,6 +651,7 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
                   ))}
                   {withAllowance && <option value={ALLOWANCES_CATEGORY}>{ALLOWANCES_CATEGORY} (pay an employee)</option>}
                   {withAllowance && <option value={SALARY_ADVANCE_CATEGORY}>{SALARY_ADVANCE_CATEGORY} (pay an employee)</option>}
+                  {withSupplier && <option value={SUPPLIER_PAYMENT_CATEGORY}>{SUPPLIER_PAYMENT_CATEGORY} (pay a supplier&apos;s bill)</option>}
                 </optgroup>
               )
             );
@@ -620,6 +664,17 @@ function EntryForm({ banks, categories, defaultBank, onDone }: { banks: Bank[]; 
       )}
     </div>
   );
+
+  // Supplier payment: supplier, bill, method and amount — saved on the bill (Supplier Ledger) and withdrawn from this bank.
+  if (toSupplier)
+    return (
+      <div className="space-y-3 p-5">
+        {bankField}
+        {typeField}
+        {categoryField}
+        <SupplierPaymentEntryForm key={bankId} ledger="bank" defaultBankId={bankId} onDone={onDone} onCancel={onDone} />
+      </div>
+    );
 
   // Allowances: employee, allowance type, date and amount — saved as a payment linked to the payroll record.
   if (toAllowance)

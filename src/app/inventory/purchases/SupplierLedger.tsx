@@ -42,6 +42,7 @@ export function SupplierLedger({
   pending,
   purchases,
   parts,
+  initialSupplierId,
 }: {
   suppliers: Supplier[];
   entries: LedgerEntry[];
@@ -49,8 +50,10 @@ export function SupplierLedger({
   /** Supplier invoices with their lines (an invoice no. opens its breakdown). */
   purchases: PurchaseInvoice[];
   parts: Part[];
+  /** Open straight on this supplier's ledger (deep link from the Bank / Cash Ledger). */
+  initialSupplierId?: number;
 }) {
-  const [supplierId, setSupplierId] = useState<number | null>(null);
+  const [supplierId, setSupplierId] = useState<number | null>(initialSupplierId ?? null);
   const [q, setQ] = useState('');
 
   const bySupplier = useMemo(() => {

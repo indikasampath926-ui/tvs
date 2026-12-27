@@ -715,6 +715,9 @@ export interface CashMovement {
   category: 'Customer Payment' | 'Salary Advance' | 'Salary Payment' | 'Supplier Payment';
   cashIn: number;
   cashOut: number;
+  /** Supplier payments: who was paid (supplier sub-ledger). */
+  supplierId?: number;
+  supplierName?: string;
 }
 
 /** Cash payments from customers, salary advances and salaries paid — in the month (YYYY-MM). */
@@ -742,8 +745,8 @@ export async function getCashMovements(month: string): Promise<CashMovement[]> {
          AND DATE_FORMAT(p.paid_at, '%Y-%m') = ?`,
       [month],
     ),
-    query<{ id: number; date: string; amount: number; supplier: string; billNo: string | null; type: string; total: number }>(
-      `SELECT pp.id, pp.pay_date AS date, pp.amount, s.name AS supplier, pi.bill_no AS billNo, pi.payment_type AS type, pi.total
+    query<{ id: number; date: string; amount: number; supplierId: number; supplier: string; billNo: string | null; type: string; total: number }>(
+      `SELECT pp.id, pp.pay_date AS date, pp.amount, pi.supplier_id AS supplierId, s.name AS supplier, pi.bill_no AS billNo, pi.payment_type AS type, pi.total
        FROM purchase_payments pp JOIN purchase_invoices pi ON pi.id = pp.purchase_id JOIN suppliers s ON s.id = pi.supplier_id
        WHERE pp.method = 'Cash' AND DATE_FORMAT(pp.pay_date, '%Y-%m') = ?`,
       [month],
@@ -757,6 +760,8 @@ export async function getCashMovements(month: string): Promise<CashMovement[]> {
       category: 'Supplier Payment' as const,
       cashIn: 0,
       cashOut: Number(p.amount),
+      supplierId: p.supplierId,
+      supplierName: p.supplier,
     })),
     ...payments.map((p) => ({
       key: `ip${p.id}`,
@@ -899,9 +904,13 @@ export async function getBankTransactions(): Promise<BankTransaction[]> {
   const rows = await query<BankTransaction>(
     `SELECT t.id, t.bank_id AS bankId, t.txn_date AS date, t.txn_type AS type, t.amount, t.description, t.expense_id AS expenseId, t.category,
             c.kind AS categoryKind, t.invoice_payment_id AS invoicePaymentId, i.invoice_number AS invoiceNumber, t.payroll_record_id AS payrollRecordId,
-            ap.id AS allowancePaymentId, t.purchase_payment_id AS purchasePaymentId, t.salary_advance_id AS salaryAdvanceId
+            ap.id AS allowancePaymentId, t.purchase_payment_id AS purchasePaymentId, t.salary_advance_id AS salaryAdvanceId,
+            pi.supplier_id AS supplierId, sp.name AS supplierName, pi.bill_no AS billNo
      FROM bank_transactions t
      LEFT JOIN allowance_payments ap ON ap.bank_txn_id = t.id
+     LEFT JOIN purchase_payments pp ON pp.id = t.purchase_payment_id
+     LEFT JOIN purchase_invoices pi ON pi.id = pp.purchase_id
+     LEFT JOIN suppliers sp ON sp.id = pi.supplier_id
      LEFT JOIN bank_withdrawal_categories c ON c.name = t.category
      LEFT JOIN invoice_payments ip ON ip.id = t.invoice_payment_id
      LEFT JOIN invoices i ON i.id = ip.invoice_id

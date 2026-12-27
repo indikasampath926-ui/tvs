@@ -10,6 +10,7 @@ import { addSupplier } from '@/actions/suppliers';
 import { PartPicker } from '@/components/PartPicker';
 import { SearchSelect } from '@/components/SearchSelect';
 import { SupplierLedger } from './SupplierLedger';
+import { ClearChequeModal, type ClearCheque } from './ClearChequeModal';
 import type { LedgerEntry, LedgerPending } from '@/lib/supplier-ledger';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { formatLKR, isoDate } from '@/lib/format';
@@ -33,6 +34,10 @@ type Cheque = {
   bank: string | null;
   amount: number;
   status: ChequeStatus;
+  /** What marking it Paid settles: the bill's balance (bill cheque) or the payment amount. */
+  settle: number;
+  /** Payment cheques: the Bank Ledger bank it was withdrawn from (null = not in the Bank Ledger yet). */
+  bankName: string | null;
 };
 
 export function PurchasesView({
@@ -40,12 +45,17 @@ export function PurchasesView({
   suppliers,
   parts,
   ledger,
+  initialTab,
+  initialSupplierId,
 }: {
   purchases: PurchaseInvoice[];
   suppliers: Supplier[];
   parts: Part[];
   /** Supplier Ledger tab: purchases, payments and warranty movements per supplier. */
   ledger: { entries: LedgerEntry[]; pending: LedgerPending[] };
+  /** From the URL (?tab=…&supplier=…): the tab, and the supplier the Supplier Ledger opens on. */
+  initialTab?: 'bills' | 'cheques' | 'credit' | 'paid' | 'ledger';
+  initialSupplierId?: number;
 }) {
   const [q, setQ] = useState('');
   const [addOpen, setAddOpen] = useState(false);
@@ -57,7 +67,7 @@ export function PurchasesView({
   const { pending, run } = useAction();
 
   // Invoice tabs: all • credit still owed • fully settled (cash bills, and credit / cheque bills paid in full).
-  const [tab, setTab] = useState<'bills' | 'cheques' | 'credit' | 'paid' | 'ledger'>('bills');
+  const [tab, setTab] = useState<'bills' | 'cheques' | 'credit' | 'paid' | 'ledger'>(initialTab ?? 'bills');
   const creditDue = useMemo(() => purchases.filter((p) => p.paymentType === 'Credit' && p.status !== 'Done'), [purchases]);
   const settled = useMemo(() => purchases.filter((p) => p.status === 'Done'), [purchases]);
   const shown = useMemo(() => {
@@ -75,6 +85,22 @@ export function PurchasesView({
   // A cheque bill counts once (its total); a cheque used to pay a credit bill counts by its payment.
   const today = isoDate();
   const [showPast, setShowPast] = useState(false);
+  const [clearing, setClearing] = useState<ClearCheque | null>(null);
+  /** Paid → ask for the bank & date when money still has to move; Pending → confirm undoing the payment / withdrawal. */
+  const changeCheque = (c: Cheque, to: ChequeStatus) => {
+    if (to === c.status) return;
+    if (to === 'Done' && ((c.kind === 'bill' && c.settle > 0) || (c.kind === 'payment' && !c.bankName))) {
+      setClearing({ kind: c.kind, id: c.id, supplier: c.supplier, billNo: c.billNo, chequeNo: c.chequeNo, bank: c.bank, date: c.date, amount: c.kind === 'bill' ? c.settle : c.amount });
+      return;
+    }
+    if (
+      to === 'Pending' &&
+      c.kind === 'bill' &&
+      !confirm(`Set cheque${c.chequeNo ? ` #${c.chequeNo}` : ''} back to Pending? Its payment (Supplier Ledger) and bank withdrawal (Bank Ledger) are removed.`)
+    )
+      return;
+    run(() => setChequeStatus(c.kind, c.id, to));
+  };
   const allCheques = useMemo(() => {
     const list: Cheque[] = [];
     for (const p of purchases) {
@@ -90,6 +116,8 @@ export function PurchasesView({
           bank: p.chequeBank,
           amount: p.total,
           status: p.chequeStatus,
+          settle: Math.round((p.total - p.paidAmount) * 100) / 100,
+          bankName: null,
         });
       else
         for (const pay of p.payments)
@@ -105,6 +133,8 @@ export function PurchasesView({
               bank: null,
               amount: pay.amount,
               status: pay.chequeStatus,
+              settle: pay.amount,
+              bankName: pay.bankName,
             });
     }
     return list.sort((a, b) => a.date.localeCompare(b.date) || a.supplier.localeCompare(b.supplier));
@@ -154,7 +184,7 @@ export function PurchasesView({
           </button>
         ))}
       </div>
-      {tab === 'ledger' && <SupplierLedger suppliers={suppliers} entries={ledger.entries} pending={ledger.pending} purchases={purchases} parts={parts} />}
+      {tab === 'ledger' && <SupplierLedger suppliers={suppliers} entries={ledger.entries} pending={ledger.pending} purchases={purchases} parts={parts} initialSupplierId={initialSupplierId} />}
       <div className={`${cardCls} flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center ${tab === 'ledger' ? 'hidden' : ''}`}>
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
@@ -259,12 +289,12 @@ export function PurchasesView({
                           <select
                             value={c.status}
                             disabled={pending || !canEdit}
-                            onChange={(e) => run(() => setChequeStatus(c.kind, c.id, e.target.value as ChequeStatus))}
-                            title="Done = the cheque has cleared at the bank"
+                            onChange={(e) => changeCheque(c, e.target.value as ChequeStatus)}
+                            title="Paid = the cheque has cleared: the payment goes into the Supplier Ledger and the money out of the Bank Ledger"
                             className={`rounded-lg border px-2.5 py-1 text-xs font-semibold focus:outline-none ${c.status === 'Done' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}
                           >
                             <option value="Pending">Pending</option>
-                            <option value="Done">Done</option>
+                            <option value="Done">Paid</option>
                           </select>
                           {c.status === 'Pending' && c.date < today && <div className="mt-0.5 text-[10px] font-semibold text-rose-600">Date passed</div>}
                         </td>
@@ -390,6 +420,7 @@ export function PurchasesView({
         </div>
       )}
 
+      <ClearChequeModal cheque={clearing} onClose={() => setClearing(null)} />
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add Supplier Invoice" size="max-w-5xl">
         {addOpen && <PurchaseForm suppliers={suppliers} parts={parts} onClose={() => setAddOpen(false)} />}
       </Modal>

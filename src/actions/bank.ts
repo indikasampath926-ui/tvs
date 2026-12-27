@@ -8,6 +8,7 @@ import { formatLKR, isoDate } from '@/lib/format';
 import { reverseInvoicePayment } from '@/lib/invoice-payments';
 import { removeAllowancePayment } from '@/lib/allowances';
 import { removeSupplierPayment } from '@/lib/supplier-payments';
+import { SUPPLIER_PAYMENT_CATEGORY } from '@/lib/supplier-accounts';
 import { removeSalaryAdvance } from '@/lib/salary-advances';
 import { hasPerm } from '@/lib/permissions';
 import { holdForApproval } from '@/lib/approvals';
@@ -129,6 +130,9 @@ export async function addBankEntry(input: {
         // Same for salary advances: always recorded against an employee's payroll.
         if (category === SALARY_ADVANCE_CATEGORY)
           throw new UserError('Salary advances are paid to an employee — pick the employee in the form so it is deducted from their salary.');
+        // Supplier payments are made on a supplier's bill (Purchases), so each one is filed under that supplier.
+        if (category === SUPPLIER_PAYMENT_CATEGORY && type === 'Withdrawal')
+          throw new UserError("Supplier payments are paid on a supplier's bill — pick the supplier and bill in the form.");
       } else if (type === 'Withdrawal' && cats.length) throw new UserError('Pick a withdrawal category (expense or owner drawings).');
     }
 

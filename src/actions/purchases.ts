@@ -4,7 +4,7 @@ import { requirePermission } from '@/lib/session';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, isoDate } from '@/lib/format';
-import { refreshPurchase, removeSupplierPayment } from '@/lib/supplier-payments';
+import { CHEQUE_CLEARED_NOTE, refreshPurchase, removeSupplierPayment } from '@/lib/supplier-payments';
 import type { ChequeStatus, PayStatus, PurchasePayType, SupplierPayMethod } from '@/lib/types';
 import { holdForApproval } from '@/lib/approvals';
 
@@ -417,35 +417,125 @@ export async function deleteSupplierPayment(paymentId: number) {
   });
 }
 
-/** Upcoming Cheques: mark a cheque Pending or Done (cleared). kind = 'bill' for a cheque bill, 'payment' for a cheque paid on a credit bill. */
-export async function setChequeStatus(kind: 'bill' | 'payment', chequeId: number, status: ChequeStatus) {
+/** An active bank by id (for a cheque clearing from it). */
+async function activeBank(conn: Conn, bankId: unknown): Promise<{ id: number; name: string } | null> {
+  if (!bankId) return null;
+  const [b] = await query<{ id: number; name: string }>('SELECT id, name FROM banks WHERE id = ? AND is_active = 1', [id(bankId, 'Bank')], conn);
+  return b ?? null;
+}
+
+async function addSupplierBankWithdrawal(conn: Conn, bankId: number, date: string, amount: number, description: string, paymentId: number) {
+  await execute(`INSERT IGNORE INTO bank_withdrawal_categories (name, kind) VALUES ('Supplier Payment', 'expense')`, [], conn);
+  await execute(
+    `INSERT INTO bank_transactions (bank_id, txn_date, txn_type, amount, description, category, purchase_payment_id)
+     VALUES (?, ?, 'Withdrawal', ?, ?, 'Supplier Payment', ?)`,
+    [bankId, date, amount, description.slice(0, 200), paymentId],
+    conn,
+  );
+}
+
+export interface ChequeClearInput {
+  /** Bank the cheque was drawn on (Bank Ledger withdrawal). */
+  bankId?: number | null;
+  /** Date the cheque cleared (default today). */
+  date?: string;
+}
+
+/**
+ * Upcoming Cheques: mark a cheque Paid (Done = cleared at the bank) or back to Pending, keeping the books in step.
+ * kind = 'bill' (the cheque a cheque bill was paid with) or 'payment' (a cheque paid on a credit bill).
+ *
+ * Bill cheque → Paid: the bill's balance is recorded as a Cheque payment (Supplier Ledger debit, bill Paid) and withdrawn
+ * from the chosen bank (Bank Ledger). Back to Pending: that payment and its withdrawal are removed again.
+ * Payment cheque: its payment and withdrawal were made when it was paid; one that has no bank yet gets its withdrawal now.
+ */
+export async function setChequeStatus(kind: 'bill' | 'payment', chequeId: number, status: ChequeStatus, clear: ChequeClearInput = {}) {
   return runAction(async () => {
     await requirePermission('purchases', 'edit');
     // Staff edits wait for an Admin's approval (Approvals page) when this section needs it.
-    const held = await holdForApproval('purchases.setChequeStatus', [kind, chequeId, status]);
+    const held = await holdForApproval('purchases.setChequeStatus', [kind, chequeId, status, clear]);
     if (held) return held;
     const cid = id(chequeId, 'Cheque');
     const st = oneOf(status, ['Pending', 'Done'] as const, 'status');
+    const k = oneOf(kind, ['bill', 'payment'] as const, 'cheque');
+    const date = clear?.date ? dateStr(clear.date, 'Cleared date') : isoDate();
+    if (date > isoDate()) throw new UserError('The cleared date cannot be in the future.');
+
     return withTransaction(async (conn) => {
-      const [c] =
-        kind === 'bill'
-          ? await query<{ chequeNo: string | null; supplier: string }>(
-              `SELECT pi.cheque_no AS chequeNo, s.name AS supplier FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id
-               WHERE pi.id = ? AND pi.payment_type = 'Cheque'`,
-              [cid],
-              conn,
-            )
-          : await query<{ chequeNo: string | null; supplier: string }>(
-              `SELECT pp.cheque_no AS chequeNo, s.name AS supplier FROM purchase_payments pp
-               JOIN purchase_invoices pi ON pi.id = pp.purchase_id JOIN suppliers s ON s.id = pi.supplier_id
-               WHERE pp.id = ? AND pp.method = 'Cheque'`,
-              [cid],
-              conn,
-            );
-      if (!c) throw new UserError('Cheque not found.');
-      await execute(`UPDATE ${kind === 'bill' ? 'purchase_invoices' : 'purchase_payments'} SET cheque_status = ? WHERE id = ?`, [st, cid], conn);
-      await logActivity(conn, 'Purchases', `Cheque${c.chequeNo ? ` #${c.chequeNo}` : ''} to ${c.supplier} marked ${st}`);
-      return `Cheque${c.chequeNo ? ` #${c.chequeNo}` : ''} marked ${st}`;
+      if (k === 'bill') {
+        const [b] = await query<{ chequeNo: string | null; chequeBank: string | null; supplier: string; billNo: string | null; billDate: string; total: number; paid: number; was: ChequeStatus }>(
+          `SELECT pi.cheque_no AS chequeNo, pi.cheque_bank AS chequeBank, s.name AS supplier, pi.bill_no AS billNo, pi.bill_date AS billDate,
+                  pi.total, pi.paid_amount AS paid, pi.cheque_status AS was
+           FROM purchase_invoices pi JOIN suppliers s ON s.id = pi.supplier_id
+           WHERE pi.id = ? AND pi.payment_type = 'Cheque' FOR UPDATE`,
+          [cid],
+          conn,
+        );
+        if (!b) throw new UserError('Cheque not found.');
+        const label = `Cheque${b.chequeNo ? ` #${b.chequeNo}` : ''} to ${b.supplier}`;
+        if (st === b.was) return `${label} is already ${st === 'Done' ? 'Paid' : 'Pending'}`;
+
+        if (st === 'Pending') {
+          const auto = await query<{ id: number }>(
+            `SELECT id FROM purchase_payments WHERE purchase_id = ? AND method = 'Cheque' AND note = ? ORDER BY id`,
+            [cid, CHEQUE_CLEARED_NOTE],
+            conn,
+          );
+          for (const p of auto) await removeSupplierPayment(conn, p.id);
+          await execute(`UPDATE purchase_invoices SET cheque_status = 'Pending' WHERE id = ?`, [cid], conn);
+          await logActivity(conn, 'Purchases', `${label} set back to Pending — its payment and Bank Ledger withdrawal were removed`);
+          return `${label} is Pending again — payment and bank withdrawal removed`;
+        }
+
+        // Paid: whatever is still owed on the bill is settled by this cheque.
+        if (date < b.billDate) throw new UserError(`The cleared date cannot be before the bill date (${b.billDate}).`);
+        const balance = round2(Number(b.total) - Number(b.paid));
+        let bankName: string | null = null;
+        if (balance > 0) {
+          const bank = await activeBank(conn, clear?.bankId);
+          if (!bank) throw new UserError('Pick the bank the cheque was paid from — the amount is withdrawn from it in the Bank Ledger.');
+          bankName = bank.name;
+          const r = await execute(
+            `INSERT INTO purchase_payments (purchase_id, pay_date, amount, method, cheque_no, cheque_status, note) VALUES (?, ?, ?, 'Cheque', ?, 'Done', ?)`,
+            [cid, date, balance, b.chequeNo, CHEQUE_CLEARED_NOTE],
+            conn,
+          );
+          await addSupplierBankWithdrawal(conn, bank.id, date, balance, `${b.supplier}${b.billNo ? ` — invoice ${b.billNo}` : ''} (Cheque${b.chequeNo ? ` #${b.chequeNo}` : ''})`, r.insertId);
+          await refreshPurchase(conn, cid);
+        }
+        await execute(`UPDATE purchase_invoices SET cheque_status = 'Done' WHERE id = ?`, [cid], conn);
+        await logActivity(
+          conn,
+          'Purchases',
+          `${label} marked Paid${balance > 0 ? ` — ${formatLKR(balance)} paid on ${b.billNo ? `invoice ${b.billNo}` : 'the bill'}, withdrawn from ${bankName} (Bank Ledger)` : ''}`,
+        );
+        return balance > 0
+          ? `${label} Paid — ${formatLKR(balance)} recorded in the Supplier Ledger and withdrawn from ${bankName}`
+          : `${label} marked Paid`;
+      }
+
+      // A cheque paid on a credit bill: already a payment (Supplier Ledger) when it was given.
+      const [p] = await query<{ chequeNo: string | null; supplier: string; billNo: string | null; amount: number; payDate: string; was: ChequeStatus; bankTxn: number | null }>(
+        `SELECT pp.cheque_no AS chequeNo, s.name AS supplier, pi.bill_no AS billNo, pp.amount, pp.pay_date AS payDate, pp.cheque_status AS was,
+                (SELECT t.id FROM bank_transactions t WHERE t.purchase_payment_id = pp.id LIMIT 1) AS bankTxn
+         FROM purchase_payments pp JOIN purchase_invoices pi ON pi.id = pp.purchase_id JOIN suppliers s ON s.id = pi.supplier_id
+         WHERE pp.id = ? AND pp.method = 'Cheque' FOR UPDATE`,
+        [cid],
+        conn,
+      );
+      if (!p) throw new UserError('Cheque not found.');
+      const label = `Cheque${p.chequeNo ? ` #${p.chequeNo}` : ''} to ${p.supplier}`;
+      let added: string | null = null;
+      if (st === 'Done' && !p.bankTxn) {
+        // Older cheque payments were saved without a bank: withdraw it now so the Bank Ledger is complete.
+        const bank = await activeBank(conn, clear?.bankId);
+        if (!bank) throw new UserError('Pick the bank the cheque was paid from — the amount is withdrawn from it in the Bank Ledger.');
+        await addSupplierBankWithdrawal(conn, bank.id, date < p.payDate ? p.payDate : date, Number(p.amount), `${p.supplier}${p.billNo ? ` — invoice ${p.billNo}` : ''} (Cheque${p.chequeNo ? ` #${p.chequeNo}` : ''})`, cid);
+        added = bank.name;
+      }
+      await execute('UPDATE purchase_payments SET cheque_status = ? WHERE id = ?', [st, cid], conn);
+      await logActivity(conn, 'Purchases', `${label} marked ${st === 'Done' ? 'Paid' : 'Pending'}${added ? ` — withdrawn from ${added} (Bank Ledger)` : ''}`);
+      return `${label} marked ${st === 'Done' ? 'Paid' : 'Pending'}${added ? ` — withdrawn from ${added}` : ''}`;
     });
   });
 }

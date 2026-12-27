@@ -30,6 +30,9 @@ import { useCan } from '@/components/Permissions';
 import { InfoTip } from '@/components/InfoTip';
 import { AllowancePaymentForm } from '@/components/AllowancePaymentForm';
 import { SalaryAdvancePaymentForm } from '@/components/SalaryAdvancePaymentForm';
+import { SupplierPaymentEntryForm } from '@/components/SupplierPaymentEntryForm';
+import { SupplierBreakdownModal, SupplierChip, SupplierSubLedgerModal } from '@/components/SupplierSubLedger';
+import { SUPPLIER_PAYMENT_CATEGORY, groupBySupplier } from '@/lib/supplier-accounts';
 
 type Tab = 'cash' | 'due';
 
@@ -60,6 +63,9 @@ type Entry = {
   cashIn: number;
   cashOut: number;
   expenseId?: number;
+  /** Supplier payments: who was paid (opens the supplier sub-ledger). */
+  supplierId?: number;
+  supplierName?: string;
 };
 
 export function CashBookView({
@@ -99,6 +105,8 @@ export function CashBookView({
   // Bumped after saving (or Cancel) to give the inline entry form a fresh, empty state.
   const [entryKey, setEntryKey] = useState(0);
   const [handOpen, setHandOpen] = useState(false);
+  const [byOpen, setByOpen] = useState(false);
+  const [subSupplier, setSubSupplier] = useState<number | null>(null);
   const { pending, run } = useAction();
   const can = useCan();
   const today = isoDate();
@@ -473,6 +481,14 @@ export function CashBookView({
                 Clear filter
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setByOpen(true)}
+              title="Cash paid to suppliers in this period, per supplier — click one for their sub-ledger"
+              className={exportBtnCls}
+            >
+              By Supplier
+            </button>
             {/* Export what is on screen (date range + category filter). */}
             <div className="flex gap-1.5 sm:ml-auto">
               <button type="button" onClick={exportCsv} title="Download as CSV (Excel)" className={exportBtnCls}>
@@ -508,7 +524,14 @@ export function CashBookView({
                     {shownEntries.map((o) => (
                       <tr key={o.key} className="hover:bg-slate-50/70">
                         <td className="px-4 py-2.5 text-xs whitespace-nowrap text-slate-600">{o.date}</td>
-                        <td className="px-4 py-2.5 font-medium text-slate-900">{o.description}</td>
+                        <td className="px-4 py-2.5 font-medium text-slate-900">
+                          {o.description}
+                          {o.supplierId && o.supplierName && (
+                            <div>
+                              <SupplierChip name={o.supplierName} onOpen={() => setSubSupplier(o.supplierId!)} />
+                            </div>
+                          )}
+                        </td>
                         <td className="px-4 py-2.5">
                           <Badge cls={categoryCls(o.category)}>{o.category}</Badge>
                           {o.subcategory && <div className="mt-0.5 text-[11px] text-slate-500">› {o.subcategory}</div>}
@@ -641,6 +664,18 @@ export function CashBookView({
       <Modal open={handOpen} onClose={() => setHandOpen(false)} title="Hand Over Cash to Owner" size="max-w-md">
         {handOpen && <HandOverForm date={date} amount={closing} onClose={() => setHandOpen(false)} onDone={() => setTab('cash')} />}
       </Modal>
+      <SupplierBreakdownModal
+        open={byOpen}
+        onClose={() => setByOpen(false)}
+        ledger="cash"
+        period={dayName}
+        groups={groupBySupplier(entries, (e) => ({ supplierId: e.supplierId ?? null, supplierName: e.supplierName ?? null, amount: e.cashOut }))}
+        onPick={(id) => {
+          setByOpen(false);
+          setSubSupplier(id);
+        }}
+      />
+      <SupplierSubLedgerModal supplierId={subSupplier} ledger="cash" onClose={() => setSubSupplier(null)} />
     </>
   );
 }
@@ -712,6 +747,8 @@ function EntryForm({
   const toBank = category === BANK_LEDGER;
   const toAllowance = category === STAFF_ALLOWANCE;
   const toAdvance = category === STAFF_ADVANCE;
+  // Cash paid to a supplier is always posted to one of their bills (Purchases), so it is filed under that supplier.
+  const toSupplier = category === SUPPLIER_PAYMENT_CATEGORY;
 
   const cat = findCashCategory(categories, category);
   // Only categories set as "can be due" (Settings → Cash Categories) offer Pay later.
@@ -753,7 +790,7 @@ function EntryForm({
           .filter((c) => c.name !== 'Cash Handover' && c.name !== ALLOWANCES_CATEGORY)
           .map((c) => (
             <option key={c.id} value={c.name}>
-              {c.name} {c.flow === 'in' ? '(cash in)' : ''}
+              {c.name === SUPPLIER_PAYMENT_CATEGORY ? `${c.name} (pay a supplier's bill)` : `${c.name} ${c.flow === 'in' ? '(cash in)' : ''}`}
             </option>
           ))}
         {can('bank', 'add') && <option value={BANK_LEDGER}>Bank Ledger (deposit cash to a bank)</option>}
@@ -762,6 +799,27 @@ function EntryForm({
       </select>
     </div>
   );
+
+  // Supplier payment in cash: supplier, bill and amount — saved on the bill (Supplier Ledger) and shown here as cash out.
+  if (toSupplier)
+    return (
+      <div className="space-y-4 p-6">
+        {categoryField}
+        {can('purchases', 'edit') ? (
+          <SupplierPaymentEntryForm
+            ledger="cash"
+            defaultDate={date}
+            onCancel={onClose}
+            onDone={() => {
+              onAdded(false);
+              onClose();
+            }}
+          />
+        ) : (
+          <p className="text-sm text-slate-600">Paying a supplier needs the Purchases Edit privilege — ask an Admin, or pay it from Purchases.</p>
+        )}
+      </div>
+    );
 
   // Salary advance paid in cash: employee, date and amount — saved as an advance on their payroll.
   if (toAdvance)

@@ -9,6 +9,7 @@ import { getCashOpening } from '@/lib/data';
 import { formatLKR } from '@/lib/format';
 import { ALLOWANCES_CATEGORY, type PayStatus } from '@/lib/types';
 import { holdForApproval } from '@/lib/approvals';
+import { SUPPLIER_PAYMENT_CATEGORY } from '@/lib/supplier-accounts';
 
 const STATUSES: readonly PayStatus[] = ['Pending', 'In Progress', 'Done'];
 
@@ -39,6 +40,9 @@ export async function addExpense(input: ExpenseInput) {
     // Allowances are paid to an employee for a payroll month (deducted from that salary) — never as a loose entry.
     if (cat.name === ALLOWANCES_CATEGORY)
       throw new UserError('Allowances are paid to an employee — pick "Staff Allowance (pay an employee)" so it is deducted from their salary.');
+    // Supplier payments are made against a supplier's bill, so each one is filed under that supplier.
+    if (cat.name === SUPPLIER_PAYMENT_CATEGORY)
+      throw new UserError('Supplier payments are paid on a supplier\'s bill — pick "Supplier Payment (pay a supplier\'s bill)" and choose the supplier.');
     const subName = text(input.subcategory ?? '', 'Sub category', { max: 60 });
     let subcategory: string | null = null;
     if (subName) {

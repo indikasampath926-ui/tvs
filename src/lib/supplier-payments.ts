@@ -5,6 +5,9 @@ import { formatLKR } from '@/lib/format';
 
 type Conn = Parameters<typeof query>[2];
 
+/** Note on the payment made automatically when a cheque bill's cheque is marked Paid (cleared). */
+export const CHEQUE_CLEARED_NOTE = 'Cheque cleared — bill paid by cheque';
+
 /** After payments change: paid amount, status (Pending → In Progress → Done) and paid date from the payments. */
 export async function refreshPurchase(conn: Conn, purchaseId: number) {
   await execute(
@@ -24,8 +27,8 @@ export async function refreshPurchase(conn: Conn, purchaseId: number) {
  * a cash payment simply leaves the Cash Ledger. The bill's paid amount and status follow. Call inside a transaction.
  */
 export async function removeSupplierPayment(conn: Conn, paymentId: number) {
-  const [pp] = await query<{ purchaseId: number; amount: number; method: string; supplier: string; type: string; bank: string | null }>(
-    `SELECT pp.purchase_id AS purchaseId, pp.amount, pp.method, s.name AS supplier, pi.payment_type AS type,
+  const [pp] = await query<{ purchaseId: number; amount: number; method: string; supplier: string; type: string; note: string | null; bank: string | null }>(
+    `SELECT pp.purchase_id AS purchaseId, pp.amount, pp.method, s.name AS supplier, pi.payment_type AS type, pp.note,
             (SELECT b.name FROM bank_transactions t JOIN banks b ON b.id = t.bank_id WHERE t.purchase_payment_id = pp.id) AS bank
      FROM purchase_payments pp JOIN purchase_invoices pi ON pi.id = pp.purchase_id JOIN suppliers s ON s.id = pi.supplier_id
      WHERE pp.id = ? FOR UPDATE`,
@@ -37,6 +40,9 @@ export async function removeSupplierPayment(conn: Conn, paymentId: number) {
   await execute('DELETE FROM bank_transactions WHERE purchase_payment_id = ?', [paymentId], conn);
   await execute('DELETE FROM purchase_payments WHERE id = ?', [paymentId], conn);
   await refreshPurchase(conn, pp.purchaseId);
+  // The automatic payment of a cleared cheque bill is gone: its cheque is outstanding again.
+  if (pp.type === 'Cheque' && pp.method === 'Cheque' && pp.note === CHEQUE_CLEARED_NOTE)
+    await execute(`UPDATE purchase_invoices SET cheque_status = 'Pending' WHERE id = ?`, [pp.purchaseId], conn);
   await logActivity(
     conn,
     'Purchases',

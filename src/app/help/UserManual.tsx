@@ -532,6 +532,14 @@ export function UserManual() {
             A due entry does not reduce cash until it is marked paid. Unpaid ones appear in the <B>Due Payments</B> tab. Change an entry&apos;s status there
             when it is paid.
           </P>
+          <H3>Paying a supplier in cash</H3>
+          <P>
+            Pick the category <B>Supplier Payment (pay a supplier&apos;s bill)</B> (Purchases Edit privilege). Choose the <B>supplier</B> — each shows how
+            many bills are open and how much is owed — then the <B>bill</B>, the date and the amount (it starts at the bill&apos;s balance and can&apos;t be
+            more). The payment is saved on that bill, so it shows in the supplier&apos;s <B>Supplier Ledger</B>, and here as cash out. Supplier payment rows
+            show the supplier&apos;s name: click it to open that supplier&apos;s sub-ledger. <B>By Supplier</B> lists the cash paid to each supplier in the
+            period shown; click a supplier for their sub-ledger.
+          </P>
           <H3>Handing over cash</H3>
           <P>
             At the end of the day press <B>Hand Over Cash to Owner</B>. The system records the full cash in hand as a handover, so cash in hand becomes Rs.
@@ -579,9 +587,22 @@ export function UserManual() {
                 on their payroll for the month of the date, taken off that month&apos;s salary, and listed under Staff &amp; Payroll → Advances &amp;
                 Deductions.
               </>,
+              <>
+                <B>Withdrawal → Supplier Payment</B>: pay a supplier&apos;s bill from this bank (Purchases Edit privilege) — pick the supplier, the bill, the
+                method (Bank Transfer or Cheque, with the cheque no.), the date and the amount (up to the bill&apos;s balance). It is saved on the bill and
+                shows in the supplier&apos;s Supplier Ledger.
+              </>,
               <>Deleting a cash deposit — here, or its line in the Cash Ledger — removes both, so the cash comes back.</>,
             ]}
           />
+          <H3>Suppliers in the Bank Ledger</H3>
+          <P>
+            Every supplier payment row shows the supplier&apos;s name and the invoice it paid. Click the name to open the supplier&apos;s <B>sub-ledger</B>:
+            what was billed, paid (from banks and in cash) and still owed, every payment with its date, bill, method and bank, and the bills still open.
+            Switch between <B>Paid from banks</B>, <B>Paid in cash</B> and <B>All payments</B>. <B>By Supplier</B> (next to the filters) totals the
+            payments to each supplier in the period shown; click one for their sub-ledger. <B>Open full Supplier Ledger</B> goes to Purchases → Supplier
+            Ledger on that supplier.
+          </P>
           <P>
             On the right, filter by bank, type or category and date range (arrows and <B>Quick range</B>), and export with <B>CSV</B>, <B>PDF</B> or{' '}
             <B>Print</B>. The table shows money into the bank under <B>Credit</B> and money out under <B>Debit</B>, and ends with the opening balance, the
@@ -751,8 +772,11 @@ export function UserManual() {
           <P>
             The <B>Upcoming Cheques</B> tab lists every cheque given to a supplier, grouped by the date written on the cheque, with the total for each date.
             Cheque bills count by their total; cheques used to pay a credit bill count by the payment. The top shows what falls due in the next 7 days, the next
-            30 days and in all. Each cheque has a <B>Status</B>: <B>Pending</B> until it clears at the bank, then set it to <B>Done</B>. The totals count only
-            Pending cheques, and a Pending cheque whose date has passed is marked <B>Date passed</B>. Tick <B>Show past cleared cheques</B> to see older Done
+            30 days and in all. Each cheque has a <B>Status</B>: <B>Pending</B> until it clears at the bank, then set it to <B>Paid</B>. For a cheque bill,
+            choosing Paid asks for the bank and the date it cleared, then records the bill&apos;s balance as a Cheque payment (the supplier&apos;s balance
+            goes down in the <B>Supplier Ledger</B> and the bill becomes Paid) and withdraws it from that bank in the <B>Bank Ledger</B>. A cheque paid on a
+            credit bill was already paid and withdrawn when it was given. Setting a cheque back to Pending removes its automatic payment and bank
+            withdrawal again. The totals count only Pending cheques, and a Pending cheque whose date has passed is marked <B>Date passed</B>. Tick <B>Show past cleared cheques</B> to see older Done
             ones too.
           </P>
           <H3>Supplier Ledger</H3>

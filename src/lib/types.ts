@@ -383,6 +383,10 @@ export interface BankTransaction {
   allowancePaymentId: number | null;
   /** A supplier bill paid from this bank by Bank Transfer / Cheque (deleting it removes that payment from the bill). */
   purchasePaymentId: number | null;
+  /** Supplier payments: the supplier and bill it was paid on (supplier sub-ledger). */
+  supplierId: number | null;
+  supplierName: string | null;
+  billNo: string | null;
   /** A salary advance paid from this bank (deleting it removes the advance — no longer deducted from the salary). */
   salaryAdvanceId: number | null;
 }
