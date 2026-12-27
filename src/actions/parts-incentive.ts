@@ -35,6 +35,32 @@ export async function savePartsIncentive(staffId: number, month: string, mode: I
   });
 }
 
+/** Set a mechanic's labour incentive for a month: a % of their labour charges, or a fixed amount (Rs.). Empty value clears it. */
+export async function saveLabourIncentive(staffId: number, month: string, mode: IncentiveMode, value: number | string | null) {
+  return runAction(async () => {
+    await requirePermission('parts_incentive', 'edit');
+    const held = await holdForApproval('parts-incentive.saveLabourIncentive', [staffId, month, mode, value]);
+    if (held) return held;
+    const [s] = await query<{ id: number; name: string }>('SELECT id, full_name AS name FROM staff WHERE id = ?', [id(staffId, 'Staff member')]);
+    if (!s) throw new UserError('Staff member not found.');
+    const m = monthStr(month);
+    const kind = oneOf(mode, ['pct', 'amount'] as const, 'incentive type');
+    if (value === null || value === '') {
+      await execute('DELETE FROM labour_incentives WHERE staff_id = ? AND incentive_month = ?', [s.id, m]);
+      return `Labour incentive cleared for ${s.name} (${monthLabel(m)})`;
+    }
+    const v = Math.round(num(value, kind === 'pct' ? 'Incentive %' : 'Incentive amount', { min: 0, max: kind === 'pct' ? 100 : 10_000_000 }) * 100) / 100;
+    await execute(
+      `INSERT INTO labour_incentives (staff_id, incentive_month, mode, value) VALUES (?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE mode = VALUES(mode), value = VALUES(value)`,
+      [s.id, m, kind, v],
+    );
+    const label = kind === 'pct' ? `${v}% of labour charges` : formatLKR(v);
+    await logActivity(undefined, 'Payroll', `Labour incentive for ${s.name} (${monthLabel(m)}): ${label}`);
+    return `${s.name}: labour incentive set to ${label}`;
+  });
+}
+
 /**
  * Parts Details popup: move a sold part line to another employee (by Employee No.), or remove the employee from it (empty number).
  * The job card's matching line is updated too, so a later invoice update keeps the change.

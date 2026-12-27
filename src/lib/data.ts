@@ -2,12 +2,15 @@
 import { warrantyPartsByInvoice } from './warranty-invoice';
 import { query } from './db';
 import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from './allowances';
-import { ADVANCES_SQL, BASIC_PAY_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, WORKING_DAYS_SQL } from './payroll';
+import { ADVANCES_SQL, BASIC_PAY_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, WORKING_DAYS_SQL, isWorkshopRole } from './payroll';
 import type {
   Bank,
   BankTransaction,
   PartsIncentiveLine,
   PartsIncentiveRow,
+  LabourIncentiveLine,
+  LabourIncentiveRow,
+  IncentiveMode,
   ActivityLog,
   Bike,
   Customer,
@@ -409,6 +412,74 @@ export async function getPartsIncentives(month: string): Promise<PartsIncentiveR
     cost: Number(r.cost),
     value: Number(r.value),
   }));
+}
+
+/**
+ * Labour lines credited to staff in a month — the same lines as "Labour Earned" in payroll: labour on invoices (invoice month)
+ * and on job cards not invoiced yet (month the job card was opened); a line with no staff member goes to the job's mechanic.
+ */
+export async function getLabourIncentiveLines(month: string): Promise<LabourIncentiveLine[]> {
+  const rows = await query<LabourIncentiveLine>(
+    `SELECT 'inv' AS source, ii.id AS lineId, COALESCE(ii.staff_id, j.mechanic_id) AS staffId, i.id AS invoiceId, i.invoice_number AS invoiceNumber,
+            j.job_number AS jobNumber, DATE_FORMAT(i.invoice_date, '%Y-%m-%d') AS date,
+            COALESCE(c.full_name, NULLIF(i.guest_name, ''), 'Walk-in customer') AS customerName, b.plate_number AS plate,
+            ii.description, ii.quantity AS qty, ii.unit_price AS unitPrice, ii.discount, GREATEST(ii.quantity * ii.unit_price - ii.discount, 0) AS amount
+     FROM invoice_items ii
+     JOIN invoices i ON i.id = ii.invoice_id
+     LEFT JOIN job_cards j ON j.id = i.job_card_id
+     LEFT JOIN customers c ON c.id = i.customer_id
+     LEFT JOIN bikes b ON b.id = COALESCE(i.bike_id, j.bike_id)
+     WHERE ii.item_type = 'labor' AND COALESCE(ii.staff_id, j.mechanic_id) IS NOT NULL AND DATE_FORMAT(i.invoice_date, '%Y-%m') = ?
+     UNION ALL
+     SELECT 'job', ji.id, COALESCE(ji.staff_id, j.mechanic_id), NULL, NULL, j.job_number, DATE_FORMAT(j.created_at, '%Y-%m-%d'),
+            c.full_name, b.plate_number, ji.description, ji.quantity, ji.unit_price, ji.discount, GREATEST(ji.quantity * ji.unit_price - ji.discount, 0)
+     FROM job_card_items ji
+     JOIN job_cards j ON j.id = ji.job_card_id
+     LEFT JOIN invoices i ON i.job_card_id = j.id
+     LEFT JOIN customers c ON c.id = j.customer_id
+     LEFT JOIN bikes b ON b.id = j.bike_id
+     WHERE i.id IS NULL AND ji.item_type = 'labor' AND COALESCE(ji.staff_id, j.mechanic_id) IS NOT NULL AND DATE_FORMAT(j.created_at, '%Y-%m') = ?
+     ORDER BY date, lineId`,
+    [month, month],
+  );
+  return rows.map((r) => ({
+    ...r,
+    staffId: Number(r.staffId),
+    qty: Number(r.qty),
+    unitPrice: Number(r.unitPrice),
+    discount: Number(r.discount),
+    amount: Number(r.amount),
+  }));
+}
+
+/** Labour Charges Incentive: workshop staff, plus anyone with labour charges or an incentive set in the month. */
+export async function getLabourIncentives(month: string, lines: LabourIncentiveLine[]): Promise<LabourIncentiveRow[]> {
+  const staff = await query<{ staffId: number; employeeNo: string | null; name: string; role: string; active: number; mode: IncentiveMode | null; value: number | null }>(
+    `SELECT s.id AS staffId, s.employee_no AS employeeNo, s.full_name AS name, s.role, s.is_active AS active, li.mode, li.value
+     FROM staff s LEFT JOIN labour_incentives li ON li.staff_id = s.id AND li.incentive_month = ?
+     ORDER BY s.id`,
+    [month],
+  );
+  const byStaff = new Map<number, { charges: number; jobs: Set<string> }>();
+  for (const l of lines) {
+    const t = byStaff.get(l.staffId) ?? { charges: 0, jobs: new Set<string>() };
+    t.charges += l.amount;
+    t.jobs.add(l.jobNumber ?? l.invoiceNumber ?? `${l.source}${l.lineId}`);
+    byStaff.set(l.staffId, t);
+  }
+  return staff
+    .filter((s) => (Number(s.active) && isWorkshopRole(s.role)) || byStaff.has(s.staffId) || s.mode)
+    .map((s) => ({
+      staffId: s.staffId,
+      employeeNo: s.employeeNo,
+      name: s.name,
+      role: s.role,
+      active: Boolean(Number(s.active)),
+      jobs: byStaff.get(s.staffId)?.jobs.size ?? 0,
+      charges: Math.round((byStaff.get(s.staffId)?.charges ?? 0) * 100) / 100,
+      mode: s.mode,
+      value: Number(s.value ?? 0),
+    }));
 }
 
 export async function getPartsIncentiveLines(month: string): Promise<PartsIncentiveLine[]> {

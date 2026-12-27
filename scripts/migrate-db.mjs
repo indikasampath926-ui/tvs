@@ -442,6 +442,15 @@ const NEW_TABLES = {
     updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (staff_id, incentive_month)
   ) ENGINE=InnoDB`,
+  // Labour charges incentive per mechanic and month (% of the labour charges credited to them, or a fixed amount).
+  labour_incentives: `CREATE TABLE IF NOT EXISTS labour_incentives (
+    staff_id        INT NOT NULL,
+    incentive_month CHAR(7) NOT NULL,
+    mode            ENUM('pct','amount') NOT NULL,
+    value           DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (staff_id, incentive_month)
+  ) ENGINE=InnoDB`,
   // Every Employee No. ever given out, so a number is never reused (resigned staff, changed numbers).
   employee_numbers: `CREATE TABLE IF NOT EXISTS employee_numbers (
     employee_no VARCHAR(20) PRIMARY KEY,

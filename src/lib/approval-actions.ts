@@ -21,6 +21,7 @@ export const APPROVAL_ACTIONS = {
   'payroll.deleteSalaryAdvance': { module: 'payroll', kind: 'delete', label: 'Delete salary advance' },
   'attendance.saveAttendance': { module: 'attendance', kind: 'edit', label: 'Save attendance' },
   'parts-incentive.savePartsIncentive': { module: 'parts_incentive', kind: 'edit', label: 'Edit parts incentive' },
+  'parts-incentive.saveLabourIncentive': { module: 'parts_incentive', kind: 'edit', label: 'Edit labour incentive' },
   'parts-incentive.setPartLineEmployee': { module: 'parts_incentive', kind: 'edit', label: 'Change employee on a part line' },
   // Settings
   'bank-categories.updateBankCategory': { module: 'settings', kind: 'edit', label: 'Edit bank category' },

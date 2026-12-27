@@ -64,6 +64,16 @@ export function calcNetSalary(s: SalaryInput) {
  * Each line counts its own amount after its line discount (a bill-level discount doesn't reduce it).
  */
 /** Parts incentive: % of the net income (revenue − cost, never below 0) or a fixed amount. */
+/** Labour incentive: % of the labour charges or a fixed amount. */
+export function calcLabourIncentive(r: { charges: number; mode: 'pct' | 'amount' | null; value: number }): number {
+  if (!r.mode) return 0;
+  if (r.mode === 'amount') return r.value;
+  return Math.round(Math.max(0, r.charges) * r.value) / 100;
+}
+
+/** Workshop staff (by designation) listed in Labour Charges Incentive even before they have labour in the month. */
+export const isWorkshopRole = (role: string) => /mechanic|technician|specialist/i.test(role);
+
 export function calcPartsIncentive(r: { revenue: number; cost: number; mode: 'pct' | 'amount' | null; value: number }): number {
   if (!r.mode) return 0;
   if (r.mode === 'amount') return r.value;

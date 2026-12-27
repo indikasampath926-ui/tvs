@@ -21,7 +21,7 @@ export const MODULES = [
   { key: 'purchases', label: 'Purchases (Supplier Invoices, Payments & Cheques)', path: '/inventory/purchases', actions: PERM_ACTIONS },
   { key: 'payroll', label: 'Staff & Payroll', path: '/payroll', actions: PERM_ACTIONS },
   { key: 'attendance', label: 'Staff Attendance', path: '/payroll/attendance', actions: ['view', 'edit'] },
-  { key: 'parts_incentive', label: 'Parts Incentive', path: '/payroll/parts-incentive', actions: ['view', 'edit'] },
+  { key: 'parts_incentive', label: 'Incentive', path: '/payroll/parts-incentive', actions: ['view', 'edit'] },
   { key: 'reports', label: 'Reports', path: '/reports', actions: ['view'] },
   { key: 'settings', label: 'Settings (Service Types, Bike Models, Suppliers, Cash Categories, Activity)', path: '/settings', actions: PERM_ACTIONS },
   { key: 'users', label: 'System Users', path: '/settings/users', actions: ['view', 'add', 'edit'] },

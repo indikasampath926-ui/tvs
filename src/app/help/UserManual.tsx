@@ -995,7 +995,7 @@ export function UserManual() {
           </P>
           <H3>Parts incentive</H3>
           <P>
-            Open <B>Staff &amp; Payroll → Parts Incentive</B> and pick the month. Each employee&apos;s row counts the spare parts on invoices where their
+            Open <B>Staff &amp; Payroll → Incentive</B> and pick the month. Each employee&apos;s row counts the spare parts on invoices where their
             Employee No. was typed in the <B>Emp. No.</B> column: <B>Parts Qty</B>, <B>Parts Revenue</B> (after line discounts) and <B>Net Income</B> (revenue −
             the parts&apos; cost price). On <B>Parts Sales</B> (counter sales) every part automatically counts for the selected <B>Cashier</B> — the staff
             member with the same name in Staff &amp; Payroll.
@@ -1012,6 +1012,26 @@ export function UserManual() {
                 ✓), and the bin removes the employee from that part so it no longer counts for their incentive.
               </>,
               <>The incentive is shown here for the month; it is not added to the payslip automatically.</>,
+            ]}
+          />
+          <H3>Labour charges incentive</H3>
+          <P>
+            Below the parts table, <B>Labour Charges Incentive</B> lists each mechanic (workshop designations, plus anyone else with labour that month) with
+            the <B>Jobs</B> and the <B>Labour Charges</B> credited to them: labour lines on invoices issued in the month, and on job cards opened in the month
+            that are not invoiced yet. A labour line with no mechanic chosen counts for the job card&apos;s mechanic — the same charges as{' '}
+            <B>Labour Earned</B> in Payroll.
+          </P>
+          <Bullets
+            items={[
+              <>
+                Tick <B>%</B> for a percentage of the labour charges, or <B>Rs.</B> for a fixed amount, as in the parts table. The <B>Incentive</B> column and
+                the totals row show the result.
+              </>,
+              <>
+                <B>Labour Details → View</B> lists every labour line: date, job card, invoice (click to open it, or <B>Not invoiced yet</B>), customer and
+                bike, labour, qty, price, discount and amount.
+              </>,
+              <>Like the parts incentive, it is shown here for the month and is not added to the payslip automatically.</>,
             ]}
           />
           <H3>Reports</H3>
@@ -1115,7 +1135,7 @@ export function UserManual() {
         <Section id="privileges">
           <P>
             These apply until an Admin sets a person&apos;s own privileges (Settings → System Users → Privileges). A dash means the section is hidden. People
-            whose privileges were set before Supplier Invoices, Staff Attendance and Parts Incentive became their own sections keep the access they had through
+            whose privileges were set before Supplier Invoices, Staff Attendance and Incentive became their own sections keep the access they had through
             Spare Parts / Staff &amp; Payroll until an Admin saves their privileges again; Bank Ledger has to be ticked for them.
           </P>
           <Table
@@ -1134,7 +1154,7 @@ export function UserManual() {
               ['Purchases (Supplier Invoices, Payments & Cheques)', 'All', 'All', 'View', 'View'],
               ['Staff & Payroll', 'All', 'All', '—', '—'],
               ['Staff Attendance', 'All', 'All', '—', '—'],
-              ['Parts Incentive', 'All', 'All', '—', '—'],
+              ['Incentive', 'All', 'All', '—', '—'],
               ['Reports', 'View', 'View', '—', '—'],
               ['Settings (lists)', 'All', 'All', '—', '—'],
               ['System Users', 'All', '—', '—', '—'],

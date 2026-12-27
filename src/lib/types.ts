@@ -350,6 +350,41 @@ export interface PartsIncentiveLine {
   cost: number;
 }
 
+/** One mechanic's labour charges in a month (labour lines credited to them on invoices and on job cards not invoiced yet). */
+export interface LabourIncentiveRow {
+  staffId: number;
+  employeeNo: string | null;
+  name: string;
+  role: string;
+  active: boolean;
+  /** Job cards / invoices their labour lines are on. */
+  jobs: number;
+  /** Sum of the labour lines after line discounts. */
+  charges: number;
+  /** Incentive setting for the month; null = not set. */
+  mode: IncentiveMode | null;
+  value: number;
+}
+
+/** A labour line credited to a mechanic (shown in the Labour Details popup). */
+export interface LabourIncentiveLine {
+  /** 'inv' = invoice_items line (invoiced), 'job' = job_card_items line (job card not invoiced yet). */
+  source: 'inv' | 'job';
+  lineId: number;
+  staffId: number;
+  invoiceId: number | null;
+  invoiceNumber: string | null;
+  jobNumber: string | null;
+  date: string;
+  customerName: string;
+  plate: string | null;
+  description: string;
+  qty: number;
+  unitPrice: number;
+  discount: number;
+  amount: number;
+}
+
 /** A bank account in the Bank Ledger; balance = opening balance + money in − money out. */
 export interface Bank {
   id: number;

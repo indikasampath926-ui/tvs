@@ -8,12 +8,12 @@ import { useCan } from '@/components/Permissions';
 const TABS = [
   { href: '/payroll', label: 'Payroll', icon: BadgeDollarSign, exact: true, module: 'payroll' as const },
   { href: '/payroll/attendance', label: 'Attendance', icon: CalendarCheck, exact: false, module: 'attendance' as const },
-  { href: '/payroll/parts-incentive', label: 'Parts Incentive', icon: PackageCheck, exact: false, module: 'parts_incentive' as const },
+  { href: '/payroll/parts-incentive', label: 'Incentive', icon: PackageCheck, exact: false, module: 'parts_incentive' as const },
   { href: '/payroll/allowances', label: 'Allowances', icon: Gift, exact: false, module: 'payroll' as const },
   { href: '/payroll/advances', label: 'Advances & Deductions', icon: HandCoins, exact: false, module: 'payroll' as const },
 ];
 
-/** Staff & Payroll section: Payroll | Attendance | Parts Incentive | Allowances | Advances & Deductions. */
+/** Staff & Payroll section: Payroll | Attendance | Incentive | Allowances | Advances & Deductions. */
 export function PayrollTabs() {
   const pathname = usePathname();
   const can = useCan();
