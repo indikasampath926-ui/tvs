@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronLeft, ChevronRight, Download, History, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
+import { Barcode, ChevronLeft, ChevronRight, Download, History, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { addPart, deletePart, deleteParts, updatePart, type PartInput } from '@/actions/inventory';
 import { useToast } from '@/components/Toast';
 import { useCan } from '@/components/Permissions';
@@ -10,6 +10,7 @@ import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputC
 import { downloadCsv } from '@/lib/csv';
 import { formatLKR, isoDate } from '@/lib/format';
 import { IMPORT_COLUMNS } from '@/lib/inventory-import';
+import { LABEL_QUEUE_KEY } from '@/lib/barcode-labels';
 import { PART_CATEGORIES, type Part } from '@/lib/types';
 import { ImportPartsModal } from './ImportPartsModal';
 import { PriceListHistoryModal } from './PriceListHistoryModal';
@@ -32,7 +33,7 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
   const canDelete = can('inventory', 'delete');
   const toast = useToast();
   const router = useRouter();
-  // Ticked rows (part ids) for "Delete selected"; parts that no longer exist drop out by themselves.
+  // Ticked rows (part ids) for "Print labels" / "Delete selected"; parts that no longer exist drop out by themselves.
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [bulkPending, startBulk] = useTransition();
   const [bulkProgress, setBulkProgress] = useState<string | null>(null);
@@ -115,6 +116,16 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
     });
   };
 
+  // Barcode Labels tab, with these parts in its print list (one label each).
+  const printLabels = (ids: number[]) => {
+    try {
+      sessionStorage.setItem(LABEL_QUEUE_KEY, JSON.stringify(ids.map((id) => ({ id, copies: 1 }))));
+    } catch {
+      /* storage unavailable: the tab opens empty */
+    }
+    router.push('/inventory/barcodes');
+  };
+
   const stockValue = parts.reduce((s, p) => s + p.costPrice * p.stock, 0);
   const lowCount = parts.filter((p) => p.stock <= p.minStock).length;
 
@@ -170,7 +181,7 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
             <Upload className="h-4 w-4" /> Import CSV / Excel
           </button>
           <button onClick={() => setEditing('new')} className={btn('primary')}>
-            <Plus className="h-4 w-4" /> Add New Part / Oil
+            <Plus className="h-4 w-4" /> Add New Part
           </button>
         </div>
       </div>
@@ -178,7 +189,7 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
       <PriceListHistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} isAdmin={isAdmin} />
 
       <div className={`${cardCls} overflow-hidden`}>
-        {canDelete && selected.length > 0 && (
+        {selected.length > 0 && (
           <div className="flex flex-wrap items-center gap-3 border-b border-blue-100 bg-blue-50/70 px-4 py-2.5 text-xs text-slate-700">
             <strong className="text-slate-900">
               {selected.length.toLocaleString()} part{selected.length === 1 ? '' : 's'} selected
@@ -191,35 +202,38 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
             <button type="button" onClick={() => setPicked(new Set())} className="font-semibold text-slate-500 hover:underline">
               Clear selection
             </button>
-            <button
-              type="button"
-              disabled={bulkPending}
-              onClick={deleteSelected}
-              className={`${btn('secondary', 'sm')} ml-auto text-rose-600 hover:bg-rose-50 hover:text-rose-700`}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {bulkPending ? `Deleting…${bulkProgress ? ` ${bulkProgress}` : ''}` : `Delete selected (${selected.length.toLocaleString()})`}
+            <button type="button" onClick={() => printLabels(selected)} className={`${btn('secondary', 'sm')} ml-auto`} title="Print barcode labels for the selected parts">
+              <Barcode className="h-3.5 w-3.5" /> Print labels ({selected.length.toLocaleString()})
             </button>
+            {canDelete && (
+              <button
+                type="button"
+                disabled={bulkPending}
+                onClick={deleteSelected}
+                className={`${btn('secondary', 'sm')} text-rose-600 hover:bg-rose-50 hover:text-rose-700`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {bulkPending ? `Deleting…${bulkProgress ? ` ${bulkProgress}` : ''}` : `Delete selected (${selected.length.toLocaleString()})`}
+              </button>
+            )}
           </div>
         )}
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
               <tr className={theadRowCls}>
-                {canDelete && (
-                  <th className="w-10 py-3 pr-1 pl-4">
-                    <input
-                      ref={headerBox}
-                      type="checkbox"
-                      checked={pageAll}
-                      onChange={togglePage}
-                      disabled={shown.length === 0}
-                      className="rounded"
-                      title="Select all on this page"
-                      aria-label="Select all parts on this page"
-                    />
-                  </th>
-                )}
+                <th className="w-10 py-3 pr-1 pl-4">
+                  <input
+                    ref={headerBox}
+                    type="checkbox"
+                    checked={pageAll}
+                    onChange={togglePage}
+                    disabled={shown.length === 0}
+                    className="rounded"
+                    title="Select all on this page"
+                    aria-label="Select all parts on this page"
+                  />
+                </th>
                 <th className="px-4 py-3">SKU & Part Name</th>
                 <th className="px-4 py-3">Category</th>
                 <th className="px-4 py-3">Cost Price</th>
@@ -230,7 +244,7 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {filtered.length === 0 && (
-                <EmptyRow colSpan={canDelete ? 7 : 6}>
+                <EmptyRow colSpan={7}>
                   {q || lowOnly ? 'No parts match your search.' : 'No parts here.'}
                 </EmptyRow>
               )}
@@ -238,17 +252,15 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
                 const low = p.stock <= p.minStock;
                 return (
                   <tr key={p.id} className={selectedSet.has(p.id) ? 'bg-blue-50/50' : 'hover:bg-slate-50/70'}>
-                    {canDelete && (
-                      <td className="py-3.5 pr-1 pl-4">
-                        <input
-                          type="checkbox"
-                          checked={selectedSet.has(p.id)}
-                          onChange={() => toggleOne(p.id)}
-                          className="rounded"
-                          aria-label={`Select ${p.name}`}
-                        />
-                      </td>
-                    )}
+                    <td className="py-3.5 pr-1 pl-4">
+                      <input
+                        type="checkbox"
+                        checked={selectedSet.has(p.id)}
+                        onChange={() => toggleOne(p.id)}
+                        className="rounded"
+                        aria-label={`Select ${p.name}`}
+                      />
+                    </td>
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900">{p.name}</div>
                       <div className="font-mono text-xs text-slate-400">{p.sku}</div>
@@ -265,6 +277,9 @@ export function InventoryView({ parts, isAdmin = false, canImport = true }: { pa
                       <div className="mt-0.5 text-[11px] text-slate-400">Min: {p.minStock}</div>
                     </td>
                     <td className="space-x-1.5 px-4 py-3.5 text-right whitespace-nowrap">
+                      <button onClick={() => printLabels([p.id])} className={btn('secondary', 'sm')} title="Print barcode labels" aria-label={`Print barcode labels for ${p.name}`}>
+                        <Barcode className="h-3.5 w-3.5" />
+                      </button>
                       <button onClick={() => setEditing(p)} className={btn('secondary', 'sm')} title="Edit part">
                         <Pencil className="h-3.5 w-3.5" />
                       </button>

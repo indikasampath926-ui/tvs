@@ -644,10 +644,35 @@ export function UserManual() {
         <Section id="spare-parts">
           <H3>Parts list</H3>
           <P>
-            <B>Spare Parts Stock</B> has two tabs: <B>Retail Stock</B> (the parts you sell) and <B>Replacement Stock</B> (warranty parts, see below). Retail Stock lists
+            <B>Spare Parts Stock</B> has three tabs: <B>Retail Stock</B> (the parts you sell), <B>Replacement Stock</B> (warranty parts, see below) and{' '}
+            <B>Barcode Labels</B>. Retail Stock lists
             every part with its SKU, category, cost price, selling price and stock level. Parts at or below their minimum stock are
             flagged and also appear on the Dashboard.
           </P>
+          <H3>Barcode labels</H3>
+          <P>
+            Every part can have a printed label with its <B>SKU as a barcode</B> (Code 128). Scanning the label with a barcode scanner adds the part — name,
+            price and stock — in <B>New Sale</B>, <B>Manage Bill</B>, invoices, job cards and supplier bills, the same as typing its SKU and pressing Enter.
+          </P>
+          <Steps
+            items={[
+              <>
+                In <B>Retail Stock</B> press the barcode button (▥) on a part, or tick several parts and press <B>Print labels</B>. You can also open the{' '}
+                <B>Barcode Labels</B> tab and scan or search parts there.
+              </>,
+              <>
+                Set how many <B>labels</B> each part needs (<B>Copies = stock</B> gives one per unit on the shelf), pick the <B>label size</B> — a label
+                printer roll (50 × 25, 38 × 25 or 58 × 40 mm) or an A4 sticker sheet (21, 40 or 65 labels) — and choose whether the shop name, part name and
+                price are printed. On a part-used sticker sheet, enter how many labels are already used so printing starts after them.
+              </>,
+              <>
+                Press <B>Print</B>. In the print dialog choose the printer, set margins to <B>None</B> and scale to <B>100%</B>.
+              </>,
+              <>
+                To check a label, scan it in the box at the top of Barcode Labels: the part&apos;s details show in green (or red if no part has that SKU).
+              </>,
+            ]}
+          />
           <H3>Warranty Claims</H3>
           <P>
             When a fault is covered by warranty, change the job card&apos;s status to <B>Warranty</B>. A form opens with the job&apos;s <B>Bike No</B> already

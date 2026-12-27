@@ -7,7 +7,7 @@ import { BillDiscountInput } from '@/components/BillDiscountInput';
 import { LineDiscountInput } from '@/components/LineDiscountInput';
 import { PaymentGrid, sumPayments } from '@/components/PaymentLines';
 import { useCan } from '@/components/Permissions';
-import { SearchSelect } from '@/components/SearchSelect';
+import { PartPicker } from '@/components/PartPicker';
 import { invoiceBalance } from '@/components/InvoicePrint';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { calcItemsSubtotal, formatLKR, isoDate, lineTotal } from '@/lib/format';
@@ -347,13 +347,8 @@ function EditBill({ bill, parts, cashiers, onDone }: { bill: Invoice; parts: Par
   }, [bill.items]);
   const partById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const available = (partId: number | null) => (partId ? (partById.get(partId)?.stock ?? 0) + (onBill.get(partId) ?? 0) : 0);
-  const options = useMemo(
-    () =>
-      parts
-        .filter((p) => p.stock > 0 || onBill.has(p.id))
-        .map((p) => ({ value: p.id, label: `${p.name} (${p.sku})`, hint: `${formatLKR(p.sellingPrice)} • ${p.stock} in stock` })),
-    [parts, onBill],
-  );
+  // Parts that can be added: in stock, or already on this bill. Scanning a label's barcode adds the exact SKU.
+  const pickable = useMemo(() => parts.filter((p) => p.stock > 0 || onBill.has(p.id)), [parts, onBill]);
 
   const subtotal = calcItemsSubtotal(items);
   const total = round2(subtotal - discount);
@@ -439,7 +434,7 @@ function EditBill({ bill, parts, cashiers, onDone }: { bill: Invoice; parts: Par
 
       <div>
         <label className={labelCls}>Add a part</label>
-        <SearchSelect options={options} value={0} onChange={addPart} placeholder="Search part name or no. to add it…" />
+        <PartPicker parts={pickable} value={null} onChange={(p) => p && addPart(p.id)} />
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-slate-200">
