@@ -835,11 +835,12 @@ const BANK_SIGN_SQL = `CASE WHEN t.txn_type = 'Withdrawal' THEN -t.amount ELSE t
 export async function getBanks(): Promise<Bank[]> {
   const rows = await query<Bank>(
     `SELECT b.id, b.name, b.account_no AS accountNo, b.branch, b.opening_balance AS openingBalance,
-            b.opening_balance + COALESCE((SELECT SUM(${BANK_SIGN_SQL}) FROM bank_transactions t WHERE t.bank_id = b.id), 0) AS balance,
+            b.opening_balance + COALESCE((SELECT SUM(${BANK_SIGN_SQL}) FROM bank_transactions t WHERE t.bank_id = b.id AND t.txn_date <= CURDATE()), 0) AS balance,
+            COALESCE((SELECT SUM(t.amount) FROM bank_transactions t WHERE t.bank_id = b.id AND t.txn_date > CURDATE() AND t.txn_type = 'Withdrawal'), 0) AS postDated,
             (SELECT COUNT(*) FROM bank_transactions t WHERE t.bank_id = b.id) AS txnCount
      FROM banks b WHERE b.is_active = 1 ORDER BY b.id`,
   );
-  return rows.map((r) => ({ ...r, openingBalance: Number(r.openingBalance), balance: Number(r.balance), txnCount: Number(r.txnCount) }));
+  return rows.map((r) => ({ ...r, openingBalance: Number(r.openingBalance), balance: Number(r.balance), postDated: Number(r.postDated), txnCount: Number(r.txnCount) }));
 }
 
 /** Staff & Payroll → Allowances: allowance types, how many payslips / payments use each, and how many employees have it. */

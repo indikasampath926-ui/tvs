@@ -257,6 +257,11 @@ export function BankLedgerView({
             <p className="text-xs text-slate-500">
               {b.txnCount} entr{b.txnCount === 1 ? 'y' : 'ies'}
             </p>
+            {b.postDated > 0 && (
+              <p className="text-[11px] text-blue-700" title="Post-dated cheques — withdrawn on their dates, not yet taken off the balance">
+                {formatLKR(b.postDated)} post-dated cheques
+              </p>
+            )}
           </div>
         ))}
         {can('bank', 'add') && (

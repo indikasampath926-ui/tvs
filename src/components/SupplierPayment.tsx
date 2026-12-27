@@ -62,6 +62,10 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
   const can = useCan();
   const { pending, run } = useAction();
   const amt = Number(amount) || 0;
+  const today = isoDate();
+  // Only a cheque may be dated ahead (a post-dated cheque); cash and transfers are paid today or earlier.
+  const postDated = method === 'Cheque' && date > today;
+  const futureNotCheque = method !== 'Cheque' && date > today;
 
   return (
     <form
@@ -142,7 +146,16 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
             </div>
             <div>
               <label className={labelCls}>Payment Date *</label>
-              <input required type="date" max={isoDate()} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+              <input
+                required
+                type="date"
+                max={method === 'Cheque' ? undefined : today}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className={inputCls}
+              />
+              {postDated && <p className="mt-1 text-[11px] text-blue-700">Post-dated cheque — the bank withdrawal is dated {date}.</p>}
+              {futureNotCheque && <p className="mt-1 text-[11px] text-rose-600">Only a cheque can be dated in the future.</p>}
             </div>
           </div>
           <div>
@@ -163,7 +176,7 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
             <p className={`mt-1.5 text-[11px] ${method === 'Cash' ? 'text-amber-700' : 'text-slate-500'}`}>
               {method === 'Cash'
                 ? `Cash — taken out of the Cash Ledger on ${date || 'the payment date'}.`
-                : `${method} — recorded in the Bank Ledger as a withdrawal from the bank below on ${date || 'the payment date'} (category Supplier Payment). Cash in hand is not changed.`}
+                : `${method} — recorded in the Bank Ledger as a withdrawal from the bank below on ${date || 'the payment date'} (category Supplier Payment). Cash in hand is not changed.${postDated ? ' Until then the bank balance is not reduced — the cheque is listed in Upcoming Cheques and under the bank as post-dated.' : ''}`}
             </p>
           </div>
           {fromBank && (
@@ -197,7 +210,7 @@ function PayForm({ bill, onClose }: { bill: PurchaseInvoice; onClose: () => void
             onCancel={onClose}
             submitLabel={amt > 0 && amt < balance ? `Pay ${formatLKR(amt)} (part)` : `Pay ${formatLKR(amt || balance)}`}
             pending={pending}
-            disabled={amt <= 0 || amt > balance || (fromBank && !bank)}
+            disabled={amt <= 0 || amt > balance || (fromBank && !bank) || futureNotCheque}
             variant="success"
           />
         </>

@@ -340,7 +340,8 @@ export async function recordSupplierPayment(purchaseId: number, input: SupplierP
     const pid = id(purchaseId, 'Supplier invoice');
     const method = oneOf(input.method, PAY_METHODS, 'payment method');
     const date = dateStr(input.date, 'Payment date');
-    if (date > isoDate()) throw new UserError('The payment date cannot be in the future.');
+    // A post-dated cheque may carry a future date (its bank withdrawal is dated then); cash and transfers may not.
+    if (date > isoDate() && method !== 'Cheque') throw new UserError('Only a cheque can be dated in the future — cash and bank transfers are paid today or earlier.');
     const chequeNo = method === 'Cheque' ? text(input.chequeNo, 'Cheque no', { required: true, max: 50 }) : null;
     const note = text(input.note, 'Note', { max: 255 }) || null;
     const amount = round2(num(input.amount, 'Amount', { min: 0.01 }));
@@ -526,6 +527,7 @@ export async function setChequeStatus(kind: 'bill' | 'payment', chequeId: number
       if (!p) throw new UserError('Cheque not found.');
       const label = `Cheque${p.chequeNo ? ` #${p.chequeNo}` : ''} to ${p.supplier}`;
       let added: string | null = null;
+      if (st === 'Done' && p.payDate > isoDate()) throw new UserError(`${label} is dated ${p.payDate} — it can be marked Paid on or after that date.`);
       if (st === 'Done' && !p.bankTxn) {
         // Older cheque payments were saved without a bank: withdraw it now so the Bank Ledger is complete.
         const bank = await activeBank(conn, clear?.bankId);

@@ -66,6 +66,8 @@ export function SupplierPaymentEntryForm({
   const amt = Number(amount) || 0;
   const bank = bankId || (banks.length === 1 ? banks[0].id : 0);
   const today = isoDate();
+  // Only a cheque may be dated ahead (post-dated); cash and transfers are paid today or earlier.
+  const chequeAhead = ledger === 'bank' && method === 'Cheque';
 
   const pickBill = (b: SupplierOpenBill | undefined) => {
     setBillId(b?.id ?? 0);
@@ -167,7 +169,9 @@ export function SupplierPaymentEntryForm({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={labelCls}>Date *</label>
-          <input type="date" required max={today} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+          <input type="date" required max={chequeAhead ? undefined : today} value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
+          {chequeAhead && date > today && <p className="mt-1 text-[11px] text-blue-700">Post-dated cheque — withdrawn on {date}.</p>}
+          {!chequeAhead && date > today && <p className="mt-1 text-[11px] text-rose-600">Only a cheque can be dated in the future.</p>}
         </div>
         <div>
           <label className={labelCls}>Amount (LKR) *</label>

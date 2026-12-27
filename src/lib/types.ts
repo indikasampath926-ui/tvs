@@ -355,7 +355,10 @@ export interface Bank {
   accountNo: string | null;
   branch: string | null;
   openingBalance: number;
+  /** Balance today: entries dated after today (post-dated cheques) are left out. */
   balance: number;
+  /** Withdrawals dated after today — post-dated cheques still to come out of the bank. */
+  postDated: number;
   txnCount: number;
 }
 

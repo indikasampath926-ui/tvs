@@ -820,6 +820,12 @@ export function UserManual() {
             too, and deleting the bill removes its withdrawals. Payments on cash bills cannot be removed. The system refuses a payment larger than the
             balance.
           </P>
+          <P>
+            A <B>Cheque</B> can be given a <B>future Payment Date</B> (a post-dated cheque); cash and bank transfers cannot. The bill&apos;s balance goes
+            down at once, and the bank withdrawal is dated on the cheque date: until then the bank&apos;s balance in the Bank Ledger is not reduced, and
+            the bank box shows the amount as <B>post-dated cheques</B>. The cheque is listed in <B>Upcoming Cheques</B> and can be marked Paid on or after
+            its date.
+          </P>
         </Section>
 
         <Section id="payroll">
