@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FilePlus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { createPurchaseInvoice, deletePurchaseInvoice, setChequeStatus, updatePurchaseInvoice } from '@/actions/purchases';
 import { useCan } from '@/components/Permissions';
@@ -28,6 +28,7 @@ type Cheque = {
   kind: 'bill' | 'payment';
   id: number;
   date: string;
+  billDate: string;
   supplier: string;
   billNo: string | null;
   chequeNo: string | null;
@@ -110,6 +111,7 @@ export function PurchasesView({
           kind: 'bill',
           id: p.id,
           date: p.dueDate,
+          billDate: p.billDate,
           supplier: p.supplierName,
           billNo: p.billNo,
           chequeNo: p.chequeNo,
@@ -127,6 +129,7 @@ export function PurchasesView({
               kind: 'payment',
               id: pay.id,
               date: pay.date,
+              billDate: p.billDate,
               supplier: p.supplierName,
               billNo: p.billNo,
               chequeNo: pay.chequeNo,
@@ -145,15 +148,11 @@ export function PurchasesView({
     const s = q.trim().toLowerCase();
     return allCheques.filter(
       (c) =>
-        (showPast || c.date >= today || c.status === 'Pending') &&
-        (!s || [c.supplier, c.billNo ?? '', c.chequeNo ?? '', c.bank ?? ''].some((v) => v.toLowerCase().includes(s))),
+        // A cheque marked Paid leaves the list (tick "Show paid cheques" to see — or undo — them).
+        (showPast || c.status === 'Pending') &&
+        (!s || [c.supplier, c.billNo ?? '', c.chequeNo ?? '', c.bank ?? '', c.bankName ?? ''].some((v) => v.toLowerCase().includes(s))),
     );
   }, [allCheques, showPast, q, today]);
-  const chequeGroups = useMemo(() => {
-    const m = new Map<string, Cheque[]>();
-    for (const c of shownCheques) m.set(c.date, [...(m.get(c.date) ?? []), c]);
-    return [...m.entries()];
-  }, [shownCheques]);
   const sumOf = (list: Cheque[]) => list.reduce((t, c) => t + c.amount, 0);
   const within = (days: number) => sumOf(upcoming.filter((c) => c.date <= isoDate(days)));
   const daysLabel = (d: string) => {
@@ -229,7 +228,7 @@ export function PurchasesView({
               </span>
               <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
                 <input type="checkbox" checked={showPast} onChange={(e) => setShowPast(e.target.checked)} className="rounded" />
-                Show past cleared cheques
+                Show paid cheques
               </label>
             </>
           )}
@@ -247,7 +246,7 @@ export function PurchasesView({
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className={theadRowCls}>
-                  <th className="px-4 py-3">Cheque Date</th>
+                  <th className="px-4 py-3">Bill Date</th>
                   <th className="px-4 py-3">Supplier / Bill</th>
                   <th className="px-4 py-3">Cheque No / Bank</th>
                   <th className="px-4 py-3 text-right">Amount</th>
@@ -255,52 +254,36 @@ export function PurchasesView({
                 </tr>
               </thead>
               <tbody className="text-sm">
-                {chequeGroups.length === 0 && <EmptyRow colSpan={5}>{q ? 'No cheques match your search.' : 'No upcoming cheque payments.'}</EmptyRow>}
-                {chequeGroups.map(([date, list]) => (
-                  <Fragment key={date}>
-                    {/* One band per release date with that day's total */}
-                    <tr
-                      className={`border-t border-slate-200 ${date < today ? 'bg-slate-50 text-slate-500' : date <= isoDate(7) ? 'bg-rose-50/60' : 'bg-blue-50/50'}`}
-                    >
-                      <td colSpan={3} className="px-4 py-2 text-xs font-semibold">
-                        {date} <span className="ml-1 font-normal text-slate-500">({daysLabel(date)})</span>
-                        <span className="ml-2 font-normal text-slate-400">
-                          {list.length} cheque{list.length === 1 ? '' : 's'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2 text-right text-sm font-bold whitespace-nowrap text-slate-900">{formatLKR(sumOf(list))}</td>
-                      <td className="px-4 py-2 text-xs text-slate-500">
-                        {list.filter((c) => c.status === 'Pending').length ? `${list.filter((c) => c.status === 'Pending').length} pending` : 'All done'}
-                      </td>
-                    </tr>
-                    {list.map((c) => (
-                      <tr key={c.key} className={`border-t border-slate-100 hover:bg-slate-50/70 ${c.status === 'Done' ? 'opacity-60' : ''}`}>
-                        <td className="px-4 py-2.5 text-xs text-slate-400">{date}</td>
-                        <td className="px-4 py-2.5">
-                          <div className="font-medium text-slate-900">{c.supplier}</div>
-                          {c.billNo && <div className="text-xs text-slate-500">Invoice #{c.billNo}</div>}
-                        </td>
-                        <td className="px-4 py-2.5 text-xs text-slate-600">
-                          {c.chequeNo ? `#${c.chequeNo}` : '—'}
-                          {c.bank && ` • ${c.bank}`}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(c.amount)}</td>
-                        <td className="px-4 py-2.5">
-                          <select
-                            value={c.status}
-                            disabled={pending || !canEdit}
-                            onChange={(e) => changeCheque(c, e.target.value as ChequeStatus)}
-                            title="Paid = the cheque has cleared: the payment goes into the Supplier Ledger and the money out of the Bank Ledger"
-                            className={`rounded-lg border px-2.5 py-1 text-xs font-semibold focus:outline-none ${c.status === 'Done' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}
-                          >
-                            <option value="Pending">Pending</option>
-                            <option value="Done">Paid</option>
-                          </select>
-                          {c.status === 'Pending' && c.date < today && <div className="mt-0.5 text-[10px] font-semibold text-rose-600">Date passed</div>}
-                        </td>
-                      </tr>
-                    ))}
-                  </Fragment>
+                {shownCheques.length === 0 && <EmptyRow colSpan={5}>{q ? 'No cheques match your search.' : 'No upcoming cheque payments.'}</EmptyRow>}
+                {shownCheques.map((c) => (
+                  // One row per cheque: the bill, the cheque (with the date written on it), the amount and its status.
+                  <tr key={c.key} className={`border-t border-slate-100 hover:bg-slate-50/70 ${c.status === 'Done' ? 'opacity-60' : ''}`}>
+                    <td className="px-4 py-2.5 whitespace-nowrap text-slate-700">{c.billDate}</td>
+                    <td className="px-4 py-2.5">
+                      <span className="font-medium text-slate-900">{c.supplier}</span>
+                      {c.billNo && <span className="ml-1.5 text-xs text-slate-500">• Invoice #{c.billNo}</span>}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs text-slate-600">
+                      <span className="font-medium text-slate-800">{c.chequeNo ? `#${c.chequeNo}` : '—'}</span>
+                      {(c.bank || c.bankName) && ` • ${c.bankName ?? c.bank}`}
+                      <span className={`ml-1.5 whitespace-nowrap ${c.status === 'Pending' && c.date < today ? 'font-semibold text-rose-600' : c.status === 'Pending' && c.date <= isoDate(7) ? 'font-semibold text-amber-700' : 'text-slate-500'}`}>
+                        • {c.date} ({c.status === 'Pending' && c.date < today ? 'date passed' : daysLabel(c.date)})
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{formatLKR(c.amount)}</td>
+                    <td className="px-4 py-2.5">
+                      <select
+                        value={c.status}
+                        disabled={pending || !canEdit}
+                        onChange={(e) => changeCheque(c, e.target.value as ChequeStatus)}
+                        title="Paid = the cheque has cleared: the payment goes into the Supplier Ledger, the money out of the Bank Ledger, and it leaves this list"
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold focus:outline-none ${c.status === 'Done' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}
+                      >
+                        <option value="Pending">Pending</option>
+                        <option value="Done">Paid</option>
+                      </select>
+                    </td>
+                  </tr>
                 ))}
               </tbody>
               {shownCheques.length > 0 && (

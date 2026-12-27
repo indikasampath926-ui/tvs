@@ -770,14 +770,15 @@ export function UserManual() {
           </P>
           <H3>Upcoming cheques</H3>
           <P>
-            The <B>Upcoming Cheques</B> tab lists every cheque given to a supplier, grouped by the date written on the cheque, with the total for each date.
+            The <B>Upcoming Cheques</B> tab lists the cheques given to suppliers that are still to clear, one row each: <B>Bill Date</B>, supplier and invoice,
+            cheque no. and bank with the date written on the cheque (and how many days away it is), the amount and the <B>Status</B>, earliest cheque date first.
             Cheque bills count by their total; cheques used to pay a credit bill count by the payment. The top shows what falls due in the next 7 days, the next
             30 days and in all. Each cheque has a <B>Status</B>: <B>Pending</B> until it clears at the bank, then set it to <B>Paid</B>. For a cheque bill,
             choosing Paid asks for the bank and the date it cleared, then records the bill&apos;s balance as a Cheque payment (the supplier&apos;s balance
             goes down in the <B>Supplier Ledger</B> and the bill becomes Paid) and withdraws it from that bank in the <B>Bank Ledger</B>. A cheque paid on a
             credit bill was already paid and withdrawn when it was given. Setting a cheque back to Pending removes its automatic payment and bank
-            withdrawal again. The totals count only Pending cheques, and a Pending cheque whose date has passed is marked <B>Date passed</B>. Tick <B>Show past cleared cheques</B> to see older Done
-            ones too.
+            withdrawal again. A cheque marked <B>Paid</B> leaves the list straight away; tick <B>Show paid cheques</B> to see them (and set one back to
+            Pending if it was marked by mistake). The totals count only Pending cheques, and a Pending cheque whose date has passed shows <B>date passed</B> in red.
           </P>
           <H3>Supplier Ledger</H3>
           <P>
