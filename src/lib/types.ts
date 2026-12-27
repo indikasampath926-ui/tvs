@@ -486,8 +486,12 @@ export interface PayrollRow {
   workingDays: number;
   overtimeHours: number;
   commissionBonus: number;
-  /** Labour charges credited to this staff member on invoices issued in the month. */
+  /** Labour Earned on the payslip: the Labour Charges Incentive entry for the month if made, else laborCharges. */
   laborEarnings: number;
+  /** System figure: labour charges credited to this staff member (invoices + job cards not invoiced yet). */
+  laborCharges: number;
+  /** Labour Charges Incentive entry for the month (Rs. amount or %); null = none, the charges are used. */
+  laborMode: IncentiveMode | null;
   /** Parts-sale units / sales this person rang up as cashier in the month (matched by name). */
   partsSold: number;
   partsSales: number;

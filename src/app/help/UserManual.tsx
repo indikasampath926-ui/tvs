@@ -1011,7 +1011,7 @@ export function UserManual() {
                 invoice number to open that invoice. In the <B>Action</B> column, the pencil moves a part to another employee (type their Employee No. and press
                 ✓), and the bin removes the employee from that part so it no longer counts for their incentive.
               </>,
-              <>The incentive is shown here for the month; it is not added to the payslip automatically.</>,
+              <>The parts incentive is shown here for the month; it is not added to the payslip automatically.</>,
             ]}
           />
           <H3>Labour charges incentive</H3>
@@ -1031,7 +1031,11 @@ export function UserManual() {
                 <B>Labour Details → View</B> lists every labour line: date, job card, invoice (click to open it, or <B>Not invoiced yet</B>), customer and
                 bike, labour, qty, price, discount and amount.
               </>,
-              <>Like the parts incentive, it is shown here for the month and is not added to the payslip automatically.</>,
+              <>
+                An entry here <B>replaces Labour Earned</B> in Payroll for that mechanic and month: a Rs. amount is used as is, a % is that share of the
+                labour charges. The payroll table marks it <B>Manual</B> and shows the system figure under it. With no entry (both boxes empty), Payroll keeps
+                the labour charges. Once that month&apos;s salary is paid, the entry is locked.
+              </>,
             ]}
           />
           <H3>Reports</H3>

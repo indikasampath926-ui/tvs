@@ -5,7 +5,7 @@ import { hasPerm } from '@/lib/permissions';
 import { execute, logActivity, query, withTransaction } from '@/lib/db';
 import { UserError, dateStr, id, monthStr, num, oneOf, runAction, text } from '@/lib/action-utils';
 import { formatLKR, monthLabel } from '@/lib/format';
-import { ADVANCES_SQL, BASIC_PAY_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, PAY_BASES, calcNetSalary, type PayBasis } from '@/lib/payroll';
+import { ADVANCES_SQL, BASIC_PAY_SQL, DEDUCTIONS_SQL, LABOR_PAY_SQL, PAY_BASES, calcNetSalary, type PayBasis } from '@/lib/payroll';
 import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from '@/lib/allowances';
 import { assertAdvanceMonthOpen, removeSalaryAdvance } from '@/lib/salary-advances';
 import type { AdvanceStaffOption, SalaryPayMethod } from '@/lib/types';
@@ -253,10 +253,10 @@ export async function markSalaryPaid(staffId: number, month: string, payment: Sa
         `SELECT s.id, s.full_name AS name, ${BASIC_PAY_SQL} AS baseSalary, s.overtime_rate AS overtimeRate,
                 p.overtime_hours AS overtimeHours, p.commission_bonus AS commissionBonus,
                 ${ADVANCES_SQL} AS advances, ${DEDUCTIONS_SQL} AS deductions, p.is_paid AS isPaid,
-                ${LABOR_EARNINGS_SQL} AS laborEarnings
+                ${LABOR_PAY_SQL} AS laborEarnings
          FROM staff s LEFT JOIN payroll_records p ON p.staff_id = s.id AND p.payroll_month = ?
          WHERE s.id = ? FOR UPDATE`,
-        [m, m, m, m, m, m, id(staffId, 'Staff member')],
+        [m, m, m, m, m, m, m, m, m, id(staffId, 'Staff member')],
         conn,
       );
       if (!row) throw new UserError('Staff member not found.');

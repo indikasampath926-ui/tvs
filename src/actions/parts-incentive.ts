@@ -45,6 +45,9 @@ export async function saveLabourIncentive(staffId: number, month: string, mode: 
     if (!s) throw new UserError('Staff member not found.');
     const m = monthStr(month);
     const kind = oneOf(mode, ['pct', 'amount'] as const, 'incentive type');
+    // It replaces Labour Earned on the payslip, so a paid (locked) payslip can't change.
+    const [paid] = await query<{ isPaid: number }>('SELECT is_paid AS isPaid FROM payroll_records WHERE staff_id = ? AND payroll_month = ?', [s.id, m]);
+    if (paid?.isPaid) throw new UserError(`${s.name}'s salary for ${monthLabel(m)} is already paid — its Labour Earned is locked.`);
     if (value === null || value === '') {
       await execute('DELETE FROM labour_incentives WHERE staff_id = ? AND incentive_month = ?', [s.id, m]);
       return `Labour incentive cleared for ${s.name} (${monthLabel(m)})`;

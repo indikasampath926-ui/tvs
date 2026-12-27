@@ -97,6 +97,18 @@ export const LABOR_EARNINGS_SQL = `(COALESCE((
 ), 0))`;
 
 /**
+ * SQL: Labour Earned on the payslip for staff `s` (FIVE ? parameters, all the month). An entry in Incentive → Labour Charges
+ * Incentive replaces the labour charges: a fixed amount (Rs.) is used as is, a % is that share of the charges. No entry = the charges.
+ */
+export const LABOR_PAY_SQL = `COALESCE((
+  SELECT IF(li.mode = 'amount', li.value, ROUND(${LABOR_EARNINGS_SQL} * li.value / 100, 2))
+  FROM labour_incentives li WHERE li.staff_id = s.id AND li.incentive_month = ?
+), ${LABOR_EARNINGS_SQL})`;
+
+/** SQL: the month's Labour Charges Incentive setting for staff `s` ('pct' / 'amount' / NULL; one ? parameter, the month). */
+export const LABOR_MODE_SQL = `(SELECT li.mode FROM labour_incentives li WHERE li.staff_id = s.id AND li.incentive_month = ?)`;
+
+/**
  * SQL: salary advances deducted for staff `s` in a month (one ? parameter, the month YYYY-MM):
  * the amount typed on the payslip earlier (payroll_records p) + every dated advance in that month.
  */

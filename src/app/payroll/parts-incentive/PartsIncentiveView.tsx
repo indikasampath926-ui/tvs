@@ -158,12 +158,13 @@ function LabourIncentiveTable({ month, rows, lines }: { month: string; rows: Lab
             <Wrench className="h-4 w-4 text-blue-600" /> Labour Charges Incentive ({monthLabel(month)})
             <InfoTip width="max-w-sm">
               Labour lines credited to each mechanic: on invoices issued this month, and on job cards opened this month that are not invoiced yet. A line with
-              no mechanic chosen counts for the job card&apos;s mechanic. These are the same charges as <strong>Labour Earned</strong> in Payroll.
+              no mechanic chosen counts for the job card&apos;s mechanic. An entry here (Rs. amount, or % of the charges) replaces{' '}
+              <strong>Labour Earned</strong> in Payroll for that month; with no entry, Payroll uses the labour charges. A paid payslip is locked.
             </InfoTip>
           </h2>
           <p className="text-xs text-slate-500">
             Labour charges: <strong className="text-slate-900">{formatLKR(totals.charges)}</strong> • Total incentive:{' '}
-            <strong className="text-emerald-700">{formatLKR(totals.incentive)}</strong>
+            <strong className="text-emerald-700">{formatLKR(totals.incentive)}</strong> • An entry replaces Labour Earned in Payroll; empty = the labour charges
           </p>
         </div>
         <div className="overflow-x-auto">
@@ -205,7 +206,12 @@ function LabourIncentiveTable({ month, rows, lines }: { month: string; rows: Lab
                         onSave={(mode, value) => saveLabourIncentive(r.staffId, month, mode, value)}
                       />
                     </td>
-                    <td className="px-4 py-3 text-right font-bold whitespace-nowrap text-emerald-700">{formatLKR(calcLabourIncentive(r))}</td>
+                    <td className="px-4 py-3 text-right font-bold whitespace-nowrap text-emerald-700">
+                      {formatLKR(calcLabourIncentive(r))}
+                      <div className="text-[11px] font-normal text-slate-500">
+                        {r.mode ? 'Used as Labour Earned' : `No entry — Payroll uses ${formatLKR(r.charges)}`}
+                      </div>
+                    </td>
                     <td className="px-4 py-3 text-right">
                       <button type="button" onClick={() => setDetailsId(r.staffId)} disabled={!count} className={btn('secondary', 'sm')}>
                         <ListChecks className="h-3.5 w-3.5" /> View ({count})

@@ -138,8 +138,20 @@ export function PayrollView({
                       + {formatLKR(s.allowanceTotal)}
                       {s.allowancesPaid > 0 && <div className="text-[11px] font-normal text-rose-600">- {formatLKR(s.allowancesPaid)} paid already</div>}
                     </td>
-                    <td className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700" title="Labour charges credited on invoices issued this month">
+                    <td
+                      className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700"
+                      title={
+                        s.laborMode
+                          ? `Set in Incentive → Labour Charges Incentive (labour charges this month: ${formatLKR(s.laborCharges)})`
+                          : 'Labour charges credited on invoices and job cards this month'
+                      }
+                    >
                       + {formatLKR(s.laborEarnings)}
+                      {s.laborMode && (
+                        <div className="text-[11px] font-normal text-slate-500">
+                          <span className="rounded bg-blue-50 px-1 py-0.5 text-[10px] font-semibold text-blue-700">Manual</span> charges {formatLKR(s.laborCharges)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700">+ {formatLKR(s.commissionBonus)}</td>
                     <td className="px-4 py-3.5 whitespace-nowrap text-rose-600">- {formatLKR(s.advances)}</td>
@@ -348,7 +360,15 @@ function Payslip({
           {row.allowances.map((a) => (
             <TotalRow key={a.allowanceId} label={`${a.name} Allowance:`} value={`+ ${formatLKR(a.amount)}`} className="text-emerald-700" />
           ))}
-          <TotalRow label="Labour Earned (invoiced jobs this month):" value={`+ ${formatLKR(row.laborEarnings)}`} className="text-emerald-700" />
+          <TotalRow
+            label={
+              row.laborMode
+                ? `Labour Earned (Labour Charges Incentive${row.laborMode === 'pct' ? `, of ${formatLKR(row.laborCharges)}` : ''}):`
+                : 'Labour Earned (invoiced jobs this month):'
+            }
+            value={`+ ${formatLKR(row.laborEarnings)}`}
+            className="text-emerald-700"
+          />
           <TotalRow label="Job Commissions & Bonus:" value={`+ ${formatLKR(row.commissionBonus)}`} className="text-emerald-700" />
           <TotalRow label="Gross Earnings:" value={formatLKR(gross)} className="border-t border-slate-200 pt-1.5 font-medium" />
           <TotalRow label="Less: Salary Advances:" value={`- ${formatLKR(row.advances)}`} className="text-rose-600" />

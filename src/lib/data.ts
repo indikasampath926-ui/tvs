@@ -2,7 +2,7 @@
 import { warrantyPartsByInvoice } from './warranty-invoice';
 import { query } from './db';
 import { allowanceTotal, allowancesPaidTotal, resolveAllowances } from './allowances';
-import { ADVANCES_SQL, BASIC_PAY_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, WORKING_DAYS_SQL, isWorkshopRole } from './payroll';
+import { ADVANCES_SQL, BASIC_PAY_SQL, DEDUCTIONS_SQL, LABOR_EARNINGS_SQL, LABOR_MODE_SQL, LABOR_PAY_SQL, WORKING_DAYS_SQL, isWorkshopRole } from './payroll';
 import type {
   Bank,
   BankTransaction,
@@ -511,7 +511,8 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
             COALESCE(p.overtime_hours, 0) AS overtimeHours,
             COALESCE(p.commission_bonus, 0) AS commissionBonus,
             ${ADVANCES_SQL} AS advances, COALESCE(p.advances_deducted, 0) AS typedAdvance, ${DEDUCTIONS_SQL} AS deductions,
-            ${LABOR_EARNINGS_SQL} AS laborEarnings,
+            -- Labour Earned: the Labour Charges Incentive entry if one is made for the month, else the labour charges.
+            ${LABOR_PAY_SQL} AS laborEarnings, ${LABOR_EARNINGS_SQL} AS laborCharges, ${LABOR_MODE_SQL} AS laborMode,
             -- Parts sales this person rang up as cashier in the month (matched by name: "Preethi" also counts "Preethi Abeyrathne").
             COALESCE((
               SELECT SUM(ii.quantity) FROM invoice_items ii JOIN invoices i ON i.id = ii.invoice_id
@@ -528,7 +529,7 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
      LEFT JOIN banks bk ON bk.id = p.bank_id
      WHERE s.is_active = 1
      ORDER BY s.id`,
-    [month, month, month, month, month, month, month, month, month, month],
+    [month, month, month, month, month, month, month, month, month, month, month, month, month, month, month, month],
   );
   // Allowances assigned in Staff & Payroll → Allowances (as paid, for paid payslips).
   const allow = await resolveAllowances(
@@ -539,6 +540,9 @@ export async function getPayroll(month: string): Promise<PayrollRow[]> {
     ...r,
     baseSalary: Number(r.baseSalary),
     rate: Number(r.rate),
+    laborEarnings: Number(r.laborEarnings),
+    laborCharges: Number(r.laborCharges),
+    laborMode: r.laborMode ?? null,
     workingDays: Number(r.workingDays),
     allowances: allow.get(r.staffId) ?? [],
     allowanceTotal: allowanceTotal(allow.get(r.staffId) ?? []),
