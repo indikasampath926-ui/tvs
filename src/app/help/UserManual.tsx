@@ -907,7 +907,7 @@ export function UserManual() {
                 Open the <B>Payroll</B> tab and pick the month.
               </>,
               <>
-                Press <B>Adjust / Payslip</B> on a staff member and record any salary advances given during the month. Working days come from attendance, and
+                Press <B>Adjust / Payslip</B> on a staff member. Working days come from attendance, and
                 each allowance assigned to this person in the <B>Allowances</B> tab is paid at its rate.
               </>,
               <>
@@ -922,10 +922,10 @@ export function UserManual() {
             Net Payable = Base salary + (OT hours × OT rate) + Allowances + Bonus + Labour earned − Advances − Deductions − Allowances paid separately
           </p>
           <P>
-            <B>Salary advances:</B> under <B>Salary Advances</B> on the payslip, enter the date and amount and choose <B>Paid from</B>: the{' '}
+            <B>Salary advances:</B> in <B>Staff &amp; Payroll → Advances &amp; Deductions</B>, enter the date and amount and choose <B>Paid from</B>: the{' '}
             <B>Cash Ledger</B> (shown there as a Salary Advance — cash in hand goes down) or the <B>Bank Ledger</B> (pick the bank — recorded as a withdrawal,
             category <B>Salary Advance</B>; cash in hand is not changed). Either way the advance is deducted from that month&apos;s salary, and the list
-            shows where each one was paid from. Deleting an advance — here, or its Bank Ledger withdrawal (Payroll Delete privilege) — removes both. Once
+            shows where each one was paid from. Deleting an advance — there, or its Bank Ledger withdrawal (Payroll Delete privilege) — removes both. Once
             the month&apos;s salary is paid, its advances are locked. The balance may go negative if the cash or the bank does not hold enough.
           </P>
           <P>

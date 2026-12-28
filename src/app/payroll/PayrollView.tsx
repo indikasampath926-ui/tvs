@@ -2,11 +2,9 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Printer, Trash2, UserPlus } from 'lucide-react';
+import { Printer, UserPlus } from 'lucide-react';
 import {
-  addSalaryAdvance,
   addStaff,
-  deleteSalaryAdvance,
   markSalaryPaid,
   markStaffResigned,
   setStaffEmployeeNo,
@@ -16,7 +14,7 @@ import { TotalRow } from '@/components/DocItemsTable';
 import { Badge, EmptyRow, Modal, ModalFooter, btn, cardCls, formToObject, inputCls, labelCls, theadRowCls, useAction } from '@/components/ui';
 import { InfoTip } from '@/components/InfoTip';
 import { useBusiness } from '@/components/BusinessProfile';
-import { formatDateTime, formatLKR, isoDate, monthLabel } from '@/lib/format';
+import { formatDateTime, formatLKR, monthLabel } from '@/lib/format';
 import { PAY_BASES, calcNetSalary, type PayBasis } from '@/lib/payroll';
 import { STAFF_DESIGNATIONS, type PayrollRow, type SalaryAdvance, type SalaryDeduction, type SalaryPayMethod } from '@/lib/types';
 import { usePaymentBanks } from '@/components/usePaymentBanks';
@@ -234,7 +232,6 @@ function Payslip({
       {!row.isPaid && <PaySalaryPanel row={row} month={month} net={net} />}
       <EmployeeNoPanel key={`emp-${row.staffId}`} row={row} />
       <LaborPctPanel key={`pct-${row.staffId}`} row={row} />
-      <AdvancesPanel row={row} month={month} advances={advances} />
       <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-100 bg-rose-50/30 p-3">
         <p className="flex items-center gap-1.5 text-xs text-slate-600">
           Left the workshop?
@@ -471,132 +468,6 @@ function LaborPctPanel({ row }: { row: PayrollRow }) {
         Save %
       </button>
     </form>
-  );
-}
-
-/**
- * Date-wise salary advances for this staff member and month: list + add (locked once the salary is paid).
- * Paid from the Cash Ledger (cash in hand goes down) or a bank (a Bank Ledger withdrawal); deducted from the salary either way.
- */
-function AdvancesPanel({ row, month, advances }: { row: PayrollRow; month: string; advances: SalaryAdvance[] }) {
-  const { pending, run } = useAction();
-  const banks = usePaymentBanks();
-  const [method, setMethod] = useState<SalaryPayMethod>('Cash');
-  const [bankId, setBankId] = useState(0);
-  const bank = bankId || (banks.length === 1 ? banks[0].id : 0);
-  const today = isoDate();
-  const first = `${month}-01`;
-  const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
-  const [date, setDate] = useState(today.startsWith(month) ? today : first);
-  const [amount, setAmount] = useState('');
-  const [note, setNote] = useState('');
-  const small = `${inputCls} py-1.5 text-xs`;
-
-  return (
-    <div className="no-print space-y-2 rounded-lg border border-rose-100 bg-rose-50/30 p-4">
-      <div className="flex items-center justify-between">
-        <h4 className="text-xs font-semibold tracking-wider text-rose-700 uppercase">Salary Advances — {monthLabel(month)}</h4>
-        <span className="text-xs font-bold text-rose-700">Total: {formatLKR(row.advances)}</span>
-      </div>
-      {advances.length === 0 && row.typedAdvance === 0 && <p className="text-xs text-slate-400">No advances this month.</p>}
-      {(advances.length > 0 || row.typedAdvance > 0) && (
-        <div className="divide-y divide-rose-100 rounded-lg border border-rose-100 bg-white text-xs">
-          {row.typedAdvance > 0 && (
-            <div className="flex items-center justify-between px-3 py-1.5 text-slate-500">
-              <span>Earlier entry (typed on the payslip)</span>
-              <span className="font-semibold">{formatLKR(row.typedAdvance)}</span>
-            </div>
-          )}
-          {advances.map((a) => (
-            <div key={a.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
-              <span className="text-slate-700">
-                <strong>{a.date}</strong>
-                <span
-                  className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${a.method === 'Bank' ? 'bg-blue-50 text-blue-700' : 'bg-amber-50 text-amber-700'}`}
-                  title={a.method === 'Bank' ? 'Paid from a bank — a Bank Ledger withdrawal' : 'Paid in cash — Cash Ledger'}
-                >
-                  {a.method === 'Bank' ? (a.bankName ?? 'Bank') : 'Cash'}
-                </span>
-                {a.note && <span className="text-slate-500"> — {a.note}</span>}
-              </span>
-              <span className="flex items-center gap-2">
-                <span className="font-semibold text-rose-700">{formatLKR(a.amount)}</span>
-                {!row.isPaid && (
-                  <button
-                    type="button"
-                    title="Delete advance"
-                    disabled={pending}
-                    onClick={() =>
-                      confirm(
-                        `Delete the ${formatLKR(a.amount)} advance on ${a.date}?${a.method === 'Bank' && a.bankName ? `\n\nIts withdrawal from ${a.bankName} is taken off the Bank Ledger too.` : '\n\nThe cash comes back in the Cash Ledger.'}`,
-                      ) && run(() => deleteSalaryAdvance(a.id))
-                    }
-                    className="text-rose-400 hover:text-rose-700"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-      {!row.isPaid && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            run(
-              () => addSalaryAdvance(row.staffId, date, amount, note, { method, bankId: method === 'Bank' ? bank : null }),
-              () => {
-                setAmount('');
-                setNote('');
-              },
-            );
-          }}
-          className="grid grid-cols-1 gap-2 sm:grid-cols-[140px_120px_1fr_auto]"
-        >
-          <input type="date" required min={first} max={last} value={date} onChange={(e) => setDate(e.target.value)} className={small} />
-          <input type="number" required min={1} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount (LKR)" className={small} />
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={255} placeholder="Note (optional)" className={small} />
-          <button type="submit" disabled={pending || !amount || (method === 'Bank' && !bank)} className={btn('danger', 'sm')}>
-            <Plus className="h-3.5 w-3.5" /> Add Advance
-          </button>
-          {/* Payment source: the ledger the advance is paid out of */}
-          <div className="flex flex-wrap items-center gap-2 sm:col-span-4">
-            <span className="text-xs font-semibold text-rose-800">Paid from</span>
-            {(['Cash', 'Bank'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setMethod(m)}
-                className={`rounded-lg border px-3 py-1 text-xs font-semibold ${method === m ? 'border-rose-400 bg-white text-rose-800 ring-2 ring-rose-400/20' : 'border-rose-100 bg-rose-50 text-rose-700 hover:bg-white'}`}
-              >
-                {m === 'Cash' ? 'Cash Ledger' : 'Bank Ledger'}
-              </button>
-            ))}
-            {method === 'Bank' &&
-              (banks.length ? (
-                <select value={bank} onChange={(e) => setBankId(Number(e.target.value))} className={`${inputCls} w-auto py-1 text-xs`}>
-                  <option value={0}>— Pick the bank —</option>
-                  {banks.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.label}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="text-[11px] text-rose-600">No banks yet — add one in the Bank Ledger.</span>
-              ))}
-            <span className="text-[11px] text-slate-500">
-              {method === 'Cash'
-                ? 'Shown in the Cash Ledger as a Salary Advance — cash in hand goes down.'
-                : 'A Bank Ledger withdrawal (category Salary Advance) — cash in hand is not changed.'}{' '}
-              Deducted from the {monthLabel(month)} salary.
-            </span>
-          </div>
-        </form>
-      )}
-    </div>
   );
 }
 
