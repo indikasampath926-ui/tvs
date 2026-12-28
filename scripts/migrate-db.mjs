@@ -99,6 +99,14 @@ const MIGRATIONS = [
     sql: `ALTER TABLE allowance_types MODIFY COLUMN calc ENUM('amount','pct','daily') NOT NULL DEFAULT 'amount'`,
   },
   {
+    // Manual / Discretionary allowances: no rate — an ad-hoc amount typed when it is paid.
+    name: "allowance_types.calc 'manual'",
+    table: 'allowance_types',
+    column: 'calc',
+    needed: (col) => Boolean(col) && !String(col.type).includes("'manual'"),
+    sql: `ALTER TABLE allowance_types MODIFY COLUMN calc ENUM('amount','pct','daily','manual') NOT NULL DEFAULT 'amount'`,
+  },
+  {
     // Salary paid in cash (Cash Ledger) or from a bank (Bank Ledger withdrawal).
     name: 'payroll_records.pay_method',
     table: 'payroll_records',
@@ -363,7 +371,7 @@ const NEW_TABLES = {
   allowance_types: `CREATE TABLE IF NOT EXISTS allowance_types (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   name         VARCHAR(60) NOT NULL UNIQUE,
-  calc         ENUM('amount','pct','daily') NOT NULL DEFAULT 'amount',   -- amount: Rs. / month; pct: % of basic; daily: Rs. / working day
+  calc         ENUM('amount','pct','daily','manual') NOT NULL DEFAULT 'amount',   -- amount: Rs. / month; pct: % of basic; daily: Rs. / working day; manual: amount typed when paid
   default_rate DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   is_active    TINYINT(1) NOT NULL DEFAULT 1,
   created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP

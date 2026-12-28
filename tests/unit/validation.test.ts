@@ -87,6 +87,8 @@ describe('calcNetSalary', () => {
     expect(allowanceDefault('daily', 300, 50000, 21.5)).toBe(6450);
     expect(allowanceDefault('daily', 300, 50000, 0)).toBe(0);
     expect(allowanceDefault('daily', 300, 50000)).toBe(0);
+    // Manual / Discretionary: nothing accrues — the amount is typed when paid.
+    expect(allowanceDefault('manual', 300, 50000, 20)).toBe(0);
     expect(calcNetSalary({ baseSalary: 50000, overtimeHours: 0, overtimeRate: 0, commissionBonus: 0, allowanceTotal: 8000, advances: 5000 })).toEqual({
       otPay: 0,
       allowances: 8000,

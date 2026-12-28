@@ -13,7 +13,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  *  - Not paid yet: the active allowance types assigned to them — the amount changed on the payslip, else their own rate,
  *    else the type's default rate. (A type they were paid separately this month stays on, so the payment is accounted for.)
  *    A per-working-day type is that rate × the days they worked this month in Attendance (Present = 1, Half Day = ½),
- *    so nothing accrues for absent / leave / unmarked days.
+ *    so nothing accrues for absent / leave / unmarked days. A Manual / Discretionary type accrues nothing: its amount is what was paid.
  *  - Paid: exactly the amounts stored when the salary was paid (later changes to rates don't alter a paid payslip).
  * `paid` = what was already paid out separately this month (Allowances → Pay); it is deducted from the salary.
  */
@@ -65,14 +65,15 @@ export async function resolveAllowances(
       const k = key(s.staffId, t.id);
       const on = assignedMap.has(k) && Boolean(t.active);
       const paid = paidMap.get(k) ?? 0;
+      const manual = t.calc === 'manual';
       const days = t.calc === 'daily' ? (daysWorked.get(s.staffId) ?? 0) : null;
       const def = round2(allowanceDefault(t.calc, assignedMap.get(k) ?? Number(t.rate), s.baseSalary, days ?? 0));
       if (s.isPaid) {
-        if (storedMap.has(k) || paid) list.push({ allowanceId: t.id, name: t.name, amount: storedMap.get(k) ?? paid, defaultAmount: def, paid, days });
+        if (storedMap.has(k) || paid) list.push({ allowanceId: t.id, name: t.name, amount: storedMap.get(k) ?? paid, defaultAmount: def, paid, days, manual });
       } else if (on || paid) {
         // A payment above what has accrued (an Admin's custom amount) raises the allowance to what was paid.
         const amount = storedMap.get(k) ?? (on ? def : paid);
-        list.push({ allowanceId: t.id, name: t.name, amount: Math.max(amount, paid), defaultAmount: def, paid, days });
+        list.push({ allowanceId: t.id, name: t.name, amount: Math.max(amount, paid), defaultAmount: def, paid, days, manual });
       }
     }
     out.set(s.staffId, list);

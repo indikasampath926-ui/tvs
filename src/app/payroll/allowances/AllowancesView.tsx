@@ -22,7 +22,9 @@ import type { AllowanceCalc, AllowanceType, AllowancesPageData, PayrollAllowance
 type Draft = { name: string; calc: AllowanceCalc; defaultRate: string };
 const empty: Draft = { name: '', calc: 'amount', defaultRate: '' };
 const rateText = (a: { calc: AllowanceCalc; defaultRate: number }) =>
-  a.calc === 'pct'
+  a.calc === 'manual'
+    ? 'Manual / Discretionary — amount entered when paid'
+    : a.calc === 'pct'
     ? `${a.defaultRate}% of basic salary`
     : a.calc === 'daily'
       ? `${formatLKR(a.defaultRate)} / working day`
@@ -37,7 +39,11 @@ function DraftFields({ d, set }: { d: Draft; set: (d: Draft) => void }) {
         <option value="amount">Fixed amount (Rs. / month)</option>
         <option value="pct">% of basic salary</option>
         <option value="daily">Per working day (Rs. / day, from Attendance)</option>
+        <option value="manual">Manual / Discretionary (amount entered when paid)</option>
       </select>
+      {d.calc === 'manual' ? (
+        <p className="text-xs text-slate-500 sm:w-40">No rate — type the amount each time it is paid.</p>
+      ) : (
       <div className="relative sm:w-40">
         <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-slate-400">{d.calc === 'pct' ? '%' : 'Rs.'}</span>
         <input
@@ -51,6 +57,7 @@ function DraftFields({ d, set }: { d: Draft; set: (d: Draft) => void }) {
           className={`${inputCls} py-1.5 pl-9 text-right`}
         />
       </div>
+      )}
     </>
   );
 }
@@ -108,7 +115,7 @@ export function AllowancesView({ data }: { data: AllowancesPageData }) {
           Allowances
           <InfoTip width="max-w-sm">
           Add allowance types (e.g. Food, Fuel, Transport) with a default rate — a fixed amount, or a % of basic salary — and assign each one to the employees
-          who get it. Assigned allowances are added to their monthly payslip. An allowance can also be paid on its own below: Cash goes to the Cash Ledger and
+          who get it. A <strong>Manual / Discretionary</strong> type has no rate: nothing builds up, and you type the amount (any amount) each time you pay it. Assigned allowances are added to their monthly payslip. An allowance can also be paid on its own below: Cash goes to the Cash Ledger and
           Bank to the Bank Ledger, both under the <strong>Allowances</strong> category, and it is deducted from that month&apos;s salary so it is never paid
           twice.
           </InfoTip>
@@ -305,10 +312,16 @@ export function AllowancesView({ data }: { data: AllowancesPageData }) {
                       </td>
                       <td className="px-4 py-2.5 text-right whitespace-nowrap text-emerald-700">{a.paid ? formatLKR(a.paid) : '—'}</td>
                       <td className="px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
-                        {r.salaryPaid ? <span className="text-xs font-normal text-slate-400">with salary</span> : formatLKR(due)}
+                        {r.salaryPaid ? (
+                          <span className="text-xs font-normal text-slate-400">with salary</span>
+                        ) : a.manual ? (
+                          <span className="text-xs font-normal text-slate-400">manual</span>
+                        ) : (
+                          formatLKR(due)
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        {canPay && !r.salaryPaid && (due > 0 || customAmount) && (
+                        {canPay && !r.salaryPaid && (due > 0 || customAmount || a.manual) && (
                           <button
                             type="button"
                             onClick={() => setPayFor({ staffId: r.staffId, staffName: staffName.get(r.staffId) ?? '', allowance: a })}
@@ -446,7 +459,15 @@ function AssignForm({
     >
       <div className="space-y-3 p-6">
         <p className="text-xs text-slate-500">
-          Default: <strong>{rateText(type)}</strong>. Leave the rate empty to use the default, or type this employee&apos;s own rate ({unit}).
+          {type.calc === 'manual' ? (
+            <>
+              <strong>Manual / Discretionary</strong> — tick who can be paid it; the amount is typed each time it is paid.
+            </>
+          ) : (
+            <>
+              Default: <strong>{rateText(type)}</strong>. Leave the rate empty to use the default, or type this employee&apos;s own rate ({unit}).
+            </>
+          )}
         </p>
         <div className="flex gap-3 text-xs">
           <button
@@ -488,7 +509,7 @@ function AssignForm({
                     {s.role}
                   </span>
                 </span>
-                {on && (
+                {on && type.calc !== 'manual' && (
                   <div className="relative w-32">
                     <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-[11px] text-slate-400">{unit}</span>
                     <input
@@ -547,12 +568,19 @@ function PayForm({ target, month, customAmount, onClose }: { target: PayTarget; 
       }}
     >
       <div className="space-y-3 p-6">
+        {a.manual ? (
+          <p className="text-xs text-slate-600">
+            Manual / Discretionary allowance — type the amount being paid{a.paid > 0 && <> (already paid {formatLKR(a.paid)} this month)</>}. It is added to{' '}
+            {target.staffName}&apos;s {monthLabel(month)} payslip and deducted from the salary, as it is paid now.
+          </p>
+        ) : (
         <p className="text-xs text-slate-600">
           {monthLabel(month)}: {formatLKR(a.amount)}
           {a.days !== null && <> ({daysText(a.days)} so far)</>}
           {a.paid > 0 && <> • already paid {formatLKR(a.paid)}</>} • still due <strong>{formatLKR(due)}</strong>. What is paid here is deducted from{' '}
           {target.staffName}&apos;s {monthLabel(month)} salary.
         </p>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={labelCls}>Date</label>
@@ -563,14 +591,14 @@ function PayForm({ target, month, customAmount, onClose }: { target: PayTarget; 
             <input
               type="number"
               min={0.01}
-              max={customAmount ? undefined : due}
+              max={customAmount || a.manual ? undefined : due}
               step="0.01"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               required
               className={inputCls}
             />
-            {customAmount && Number(amount) > due && (
+            {customAmount && !a.manual && Number(amount) > due && (
               <p className="mt-1 text-[11px] text-amber-700">Custom amount — the allowance on the payslip goes up to match.</p>
             )}
           </div>

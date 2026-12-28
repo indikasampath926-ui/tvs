@@ -18,23 +18,25 @@ import { holdForApproval } from '@/lib/approvals';
 export interface AllowanceTypeInput {
   name: string;
   calc: AllowanceCalc;
-  /** Rs. per month (amount), % of basic salary (pct) or Rs. per working day (daily). */
+  /** Rs. per month (amount), % of basic salary (pct) or Rs. per working day (daily); ignored for manual (no rate). */
   defaultRate: number | string;
 }
 
 function clean(input: AllowanceTypeInput) {
-  const calc = oneOf(input.calc, ['amount', 'pct', 'daily'] as const, 'allowance type');
+  const calc = oneOf(input.calc, ['amount', 'pct', 'daily', 'manual'] as const, 'allowance type');
   return {
     name: text(input.name, 'Allowance name', { required: true, max: 60 }),
     calc,
     defaultRate:
-      Math.round(num(input.defaultRate || 0, calc === 'pct' ? 'Default rate (%)' : 'Default amount', { min: 0, max: calc === 'pct' ? 100 : undefined }) * 100) /
+      calc === 'manual'
+        ? 0
+        : Math.round(num(input.defaultRate || 0, calc === 'pct' ? 'Default rate (%)' : 'Default amount', { min: 0, max: calc === 'pct' ? 100 : undefined }) * 100) /
       100,
   };
 }
 
 const rateLabel = (calc: AllowanceCalc, rate: number) =>
-  calc === 'pct' ? `${rate}% of basic` : calc === 'daily' ? `${formatLKR(rate)} / working day` : `${formatLKR(rate)} / month`;
+  calc === 'manual' ? 'manual / discretionary — amount entered when paid' : calc === 'pct' ? `${rate}% of basic` : calc === 'daily' ? `${formatLKR(rate)} / working day` : `${formatLKR(rate)} / month`;
 
 async function assertUnique(name: string, exceptId = 0) {
   const [dup] = await query('SELECT 1 FROM allowance_types WHERE name = ? AND id <> ?', [name, exceptId]);
@@ -128,7 +130,7 @@ export async function setAllowanceAssignments(typeId: number, list: { staffId: n
     for (const a of list ?? []) {
       const sid = id(a.staffId, 'Employee');
       const rate =
-        a.rate === null || a.rate === undefined || a.rate === ''
+        type.calc === 'manual' || a.rate === null || a.rate === undefined || a.rate === ''
           ? null
           : Math.round(num(a.rate, `${t.name} rate`, { min: 0, max: type.calc === 'pct' ? 100 : undefined }) * 100) / 100;
       wanted.set(sid, rate);
@@ -192,8 +194,9 @@ export async function listAllowanceDues(month: string): Promise<{ employees: All
           paid: a.paid,
           due: Math.max(0, Math.round((a.amount - a.paid) * 100) / 100),
           days: a.days,
+          manual: a.manual,
         }))
-        .filter((a) => a.due > 0 || customAmount),
+        .filter((a) => a.due > 0 || customAmount || a.manual),
     }))
     .filter((s) => s.allowances.length > 0);
   return { employees, customAmount };
@@ -241,7 +244,8 @@ export async function recordAllowancePayment(input: AllowancePaymentInput) {
       const a = list.find((x) => x.allowanceId === allowanceId);
       if (!a) throw new UserError(`That allowance is not assigned to ${s.name} (or is stopped).`);
       const due = Math.round((a.amount - a.paid) * 100) / 100;
-      if (!customAmount) {
+      // Manual / Discretionary: any amount — nothing is due in advance; what is paid becomes its amount on the payslip.
+      if (!customAmount && !a.manual) {
         if (due <= 0) throw new UserError(`${s.name}'s ${a.name} allowance for ${monthLabel(m)} is already paid in full.`);
         if (amount > due) throw new UserError(`Only ${formatLKR(due)} of ${s.name}'s ${a.name} allowance for ${monthLabel(m)} is still due.`);
       }

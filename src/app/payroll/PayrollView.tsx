@@ -9,7 +9,6 @@ import {
   deleteSalaryAdvance,
   markSalaryPaid,
   markStaffResigned,
-  savePayroll,
   setStaffEmployeeNo,
   setStaffLaborPct,
 } from '@/actions/payroll';
@@ -131,7 +130,7 @@ export function PayrollView({
                     <td
                       className="px-4 py-3.5 font-medium whitespace-nowrap text-emerald-700"
                       title={
-                        s.allowances.map((a) => `${a.name}: ${formatLKR(a.amount)}${a.paid ? ` (${formatLKR(a.paid)} paid separately)` : ''}`).join('\n') ||
+                        s.allowances.filter((a) => !(a.manual && a.amount === 0)).map((a) => `${a.name}: ${formatLKR(a.amount)}${a.paid ? ` (${formatLKR(a.paid)} paid separately)` : ''}`).join('\n') ||
                         'No allowances'
                       }
                     >
@@ -230,79 +229,8 @@ function Payslip({
   const biz = useBusiness();
   const { pending, run } = useAction();
   const { otPay, gross, net } = calcNetSalary(row);
-  // Allowance amounts typed on the payslip (start at this month's amounts).
-  const [allow, setAllow] = useState<Record<number, string>>(() => Object.fromEntries(row.allowances.map((a) => [a.allowanceId, String(a.amount)])));
   return (
     <div className="space-y-4 p-6">
-      {!row.isPaid && (
-        <form
-          key={`${row.staffId}-${month}`}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = formToObject(e.currentTarget);
-            run(() =>
-              savePayroll(row.staffId, month, {
-                workingDays: f.workingDays,
-                overtimeHours: f.overtimeHours,
-                commissionBonus: f.commissionBonus,
-                allowances: row.allowances.map((a) => ({ allowanceId: a.allowanceId, amount: allow[a.allowanceId] ?? a.amount })),
-              }),
-            );
-          }}
-          className="no-print space-y-3 rounded-lg border border-slate-200 p-4"
-        >
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={labelCls}>Working Days</label>
-              <input type="number" min={0} max={31} step="0.5" name="workingDays" defaultValue={row.workingDays} className={inputCls} />
-              {row.payBasis === 'Daily' && <p className="mt-1 text-[11px] text-slate-500">Paid {formatLKR(row.rate)} for each day — save to update the pay.</p>}
-            </div>
-            <div>
-              <label className={labelCls}>Overtime Hours</label>
-              <input type="number" min={0} step="0.5" name="overtimeHours" defaultValue={row.overtimeHours} className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>Job Commission / Bonus (LKR)</label>
-              <input type="number" min={0} name="commissionBonus" defaultValue={row.commissionBonus} className={inputCls} />
-            </div>
-          </div>
-          {row.allowances.length > 0 && (
-            <div className="space-y-2 border-t border-slate-100 pt-3">
-              <p className="text-xs font-semibold text-slate-700">Allowances this month</p>
-              <div className="grid grid-cols-2 gap-3">
-                {row.allowances.map((a) => (
-                  <div key={a.allowanceId}>
-                    <label className={labelCls}>{a.name} (LKR)</label>
-                    <input
-                      type="number"
-                      min={a.paid}
-                      step="0.01"
-                      value={allow[a.allowanceId] ?? ''}
-                      onChange={(e) => setAllow({ ...allow, [a.allowanceId]: e.target.value })}
-                      className={inputCls}
-                    />
-                    <p className="mt-0.5 text-[11px] text-slate-500">
-                      {a.paid > 0 && <span className="mr-1.5 text-rose-600">{formatLKR(a.paid)} paid already ·</span>}
-                      Default {formatLKR(a.defaultAmount)}
-                      {Number(allow[a.allowanceId] ?? a.amount) !== a.defaultAmount && (
-                        <button
-                          type="button"
-                          onClick={() => setAllow({ ...allow, [a.allowanceId]: String(a.defaultAmount) })}
-                          className="ml-1.5 font-medium text-blue-600 hover:underline"
-                        >
-                          use default
-                        </button>
-                      )}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          <ModalFooter onCancel={onClose} submitLabel="Update Calculations" pending={pending} />
-        </form>
-      )}
-
       {!row.isPaid && <PaySalaryPanel row={row} month={month} net={net} />}
       <EmployeeNoPanel key={`emp-${row.staffId}`} row={row} />
       <LaborPctPanel key={`pct-${row.staffId}`} row={row} />
@@ -357,7 +285,7 @@ function Payslip({
             className=""
           />
           <TotalRow label={`Overtime (${row.overtimeHours} hrs @ ${formatLKR(row.overtimeRate)}/hr):`} value={formatLKR(otPay)} className="" />
-          {row.allowances.map((a) => (
+          {row.allowances.filter((a) => !(a.manual && a.amount === 0)).map((a) => (
             <TotalRow key={a.allowanceId} label={`${a.name} Allowance:`} value={`+ ${formatLKR(a.amount)}`} className="text-emerald-700" />
           ))}
           <TotalRow

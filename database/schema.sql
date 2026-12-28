@@ -267,7 +267,7 @@ CREATE TABLE payroll_records (
 CREATE TABLE allowance_types (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   name         VARCHAR(60) NOT NULL UNIQUE,
-  calc         ENUM('amount','pct','daily') NOT NULL DEFAULT 'amount',   -- amount: Rs. / month; pct: % of basic; daily: Rs. / working day (× days worked in Attendance)
+  calc         ENUM('amount','pct','daily','manual') NOT NULL DEFAULT 'amount',   -- amount: Rs. / month; pct: % of basic; daily: Rs. / working day (× days worked in Attendance); manual: no rate, amount typed when paid
   default_rate DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   is_active    TINYINT(1) NOT NULL DEFAULT 1,
   created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP

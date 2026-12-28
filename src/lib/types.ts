@@ -517,9 +517,10 @@ export interface PayrollRow {
 
 /**
  * amount: Rs. per month • pct: % of the basic salary •
- * daily: Rs. per working day — × the days worked that month from Attendance (Present = 1, Half Day = ½; Absent / Leave = 0).
+ * daily: Rs. per working day — × the days worked that month from Attendance (Present = 1, Half Day = ½; Absent / Leave = 0) •
+ * manual: Manual / Discretionary — no rate; nothing accrues, the amount is typed when it is paid (ad-hoc).
  */
-export type AllowanceCalc = 'amount' | 'pct' | 'daily';
+export type AllowanceCalc = 'amount' | 'pct' | 'daily' | 'manual';
 export type SalaryPayMethod = 'Cash' | 'Bank';
 
 /** Staff & Payroll → Allowances: an allowance type with its default rate. */
@@ -598,7 +599,8 @@ export interface AllowanceDueEmployee {
   name: string;
   employeeNo: string | null;
   /** days: per-working-day allowances — the days worked it was counted for; null for the other types. */
-  allowances: { allowanceId: number; name: string; amount: number; paid: number; due: number; days: number | null }[];
+  /** manual: a Manual / Discretionary allowance — any amount may be paid (nothing is due in advance). */
+  allowances: { allowanceId: number; name: string; amount: number; paid: number; due: number; days: number | null; manual: boolean }[];
 }
 
 /** One allowance on one staff member's pay for a month. */
@@ -612,6 +614,8 @@ export interface PayrollAllowance {
   paid: number;
   /** Per-working-day allowances: the days worked it was counted for (from Attendance); null for the other types. */
   days: number | null;
+  /** Manual / Discretionary: nothing accrues — the amount is what was paid for it this month. */
+  manual: boolean;
 }
 
 export interface ActivityLog {

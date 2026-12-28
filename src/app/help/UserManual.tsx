@@ -907,9 +907,8 @@ export function UserManual() {
                 Open the <B>Payroll</B> tab and pick the month.
               </>,
               <>
-                Press <B>Adjust / Payslip</B> on a staff member. Enter overtime hours, any job commission / bonus, and salary advances given during the month.
-                Each allowance assigned to this person in the <B>Allowances</B> tab is filled in at its rate; change the amount for this person and month if
-                needed (<B>use default</B> puts it back; it can&apos;t go below what was already paid separately), then press <B>Update Calculations</B>.
+                Press <B>Adjust / Payslip</B> on a staff member and record any salary advances given during the month. Working days come from attendance, and
+                each allowance assigned to this person in the <B>Allowances</B> tab is paid at its rate.
               </>,
               <>
                 Check the <B>Net Payable</B> and press <B>Print Payslip</B>. Under <B>Paid by</B> choose <B>Cash</B> or <B>Bank</B> (and the bank), then press{' '}
@@ -969,6 +968,11 @@ export function UserManual() {
             leave the rate empty for the default, or type that person&apos;s own rate. Only assigned employees get an allowance; it shows in the{' '}
             <B>Allowances</B> column of the Payroll tab and on their payslip. Changing a rate changes unpaid payslips only — a paid payslip keeps the amounts
             paid. <B>Stop</B> an allowance to take it off unpaid payslips; one that was paid can&apos;t be deleted.
+          </P>
+          <P>
+            <B>Manual / Discretionary</B> allowances are for ad-hoc payments (a one-off bonus, a festival gift, travel for a job). They have no rate and
+            nothing builds up during the month: tick the employees who can be paid it, then press <B>Pay</B> and type the amount each time you pay it (any
+            amount, also from the Cash or Bank Ledger). What is paid is shown on that month&apos;s payslip and deducted from the salary, so it is not paid twice.
           </P>
           <P>
             <B>Paying an allowance on its own:</B> pick the month, press <B>Pay</B> on the employee&apos;s allowance, enter the date and amount (up to what is

@@ -122,11 +122,17 @@ export function AllowancePaymentForm({
             <option value={0}>— Select allowance —</option>
             {employee.allowances.map((a) => (
               <option key={a.allowanceId} value={a.allowanceId}>
-                {a.name} — due {formatLKR(a.due)}
+                {a.name} — {a.manual ? 'manual (enter amount)' : `due ${formatLKR(a.due)}`}
               </option>
             ))}
           </select>
-          {allowance && (
+          {allowance?.manual && (
+            <p className="mt-1 text-[11px] text-slate-500">
+              Manual / Discretionary — type the amount being paid{allowance.paid > 0 && <> (already paid {formatLKR(allowance.paid)})</>}; it is added to the{' '}
+              {monthLabel(month)} payslip.
+            </p>
+          )}
+          {allowance && !allowance.manual && (
             <p className="mt-1 text-[11px] text-slate-500">
               {monthLabel(month)}: {formatLKR(allowance.amount)}
               {allowance.days !== null && (
@@ -171,14 +177,14 @@ export function AllowancePaymentForm({
             type="number"
             required
             min={0.01}
-            max={customAmount ? undefined : allowance?.due}
+            max={customAmount || allowance?.manual ? undefined : allowance?.due}
             step="0.01"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             placeholder="0.00"
             className={inputCls}
           />
-          {customAmount && allowance && Number(amount) > allowance.due && (
+          {customAmount && allowance && !allowance.manual && Number(amount) > allowance.due && (
             <p className="mt-1 text-[11px] text-amber-700">
               Custom amount — {formatLKR(Number(amount) - allowance.due)} above what is due; the allowance on the payslip goes up to match.
             </p>
